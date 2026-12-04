@@ -6,7 +6,6 @@ import {
 } from '../src/lib/project-trend.js';
 import { lineSVG, stackedBarSVG } from '../src/lib/charts.js';
 import { formatCompactDuration } from '../src/lib/i18n.js';
-import { reviewDatesInRange } from '../src/lib/report-range.js';
 
 const projects = [
   { id: 'project-a', parentId: null, name: '專案 A', color: '#61b5dc' },
@@ -106,11 +105,6 @@ assert.equal(formatCompactDuration(0), '0m');
 assert.equal(formatCompactDuration(45 * 60), '45m');
 assert.equal(formatCompactDuration(7200), '2h');
 assert.equal(formatCompactDuration(4800), '1h 20m');
-
-const reviewFrom = new Date(2026, 10, 5);
-assert.deepEqual(reviewDatesInRange(['2026-11-04', '2026-11-05', '2026-11-06'], reviewFrom, new Date(2026, 10, 6)), ['2026-11-05'],
-  'a one-day report must not list neighbouring days it has no data for');
-assert.deepEqual(reviewDatesInRange(['2026-11-04', '2026-11-05'], new Date(0), null), ['2026-11-04', '2026-11-05']);
 
 assert.match(line, /class="workspace-process-svg"/);
 assert.match(line, /<polyline[^>]+stroke="var\(--ink\)"/);

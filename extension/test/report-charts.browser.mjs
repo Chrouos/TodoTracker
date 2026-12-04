@@ -105,11 +105,9 @@ const pickRange = async (page, name) => {
   await page.locator(`#range [data-range="${name}"].active`).waitFor();
 };
 
-test('today: review lists only today and the chart says which days it covers', async () => {
+test('today: the chart says which days it covers', async () => {
   const { context, page, errors } = await open(seed());
   await pickRange(page, 'today');
-  const days = await page.locator('#dailyReview .daily-review-day').count();
-  assert.equal(days, 1, 'neighbouring days have no data in this range and must not read as empty');
   assert.match(await page.locator('.project-trend-toolbar').first().textContent(), /最近 6 天/);
   assert.match(await page.locator('#projectTrendTooltip').textContent(), /這 6 天總計 6h/);
   assert.deepEqual(errors, []);
@@ -215,16 +213,14 @@ test('work without a Todo or notes is not reported as a problem', async () => {
   await context.close();
 });
 
-test('collapsed section headings line up with an even rhythm', async () => {
+test('collapsed section headings align', async () => {
   const { context, page, errors } = await open(seed());
   await page.locator('[data-collapse="rep-trend"]').click();
-  await page.locator('[data-collapse="rep-review"]').click();
   await page.locator('#byProject').waitFor({ state: 'hidden' });
   const rows = await page.locator('#p-report h2.sec').evaluateAll((headings) => headings.map((heading) => {
     const mark = heading.querySelector('.mark');
     const style = getComputedStyle(mark);
     return {
-      top: heading.getBoundingClientRect().top,
       height: heading.getBoundingClientRect().height,
       markLeft: mark.getBoundingClientRect().left,
       titleLeft: mark.nextElementSibling.getBoundingClientRect().left,
@@ -232,12 +228,9 @@ test('collapsed section headings line up with an even rhythm', async () => {
       markWeight: style.fontWeight,
     };
   }));
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 2);
   const same = (key) => assert.equal(new Set(rows.map((row) => row[key])).size, 1, `${key}: ${JSON.stringify(rows)}`);
   ['height', 'markLeft', 'titleLeft', 'markColor', 'markWeight'].forEach(same);
-  const firstGap = rows[1].top - rows[0].top;
-  const secondGap = rows[2].top - rows[1].top;
-  assert.ok(Math.abs(firstGap - secondGap) <= 1, `headings should be evenly spaced: ${firstGap} vs ${secondGap}`);
   assert.deepEqual(errors, []);
   await context.close();
 });

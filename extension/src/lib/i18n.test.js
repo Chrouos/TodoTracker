@@ -101,7 +101,7 @@ test('covers the options page preview copy in English', () => {
     'timer.workDescription', 'timer.notesCurrent', 'timer.notesMode', 'timer.edit',
     'timer.preview', 'timer.completeTodo', 'timer.saved', 'timer.saving',
     'report.apply', 'report.count', 'report.averagePerEntry', 'report.activeDays',
-    'report.workspaceStatus', 'report.todoHealth', 'report.dailyReview', 'report.list',
+    'report.workspaceStatus', 'report.todoHealth',
     'report.calendar', 'report.projectTimeTrend',
     'project.formHint', 'project.save', 'project.cancelEdit', 'project.goalsNotes',
     'project.notePlaceholder', 'project.addNote', 'project.noteHint',

@@ -176,21 +176,6 @@ export function dailySeries(entries, from, to, durationOf) {
   return [...bucket.entries()].map(([date, seconds]) => ({ date, seconds }));
 }
 
-export function dailyReviewData(entries, dates) {
-  const byDate = new Map(dates.map((date) => [date, []]));
-  for (const entry of entries) {
-    if (entry.deletedAt) continue;
-    for (const part of splitEntryByDay(entry)) {
-      const date = fmtDate(part.startedAt);
-      if (byDate.has(date)) byDate.get(date).push(part);
-    }
-  }
-  return [...byDate.entries()].map(([date, items]) => ({
-    date,
-    entries: items.sort((a, b) => new Date(a.startedAt) - new Date(b.startedAt)),
-  }));
-}
-
 export function daysBetween(a, b) {
   if (!a || !b) return null;
   const d = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));

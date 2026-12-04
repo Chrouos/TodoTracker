@@ -4,7 +4,6 @@ import {
   activeRange,
   clipEntryToRange,
   currentWeekDateRange,
-  dailyReviewData,
   runningSecondsSince,
   durationInRange,
   entryOverlapsRange,
@@ -26,40 +25,6 @@ test('range helpers include and clip overnight work by the selected local window
   const clipped = clipEntryToRange(overnight, dayAfter, nextDay);
   assert.equal(clipped.startedAt, dayAfter.toISOString());
   assert.equal(clipped.endedAt, new Date(2026, 7, 11, 1, 30).toISOString());
-});
-
-test('dailyReviewData keeps empty dates and sorts work by start time', () => {
-  const result = dailyReviewData([
-    { id: 'late', startedAt: '2026-08-11T13:00:00+08:00', endedAt: '2026-08-11T14:00:00+08:00' },
-    { id: 'deleted', startedAt: '2026-08-10T09:00:00+08:00', endedAt: '2026-08-10T10:00:00+08:00', deletedAt: '2026-08-10T10:01:00+08:00' },
-    { id: 'early', startedAt: '2026-08-11T09:00:00+08:00', endedAt: '2026-08-11T10:00:00+08:00' },
-    { id: 'open', startedAt: '2026-08-12T09:00:00+08:00' },
-  ], ['2026-08-10', '2026-08-11', '2026-08-12']);
-
-  assert.deepEqual(result.map((group) => group.date), ['2026-08-10', '2026-08-11', '2026-08-12']);
-  assert.deepEqual(result[0].entries, []);
-  assert.deepEqual(result[1].entries.map((entry) => entry.id), ['early', 'late']);
-  assert.deepEqual(result[2].entries, []);
-});
-
-test('dailyReviewData splits overnight work into each local calendar day', () => {
-  const start = new Date(2026, 7, 10, 23, 30);
-  const midnight = new Date(2026, 7, 11);
-  const end = new Date(2026, 7, 11, 1, 30);
-  const result = dailyReviewData([{
-    id: 'overnight',
-    startedAt: start.toISOString(),
-    endedAt: end.toISOString(),
-  }], ['2026-08-10', '2026-08-11']);
-
-  assert.deepEqual(result.map((group) => group.entries.map((entry) => ({
-    id: entry.id,
-    startedAt: entry.startedAt,
-    endedAt: entry.endedAt,
-  }))), [
-    [{ id: 'overnight', startedAt: start.toISOString(), endedAt: midnight.toISOString() }],
-    [{ id: 'overnight', startedAt: midnight.toISOString(), endedAt: end.toISOString() }],
-  ]);
 });
 
 test('runningSecondsSince only counts time after the boundary', () => {

@@ -357,13 +357,10 @@ test('options: the report steps through past periods', async () => {
   const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
   assert.equal(await page.locator('#rangeNext').isDisabled(), true);
   const current = await page.locator('#rangeStepLabel').textContent();
-  assert.doesNotMatch(await page.locator('#dailyReview').textContent(), /Last week work/);
 
   await page.locator('#rangePrev').click();
   assert.notEqual(await page.locator('#rangeStepLabel').textContent(), current);
-  assert.match(await page.locator('#dailyReview').textContent(), /Last week work/);
   assert.equal(await page.locator('#kCount').textContent(), '1');
-  assert.equal((await page.locator('#dailyReview .daily-review-entry').count()), 1);
 
   await page.locator('#rangeNext').click();
   assert.equal(await page.locator('#rangeStepLabel').textContent(), current);
@@ -372,6 +369,8 @@ test('options: the report steps through past periods', async () => {
   assert.equal(await page.locator('#rangeNext').isDisabled(), true, 'choosing a range returns to the current period');
   await page.locator('[data-range="all"]').click();
   assert.equal(await page.locator('#rangeStep').isVisible(), false);
+  await page.locator('[data-tab="entries"]').click();
+  await page.locator('#entryList').getByText('Last week work', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });

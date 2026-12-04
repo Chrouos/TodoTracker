@@ -15,7 +15,7 @@ import {
 } from '../lib/i18n.js';
 import {
   fmtDate, fmtClock, startOfDay, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
-  dailyReviewData, runningSecondsSince, toLocalInput, fromLocalInput,
+  runningSecondsSince, toLocalInput, fromLocalInput,
   clipEntryToRange, durationInRange, entryOverlapsRange, splitEntryByDay,
 } from '../lib/time.js';
 import { stackedBarSVG, lineSVG } from '../lib/charts.js';
@@ -32,7 +32,7 @@ import {
 import { projectIdForTask, tasksForProject, sortTasksForManualEntry } from '../lib/entry-relations.js';
 import { trackerLevel } from '../lib/todo-tracker.js';
 import { backupReminder, backupSnoozeUntil } from '../lib/backup.js';
-import { comparisonBounds, deltaPercent, reportRangeBounds, reviewDatesInRange, shiftRangeAnchor, trendDateBounds } from '../lib/report-range.js';
+import { comparisonBounds, deltaPercent, reportRangeBounds, shiftRangeAnchor, trendDateBounds } from '../lib/report-range.js';
 import { buildProjectShare, buildProjectTrendData, buildProjectDetailData } from '../lib/project-trend.js';
 import { buildTodoTrackerData, syncTodoTrackerCollapseState } from '../lib/todo-tracker.js';
 import {
@@ -91,9 +91,6 @@ function initializeMarkdownEditors(mode = db.DEFAULT_SETTINGS.notesEditor) {
       preview: textarea.id !== 'mgTimerNotes',
       onPreviewRequest: textarea.id === 'mgTimerNotes' ? () => setTimerNotesPreviewOpen(true) : undefined,
       translate: (key) => translateText(`editor.${key}`),
-      onEmptyParagraphEnter: textarea.id === 'enNotes'
-        ? () => $('entryForm').requestSubmit($('entrySave'))
-        : undefined,
     }));
   });
 }
@@ -598,23 +595,6 @@ $('mgTimerToggle').addEventListener('click', async () => {
   await reloadTimerViewPreservingScroll();
 });
 
-function groupReportPanels() {
-  const report = $('p-report');
-  if (report.querySelector('.report-panel')) return;
-  [
-    ['rep-trend', 'byProject', 'report-panel-donut'],
-    ['rep-review', 'dailyReview', 'report-panel-review'],
-  ].forEach(([collapseId, bodyId, className]) => {
-    const heading = report.querySelector(`[data-collapse="${collapseId}"]`);
-    const body = $(bodyId);
-    if (!heading || !body) return;
-    const panel = document.createElement('div');
-    panel.className = `report-panel ${className}`;
-    heading.parentNode.insertBefore(panel, heading);
-    panel.append(heading, body);
-  });
-}
-
 /* ---------------- 報表 ---------------- */
 function createReportChartSection(id, title) {
   const details = document.createElement('details');
@@ -744,57 +724,6 @@ function renderReport() {
   );
   const trendDates = series.map((day) => day.date);
   renderProjectTrend(trendEntries, trendDates, trackerEntries);
-
-  // 太多天會擠爆，最多顯示最近 14 天
-  const tlDates = series.map((d) => d.date).slice(customBounds ? 0 : -14);
-  const reviewDates = reviewDatesInRange(range === 'week' && !customBounds
-    ? dailySeries([], lineFrom, lineTo, () => 0).map((d) => d.date)
-    : tlDates, from, to);
-  $('reviewLabel').textContent = !reviewDates.length
-    ? ''
-    : reviewDates.length === 1
-      ? `· ${slashDate(reviewDates[0])}`
-      : `· ${slashDate(reviewDates[0])} ～ ${slashDate(reviewDates[reviewDates.length - 1])}`;
-  $('dailyReview').innerHTML = renderReviewList(dailyReviewData(rows, reviewDates));
-  initializeMarkdownPreviews($('dailyReview'));
-}
-
-function renderReviewList(groups) {
-  const weekdays = [
-    translateText('schedule.days.sun'), translateText('schedule.days.mon'), translateText('schedule.days.tue'),
-    translateText('schedule.days.wed'), translateText('schedule.days.thu'), translateText('schedule.days.fri'),
-    translateText('schedule.days.sat'),
-  ];
-  const safeColor = (color) => /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9a9898';
-  return groups.map((group) => {
-    const day = new Date(`${group.date}T00:00:00`);
-    const total = group.entries.reduce((sum, entry) => sum + db.durationSec(entry), 0);
-    const entries = group.entries.length
-      ? group.entries.map((entry) => {
-        const project = S.projects.find((item) => item.id === entry.projectId);
-        const task = S.tasks.find((item) => item.id === entry.taskId);
-        const title = entry.description || task?.title || translateText('common.unnamedWork');
-        const projectName = project?.name || translateText('common.generalWork');
-        const color = safeColor(project?.color);
-        return `<div class="daily-review-entry">
-          <div class="daily-review-time num">${fmtClock(entry.startedAt)}–${fmtClock(entry.endedAt)}</div>
-          <span class="daily-review-swatch" style="background:${color}" aria-hidden="true"></span>
-          <div class="daily-review-main">
-            <div class="daily-review-title">${esc(title)} <span class="cap">${esc(projectName)}</span></div>
-            ${entry.notes ? `<div class="daily-review-notes">${renderMarkdownPreview(entry.notes)}</div>` : ''}
-          </div>
-          <div class="daily-review-duration num">${fmtShort(db.durationSec(entry))}</div>
-        </div>`;
-      }).join('')
-      : `<div class="daily-review-empty">${translateText('report.noWorkThatDay')}</div>`;
-    return `<section class="daily-review-day">
-      <div class="daily-review-day-head">
-        <strong>${esc(displayDate(group.date))}</strong>
-        <span class="cap">${fmtShort(total)} · ${translateText('report.entryCount', { count: group.entries.length })}</span>
-      </div>
-      <div class="daily-review-list">${entries}</div>
-    </section>`;
-  }).join('');
 }
 
 function renderDueAlerts() {
@@ -3019,13 +2948,6 @@ $('reportApplyRange').addEventListener('click', () => applyCustomRange('report')
 // 進頁預設本週
 range = 'week';
 document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.range === 'week'));
-// 按鈕在可收合的標題列裡，不能連帶觸發收合
-$('reviewOpenCalendar').addEventListener('click', (event) => {
-  event.stopPropagation();
-  selectTab('calendar');
-});
-$('reviewOpenCalendar').addEventListener('keydown', (event) => event.stopPropagation());
-groupReportPanels();
 initCollapse();
 syncRangeControls();
 resetTodoForm();
@@ -3072,7 +2994,7 @@ function isEditingRenderedList() {
   if (noteEditingId) return true;
   const active = document.activeElement;
   return Boolean(active?.matches('input, textarea, select, [contenteditable="true"]')
-    && active.closest('#byProject, #dailyReview, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));
+    && active.closest('#byProject, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));
 }
 
 function renderDataLists() {

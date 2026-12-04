@@ -83,6 +83,28 @@ async function open(storage) {
   return { context, page, errors };
 }
 
+test('the note editor setting uses the remaining desktop columns and stacks on narrow screens', async () => {
+  const { context, page } = await open(seed());
+  await page.locator('[data-tab="settings"]').click();
+  const editor = page.locator('#stNotesEditor');
+  const goal = page.locator('#stGoal');
+  const round = page.locator('#stRound');
+  const editorBox = await editor.boundingBox();
+  const goalBox = await goal.boundingBox();
+  const roundBox = await round.boundingBox();
+  assert.ok(Math.abs(editorBox.y - goalBox.y) < 4);
+  assert.ok(editorBox.x >= goalBox.x + goalBox.width);
+  assert.ok(Math.abs(editorBox.x + editorBox.width - roundBox.x - roundBox.width) < 1);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  const narrowEditor = await editor.boundingBox();
+  const narrowGoal = await goal.boundingBox();
+  assert.ok(narrowEditor.y > narrowGoal.y);
+  assert.equal(narrowEditor.x, narrowGoal.x);
+  assert.equal(narrowEditor.width, narrowGoal.width);
+  await context.close();
+});
+
 test('todo notes: click outside previews, click preview edits, Ctrl+E toggles', async () => {
   const { context, page, errors } = await open(seed());
   await page.locator('[data-tab="todos"]').click();
@@ -137,22 +159,55 @@ test('dragging a selection out of the editor does not open the preview', async (
   await context.close();
 });
 
-test('a save button pushed by the shrinking preview still receives the click', async () => {
+test('entry actions stay visible with long notes in preview and edit mode', async () => {
   const storage = seed();
   const { context, page, errors } = await open(storage);
+  await page.setViewportSize({ width: 1062, height: 600 });
   await page.locator('[data-tab="entries"]').click();
   await page.locator('[data-edit-e="long"]').click();
+  const save = page.locator('#entrySave');
+  const cancel = page.locator('#entryCancel');
+  const assertActionsVisible = async () => {
+    for (const action of [save, cancel]) {
+      assert.equal(await action.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }), true, 'entry action should be clickable without scrolling to it');
+    }
+  };
+  await assertActionsVisible();
   const notes = page.locator('#enNotes');
+  const description = page.locator('#enDesc');
+  const notesLabel = page.locator('label[for="enNotes"]');
+  const desktopDescription = await description.boundingBox();
+  const desktopNotes = await notesLabel.boundingBox();
+  assert.ok(desktopNotes.x >= desktopDescription.x + desktopDescription.width);
+  assert.ok(desktopNotes.y < desktopDescription.y + desktopDescription.height);
+  await page.setViewportSize({ width: 640, height: 600 });
+  assert.ok((await notesLabel.boundingBox()).y > (await description.boundingBox()).y);
+  await assertActionsVisible();
+  await page.setViewportSize({ width: 1062, height: 600 });
   await notes.click();
-  await notes.press('Control+End');
+  await assertActionsVisible();
+  await page.keyboard.press('Control+e');
+  await page.locator('#entryDlg .markdown-text-preview').waitFor();
+  await assertActionsVisible();
+  await page.keyboard.press('Control+e');
+  await notes.waitFor();
+  await notes.evaluate((textarea) => textarea.setSelectionRange(textarea.value.length, textarea.value.length));
+  await notes.press('Enter');
+  await notes.press('Enter');
   await page.keyboard.type(' saved');
-  await page.locator('#entrySave').click();
+  const expectedNotes = `${LONG_NOTES}\n\n saved`;
+  assert.equal(await notes.inputValue(), expectedNotes);
+  await assertActionsVisible();
+  await save.click();
   await page.locator('#entryDlg').waitFor({ state: 'hidden' });
   // The dialog closes before the save reaches storage.
-  for (let attempt = 0; attempt < 100 && !/saved$/.test(storage.entries.find((item) => item.id === 'long').notes); attempt += 1) {
+  for (let attempt = 0; attempt < 100 && storage.entries.find((item) => item.id === 'long').notes !== expectedNotes; attempt += 1) {
     await page.waitForTimeout(50);
   }
-  assert.match(storage.entries.find((item) => item.id === 'long').notes, /saved$/);
+  assert.equal(storage.entries.find((item) => item.id === 'long').notes, expectedNotes);
 
   await page.locator('[data-edit-e="other"]').click();
   await notes.waitFor();

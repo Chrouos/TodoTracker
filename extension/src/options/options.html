@@ -141,22 +141,14 @@
     </h2>
     <div id="reportInsights" data-collapse-body="rep-insights" class="report-insights" data-i18n-aria-label="report.insights" aria-label="Todo 健康狀態與專案狀況"></div>
 
-    <h2 class="sec" data-collapse="rep-trend"><span class="mark">[-]</span> <span data-i18n="report.projectTimeTrend">專案時間與每日趨勢</span></h2>
-    <div id="byProject" data-collapse-body="rep-trend">
-      <div id="projectTrend"></div>
-      <div id="todoTracker"></div>
-      <div id="todoTrackerDetail" hidden></div>
+    <div class="report-panel report-panel-donut">
+      <h2 class="sec" data-collapse="rep-trend"><span class="mark">[-]</span> <span data-i18n="report.projectTimeTrend">專案時間與每日趨勢</span></h2>
+      <div id="byProject" data-collapse-body="rep-trend">
+        <div id="projectTrend"></div>
+        <div id="todoTracker"></div>
+        <div id="todoTrackerDetail" hidden></div>
+      </div>
     </div>
-
-    <h2 class="sec" data-collapse="rep-review">
-      <span class="mark">[-]</span> <span data-i18n="report.dailyReview">每日工作回顧</span> <span id="reviewLabel" class="mute"></span>
-      <span class="review-mode">
-        <button class="btn-sm" type="button" id="reviewOpenCalendar" data-i18n="report.openCalendar">在日曆查看</button>
-      </span>
-    </h2>
-    <div id="dailyReview" data-collapse-body="rep-review"></div>
-
-
   </section>
 
   <!-- ── 專案 ── -->
@@ -408,7 +400,7 @@
         <label class="field">
           <span data-i18n="settings.idleLabel">閒置提醒（分）</span>
           <input id="stIdle" type="number" min="1" step="1" />
-          <span class="hint" data-i18n="settings.idleHint">計時中這麼久沒碰鍵盤滑鼠（或鎖螢幕），回來時會問你這段要不要扣掉。防止忘記按停止導致時數灌水。</span>
+          <span class="hint" data-i18n="settings.idleHint">閒置達設定時間或鎖定螢幕後，會詢問是否扣除這段時間。</span>
         </label>
         <label class="field">
           <span data-i18n="settings.roundLabel">每筆進位（分）</span>
@@ -416,14 +408,14 @@
             <option value="0" data-i18n="settings.roundNone">不進位</option><option value="5">5</option>
             <option value="6">6</option><option value="15">15</option><option value="30">30</option>
           </select>
-          <span class="hint" data-i18n="settings.roundHint">每筆紀錄長度往上湊到這個倍數。設 15 的話，8 分鐘會記成 15 分鐘。想要精確時數就留「不進位」。</span>
+          <span class="hint" data-i18n="settings.roundHint">往上進位。例如設 15 分鐘，8 分鐘會記成 15 分鐘。</span>
         </label>
         <label class="field">
           <span data-i18n="settings.goalLabel">每日目標（小時）</span>
           <input id="stGoal" type="number" min="0" max="24" step="0.5" />
           <span class="hint" data-i18n="settings.goalHint">顯示在 popup 的今日進度；設 0 就不顯示。</span>
         </label>
-        <label class="field">
+        <label class="field settings-notes-editor">
           <span data-i18n="settings.editorLabel">筆記編輯方式</span>
           <select id="stNotesEditor">
             <option value="toolbar" data-i18n="settings.editorToolbar">工具列編輯器</option>
@@ -489,18 +481,22 @@
   <form method="dialog" id="entryForm">
     <h2 class="h" id="dlgTitle" data-i18n="dialog.edit">編輯紀錄</h2>
     <input type="hidden" id="enId" />
-    <label class="field"><span data-i18n="dialog.description">描述</span><input id="enDesc" /></label>
-    <div class="grid2">
-      <label class="field"><span data-i18n="project.project">專案</span><select id="enProject"></select></label>
-      <label class="field"><span data-i18n="timer.todo">Todo</span><select id="enTask"></select></label>
+    <div class="entry-form-body">
+      <div class="entry-form-details">
+        <label class="field"><span data-i18n="dialog.description">描述</span><input id="enDesc" /></label>
+        <div class="grid2">
+          <label class="field"><span data-i18n="project.project">專案</span><select id="enProject"></select></label>
+          <label class="field"><span data-i18n="timer.todo">Todo</span><select id="enTask"></select></label>
+        </div>
+        <label class="entry-task-filter"><input id="enTaskIncludeDone" type="checkbox" /><span data-i18n="entry.includeCompletedTodos">顯示已完成 Todo</span></label>
+        <div class="grid2">
+          <label class="field"><span data-i18n="dialog.startedAt">開始</span><input id="enStart" type="datetime-local" /></label>
+          <label class="field"><span data-i18n="dialog.endedAt">結束</span><input id="enEnd" type="datetime-local" /></label>
+        </div>
+      </div>
+      <div class="field entry-form-notes"><label for="enNotes" data-i18n="dialog.workNotes">工作紀錄</label>
+        <textarea id="enNotes" data-markdown-editor-input data-i18n-placeholder="entry.notesPlaceholder" placeholder="這段時間做了什麼？"></textarea></div>
     </div>
-    <label class="entry-task-filter"><input id="enTaskIncludeDone" type="checkbox" /><span data-i18n="entry.includeCompletedTodos">顯示已完成 Todo</span></label>
-    <div class="grid2">
-      <label class="field"><span data-i18n="dialog.startedAt">開始</span><input id="enStart" type="datetime-local" /></label>
-      <label class="field"><span data-i18n="dialog.endedAt">結束</span><input id="enEnd" type="datetime-local" /></label>
-    </div>
-    <div class="field"><label for="enNotes" data-i18n="dialog.workNotes">工作紀錄</label>
-      <textarea id="enNotes" data-markdown-editor-input data-i18n-placeholder="entry.notesPlaceholder" placeholder="這段時間做了什麼？"></textarea></div>
     <div class="actions">
       <button type="button" id="entryCancel" value="cancel" data-i18n="dialog.cancel">取消</button>
       <button type="submit" id="entrySave" value="save" class="btn-primary" data-i18n="dialog.save">儲存</button>

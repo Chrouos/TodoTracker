@@ -162,11 +162,10 @@ assert.match(html, /data-collapse="rep-insights"/, 'Workspace status should have
 assert.match(html, /data-collapse-body="rep-insights"/, 'Workspace status should have a collapsible body');
 assert.match(html, /data-collapse="rep-insights"[^>]*data-collapse-default="closed"/, 'Workspace status should default to collapsed');
 assert.doesNotMatch(html, /data-collapse="rep-trend"[^>]*data-collapse-default="closed"/, 'Project analytics should be open by default');
-assert.doesNotMatch(html, /data-collapse="rep-review"[^>]*data-collapse-default="closed"/, 'Daily review should remain open by default');
-assert.match(html, /data-collapse="rep-insights"[\s\S]*data-collapse="rep-trend"[\s\S]*data-collapse="rep-review"/, 'Report panels should put the important sections first');
+assert.doesNotMatch(html, /id="dailyReview"|data-collapse="rep-review"/, 'Report should omit the duplicate daily work review');
+assert.match(html, /data-collapse="rep-insights"[\s\S]*data-collapse="rep-trend"/, 'Report panels should put the important sections first');
 assert.doesNotMatch(html, /data-collapse="rep-todo-tracker"|data-collapse-body="rep-todo-tracker"/, 'Todo Tracker should not keep the obsolete nested collapse markup');
 assert.match(options, /const todoTrackerMount = report\.querySelector\('#todoTracker'\)/, 'Todo Tracker should preserve its mount when the project report rerenders');
-assert.match(html, /id="reviewOpenCalendar"/, 'Daily review should link to the calendar tab instead of keeping its own calendar');
 assert.match(html, /id="p-schedules"[^>]*data-collapse-body="todo-schedules"/, 'Schedules should live in the Todo tab');
 assert.match(html, /id="p-tags"[^>]*data-collapse-body="set-tags"/, 'Tags should live in settings');
 assert.doesNotMatch(html, /data-tab="(?:schedules|tags)"/, 'Schedules and tags should not have their own tabs');
@@ -340,15 +339,13 @@ assert.match(css, /\.workspace-todo-card\s*\{[^}]*border-bottom:/s, 'Todo rows s
 assert.match(css, /#projectWorkspace\s*>\s*#pjNotesBox\s*\{[^}]*margin-top:\s*18px/s, 'Project notes should be separated from the section above');
 assert.match(css, /\.workspace-log\s*\{[^}]*border-left:/s, 'Workspace work logs should use a timeline treatment');
 assert.match(css, /\.workspace-process\s*\{/, 'Workspace process should have a dedicated visual container');
-assert.match(css, /\.daily-review-entry\s*\{[^}]*grid-template-columns:\s*126px\s+8px\s+minmax\(0,\s*1fr\)\s+max-content/s, 'Daily review should reserve the natural width for durations');
-assert.match(css, /\.daily-review-duration\s*\{[^}]*white-space:\s*nowrap/s, 'Daily review durations should stay on one line');
 assert.match(css, /\.activity-row\s*\{[^}]*grid-template-columns:[^;]*max-content/s, 'Entry rows should reserve the natural width for durations');
 assert.match(css, /\.activity-row \.activity-duration\s*\{[^}]*white-space:\s*nowrap/s, 'Entry row durations should stay on one line');
 assert.match(css, /\.markdown-editor-toolbar\s*\{/, 'Markdown fields should render an editor toolbar');
 assert.match(editor, /data-markdown-command/, 'Markdown toolbar controls should be discoverable');
 assert.match(options, /mountMarkdownEditor/, 'Options should mount the native Markdown block editor');
-assert.match(options, /onEmptyParagraphEnter:[\s\S]{0,160}requestSubmit\(\$\('entrySave'\)\)/,
-  'A second Enter on an empty entry-note paragraph should submit the entry');
+assert.doesNotMatch(options, /onEmptyParagraphEnter\s*:/,
+  'Options Markdown editors should allow consecutive Enter presses without submitting');
 for (const key of ['todoCreated', 'todoUpdated', 'todoCompleted', 'todoReopened', 'todoDeleted']) {
   assert.match(options, new RegExp(`['"]toast\\.${key}['"]`), `Options should expose ${key} feedback`);
 }
