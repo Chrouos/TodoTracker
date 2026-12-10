@@ -52,10 +52,20 @@ export function isReminderDue(task, { now = new Date(), leadMinutes = 0 } = {}) 
   if (!task || ['done', 'archived'].includes(task.status)) return false;
   if (task.snoozeUntil) return new Date(task.snoozeUntil).getTime() <= now.getTime();
   if (task.remindedAt) return false;
-  if (task.dueDate !== localDateKey(now)) return false;
-  const due = clockMinutes(task.dueTime);
-  if (due === null) return false;
-  return now.getHours() * 60 + now.getMinutes() >= due - (Number(leadMinutes) || 0);
+  const due = dueMoment(task);
+  if (!due) return false;
+  const remindAt = due.getTime() - (Number(leadMinutes) || 0) * 60000;
+  // 只在提醒時間到截止當天結束之間提醒；提前量可以跨過午夜（00:05 截止、提前 10 分 → 前一天 23:55）
+  const dayAfterDue = new Date(due.getFullYear(), due.getMonth(), due.getDate() + 1).getTime();
+  return now.getTime() >= remindAt && now.getTime() < dayAfterDue;
+}
+
+/** 截止日期＋時間組成本地時間；沒有截止時間就回傳 null */
+function dueMoment(task) {
+  const minutes = clockMinutes(task.dueTime);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(task.dueDate || ''));
+  if (minutes === null || !match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Math.floor(minutes / 60), minutes % 60);
 }
 
 /** 計時超過設定時數、這筆還沒提醒過就提醒一次；0 代表關閉 */

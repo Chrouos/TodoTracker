@@ -9,7 +9,7 @@ import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 // popup 空間有限，上限拉到 260px，超過才捲
 const growLive = autoGrow(document.getElementById('liveText'), { min: 88, max: 260 });
 const growLog = autoGrow(document.getElementById('logText'), { min: 72, max: 220 });
-import { fmtHMS, fmtDate, fromLocalInput, runningSecondsSince, startOfDay, startOfWeek, toLocalInput } from '../lib/time.js';
+import { durationInRange, entryOverlapsRange, fmtHMS, fmtDate, fromLocalInput, runningSecondsSince, startOfDay, startOfWeek, toLocalInput } from '../lib/time.js';
 import { dueLabel, estimateProgress, flattenTodoTree, taskMetrics } from '../lib/tasks.js';
 import { buildSummary, copyToClipboard } from '../lib/summary.js';
 import { dailyGoalProgress } from '../lib/report-metrics.js';
@@ -33,6 +33,7 @@ let state = {
   entries: [], draft: { projectId: null, taskId: null, description: '', tagIds: [] },
 };
 let ticker = null;
+let tickMinute = null;
 let liveWrite = Promise.resolve();
 let liveNotesEntryId = null;
 let currentLocale = 'zh-TW';
@@ -59,8 +60,8 @@ async function fetchState() {
   const [projects, tags, tasks, timer, settings, entries, draft, calendarPlans] = await Promise.all([
     db.listProjects(), db.listTags(), db.listTasks({ includeDone: true }),
     db.getTimer(), db.getSettings(),
-    // 用週日當起點多抓一天，避免 weekStartsOn=0 時本週資料被切掉
-    db.listEntries({ from: startOfWeek(new Date(), 0).toISOString() }),
+    // 從週日再往前一天抓：weekStartsOn=0 時本週不會被切掉，跨午夜進到本週的紀錄也抓得到
+    db.listEntries({ from: new Date(startOfWeek(new Date(), 0).getTime() - 86400e3).toISOString() }),
     getDraft(),
     db.listCalendarPlans(),
   ]);
@@ -185,12 +186,14 @@ function startTicking() {
     if (!state.timer) return;
     const sec = (Date.now() - new Date(state.timer.startedAt).getTime()) / 1000;
     $('clock').textContent = fmtHMS(sec);
-    if (Math.floor(sec) % 60 === 0) { renderStats(); renderEstimate(); } // 今日、目標與預估含計時中的時間，每分鐘更新
+    // 今日、目標與預估含計時中的時間，每分鐘更新；比對分鐘數而不是剛好整分，計時器延遲也不會漏掉
+    const minute = Math.floor(sec / 60);
+    if (minute !== tickMinute) { tickMinute = minute; renderStats(); renderEstimate(); }
   };
   tick();
   ticker = setInterval(tick, 1000);
 }
-function stopTicking() { clearInterval(ticker); ticker = null; }
+function stopTicking() { clearInterval(ticker); ticker = null; tickMinute = null; }
 
 function renderLog() {
   const box = $('logBox');
@@ -275,15 +278,13 @@ function renderFields() {
 function renderStats() {
   const d0 = startOfDay().toISOString();
   const w0 = startOfWeek(new Date(), state.settings.weekStartsOn).toISOString();
-  const today = state.entries.filter((e) => e.startedAt >= d0);
-  const week = state.entries.filter((e) => e.startedAt >= w0);
+  // 跨午夜的紀錄只算落在範圍內的那段，和報表的算法一致
+  const sumSince = (from) => state.entries.reduce((s, e) => s + durationInRange(e, from), 0);
 
-  const sum = (arr) => arr.reduce((s, e) => s + db.durationSec(e), 0);
-
-  const todaySeconds = sum(today) + runningSecondsSince(state.timer, d0);
+  const todaySeconds = sumSince(d0) + runningSecondsSince(state.timer, d0);
   $('stToday').textContent = fmtHM(todaySeconds);
-  $('stWeek').textContent = fmtHM(sum(week) + runningSecondsSince(state.timer, w0));
-  $('stCount').textContent = String(today.length);
+  $('stWeek').textContent = fmtHM(sumSince(w0) + runningSecondsSince(state.timer, w0));
+  $('stCount').textContent = String(state.entries.filter((e) => entryOverlapsRange(e, d0)).length);
 
   const goal = dailyGoalProgress(todaySeconds, state.settings.dailyGoalHours);
   $('goalBar').hidden = !goal;

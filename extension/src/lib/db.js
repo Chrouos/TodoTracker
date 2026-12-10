@@ -174,8 +174,8 @@ export async function listTasks({ projectId = null, includeDone = true } = {}) {
   const entries = await read(K.entries, []);
   const promoted = promoteTodoTasksWithEntries(all, entries);
   if (promoted.some((task, index) => task.status !== all[index].status)) {
-    await write(K.tasks, promoted);
-    all = promoted;
+    // 寫入要在鎖裡重新讀過再寫，否則會用這份舊資料蓋掉同時間其他頁面的寫入
+    all = await locked_promoteRecordedTasks();
   }
   if (projectId) all = all.filter((t) => t.projectId === projectId);
   if (!includeDone) all = all.filter((t) => t.status !== 'done');
@@ -369,9 +369,25 @@ export async function pendingReminders(now = new Date()) {
   }));
 }
 
-async function markReminded(taskId) {
+/** 有工作紀錄的 Todo 從「待辦」升為「進行中」；在鎖裡讀寫，回傳最新的 Todo 清單 */
+async function promoteRecordedTasks() {
   const all = await read(K.tasks, []);
-  await write(K.tasks, all.map((t) => (t.id === taskId ? { ...t, remindedAt: nowISO(), snoozeUntil: null } : t)));
+  const promoted = promoteTodoTasksWithEntries(all, await read(K.entries, []));
+  if (promoted.some((task, index) => task.status !== all[index].status)) await write(K.tasks, promoted);
+  return promoted;
+}
+
+/**
+ * 記下已提醒。只有截止日期／時間還和發通知時一樣才記；
+ * 使用者在這之間改了截止時間，就要留給新的時間再提醒。
+ */
+async function markReminded(taskId, snapshot = null) {
+  const all = await read(K.tasks, []);
+  await write(K.tasks, all.map((t) => {
+    if (t.id !== taskId) return t;
+    if (snapshot && ((t.dueDate || null) !== (snapshot.dueDate || null) || (t.dueTime || null) !== (snapshot.dueTime || null))) return t;
+    return { ...t, remindedAt: nowISO(), snoozeUntil: null };
+  }));
 }
 
 /** 通知上的「延後」：過幾分鐘再提醒一次 */
@@ -681,6 +697,7 @@ const locked_upsertSchedule = locked(upsertSchedule);
 const locked_deleteSchedule = locked(deleteSchedule);
 const locked_runDueSchedules = locked(runDueSchedules);
 const locked_markReminded = locked(markReminded);
+const locked_promoteRecordedTasks = locked(promoteRecordedTasks);
 const locked_snoozeReminder = locked(snoozeReminder);
 const locked_markDigestSent = locked(markDigestSent);
 const locked_upsertEntry = locked(upsertEntry);

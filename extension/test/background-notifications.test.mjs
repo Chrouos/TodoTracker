@@ -112,3 +112,38 @@ test('a timer left running too long asks once, and Stop stops it', async () => {
   await settle();
   assert.equal(await db.getTimer(), null);
 });
+
+test('a "Todo created" notification only offers Start, so snoozing cannot use up the due reminder', async () => {
+  reset();
+  await db.upsertSchedule({ title: 'Daily standup', createTime: '00:00', dueTime: '23:59', weekdays: [0, 1, 2, 3, 4, 5, 6], enabled: true });
+  await fire('tt-sched');
+  const createdNote = created.find((item) => item.id.startsWith('ts-new-'));
+  assert.ok(createdNote, 'schedule created a Todo');
+  assert.deepEqual(createdNote.buttons.map((button) => button.title), ['Start timer']);
+  const id = createdNote.id.slice('ts-new-'.length);
+  listeners.button(createdNote.id, 1);
+  await settle();
+  assert.equal((await db.listTasks()).find((t) => t.id === id).snoozeUntil, null);
+});
+
+test('the toggle shortcut copes with a timer another page already stopped', async () => {
+  const errors = [];
+  const onError = (error) => errors.push(error);
+  process.on('unhandledRejection', onError);
+  await db.startTimer({ description: 'Raced' });
+  // 模擬：讀到計時後，別的頁面先停掉了
+  await db.stopTimer();
+  await chrome.storage.local.set({ timer: { entryId: 'ghost', startedAt: new Date().toISOString() } });
+  const original = chrome.storage.local.get;
+  let first = true;
+  chrome.storage.local.get = async (key) => {
+    if (key === 'timer' && !first) return {};
+    if (key === 'timer') first = false;
+    return original(key);
+  };
+  listeners.command('toggle-timer');
+  await settle();
+  chrome.storage.local.get = original;
+  process.off('unhandledRejection', onError);
+  assert.deepEqual(errors, []);
+});

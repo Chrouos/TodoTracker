@@ -95,10 +95,11 @@ async function tickSchedules() {
     const locale = await currentLocale();
     const created = await db.runDueSchedules();
     for (const t of created) {
+      // 建立通知只給「開始計時」；延後是給截止提醒用的，放在這裡會提早用掉截止提醒
       notify(`ts-new-${t.id}`, translate(locale, 'todo.todo'), translate(locale, 'notification.todoCreated', {
         title: t.title,
         time: t.dueTime ? ` (${t.dueTime})` : '',
-      }), todoButtons(locale));
+      }), [translate(locale, 'timer.start')]);
     }
 
     const due = await db.pendingReminders();
@@ -107,7 +108,7 @@ async function tickSchedules() {
         ? translate(locale, 'notification.todoDue', { title: t.title, time: t.dueTime })
         : translate(locale, 'notification.todoReminder', { title: t.title });
       notify(`ts-due-${t.id}`, translate(locale, 'notification.todoDueTitle'), message, todoButtons(locale));
-      await db.markReminded(t.id);
+      await db.markReminded(t.id, { dueDate: t.dueDate, dueTime: t.dueTime });
     }
 
     await sendDailyDigest(locale);
@@ -181,6 +182,8 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   const unnamed = translate(locale, 'common.unnamedWork');
   if (await getTimer()) {
     const entry = await db.stopTimer();
+    // 其他頁面可能剛好先停掉了計時
+    if (!entry) return;
     notify(`ts-timer-${entry.id}`, translate(locale, 'notification.timerStopped'),
       `${entry.description || unnamed} · ${formatDuration(db.durationSec(entry), locale)}`);
     return;
@@ -214,7 +217,7 @@ chrome.notifications.onButtonClicked.addListener(async (id, index) => {
     return;
   }
   if (index === 1) {
-    await db.snoozeReminder(targetId, SNOOZE_MINUTES);
+    if (kind === 'due') await db.snoozeReminder(targetId, SNOOZE_MINUTES);
     return;
   }
   const task = (await db.listTasks({ includeDone: true })).find((item) => item.id === targetId);
@@ -246,7 +249,9 @@ chrome.idle.onStateChanged.addListener(async (state) => {
     if (!t.idleSince) {
       // 回報 idle 時已經沒操作滿設定的分鐘數，從那時候開始算
       const settings = await getSettings();
-      await patchTimer({ idleSince: idleStartedAt(state, new Date(), idleDetectionSeconds(settings.idleThresholdMin), t.startedAt) });
+      // 等設定的這段時間計時可能已經換了一筆，只更新偵測到閒置的那一筆
+      await patchTimer({ idleSince: idleStartedAt(state, new Date(), idleDetectionSeconds(settings.idleThresholdMin), t.startedAt) },
+        { expectedEntryId: t.entryId });
     }
   }
   // 回到 active 時保留 idleSince，讓 popup 與管理頁有機會問；使用者決定後才清掉

@@ -854,3 +854,15 @@ test('options: a Todo\'s worked time includes the timer running on it', async ()
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('popup: an entry across midnight counts only its part today', async () => {
+  const storage = seed();
+  const now = new Date(); now.setHours(15, 0, 0, 0);
+  const at = (dayOffset, h, m) => { const d = new Date(now); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  storage.entries = [{ id: 'night', clientEntryId: 'night', projectId: 'web', taskId: null, description: 'Night', notes: '', tagIds: [], startedAt: at(-1, 23, 30), endedAt: at(0, 0, 30), createdAt: at(0, 0, 30), deletedAt: null }];
+  const { context, page, errors } = await open(POPUP, storage, undefined, { now });
+  assert.equal(await page.locator('#stToday').textContent(), '0 小時 30 分');
+  assert.equal(await page.locator('#stCount').textContent(), '1');
+  assert.deepEqual(errors, []);
+  await context.close();
+});

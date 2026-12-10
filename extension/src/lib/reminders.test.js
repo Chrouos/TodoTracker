@@ -57,3 +57,10 @@ test('a long timer warns once after the configured hours', () => {
   assert.equal(shouldWarnLongTimer(timer, 0, at(20)), false);
   assert.equal(shouldWarnLongTimer(null, 3, at(20)), false);
 });
+
+test('a reminder lead can reach back across midnight', () => {
+  const task = { status: 'todo', dueDate: '2026-12-11', dueTime: '00:05' };
+  assert.equal(isReminderDue(task, { now: at(23, 54), leadMinutes: 10 }), false);
+  assert.equal(isReminderDue(task, { now: at(23, 55), leadMinutes: 10 }), true, '23:55 the day before');
+  assert.equal(isReminderDue(task, { now: at(0, 1, 12), leadMinutes: 10 }), false, 'not after the due day ends');
+});
