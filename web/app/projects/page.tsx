@@ -14,7 +14,7 @@ import type { Project } from '@/lib/types';
 const BLANK = { id: '', parentId: '', name: '', color: '#201d1d' };
 
 export default function ProjectsPage() {
-  const { status, data, act } = useStore();
+  const { status, data, act, actOrThrow } = useStore();
   const { projects, entries, tasks } = data;
   const [form, setForm] = useState({ ...BLANK });
 
@@ -29,12 +29,19 @@ export default function ProjectsPage() {
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
     if (!form.name.trim()) return;
-    await act('upsertProject', {
-      id: form.id || undefined,
-      parentId: form.parentId || null,
-      name: form.name,
-      color: form.color,
-    });
+    // 帶上原本的資料，否則封存狀態與建立時間會被重設
+    const old = data.projects.find((p) => p.id === form.id);
+    try {
+      await actOrThrow('upsertProject', {
+        ...(old ?? {}),
+        id: form.id || undefined,
+        parentId: form.parentId || null,
+        name: form.name,
+        color: form.color,
+      });
+    } catch {
+      return;
+    }
     setForm({ ...BLANK });
   };
 

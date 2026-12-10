@@ -21,7 +21,7 @@ export type EntryDraft = {
 };
 
 export default function EntryDialog({ draft, onClose }: { draft: EntryDraft; onClose: () => void }) {
-  const { data, act } = useStore();
+  const { data, actOrThrow } = useStore();
   const [form, setForm] = useState(draft);
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -33,7 +33,8 @@ export default function EntryDialog({ draft, onClose }: { draft: EntryDraft; onC
       return;
     }
     const old = data.entries.find((e) => e.id === form.id);
-    await act('upsertEntry', {
+    try {
+      await actOrThrow('upsertEntry', {
       ...(old ?? {}),
       id: form.id || undefined,
       description: form.description,
@@ -43,7 +44,10 @@ export default function EntryDialog({ draft, onClose }: { draft: EntryDraft; onC
       startedAt: form.startedAt,
       endedAt: form.endedAt,
       source: form.id ? old?.source ?? 'manual' : 'manual',
-    });
+      });
+    } catch {
+      return;   // 失敗時不關閉對話框，內容還在
+    }
     onClose();
   };
 

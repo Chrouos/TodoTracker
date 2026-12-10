@@ -12,7 +12,7 @@ import type { Project } from '@/lib/types';
  * 新的排在上面，因為通常最關心最近的決定。
  */
 export default function ProjectNotes({ project }: { project: Project }) {
-  const { act } = useStore();
+  const { act, actOrThrow } = useStore();
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
@@ -21,12 +21,12 @@ export default function ProjectNotes({ project }: { project: Project }) {
 
   const append = async () => {
     if (!draft.trim()) return;
-    await act('addProjectNote', { projectId: project.id, text: draft });
+    try { await actOrThrow('addProjectNote', { projectId: project.id, text: draft }); } catch { return; }
     setDraft('');
   };
 
   const save = async (noteId: string) => {
-    await act('updateProjectNote', { projectId: project.id, noteId, text: editText });
+    try { await actOrThrow('updateProjectNote', { projectId: project.id, noteId, text: editText }); } catch { return; }
     setEditingId(null);
   };
 

@@ -20,7 +20,7 @@ const blank = () => ({
 });
 
 export default function TodosPage() {
-  const { status, data, act } = useStore();
+  const { status, data, act, actOrThrow } = useStore();
   const { tasks, projects, entries } = data;
   const [form, setForm] = useState(blank);
   const [filter, setFilter] = useState('');
@@ -46,7 +46,8 @@ export default function TodosPage() {
     e.preventDefault();
     if (!form.title.trim()) return;
     const old = tasks.find((t) => t.id === form.id);
-    await act('upsertTask', {
+    try {
+      await actOrThrow('upsertTask', {
       ...(old ?? {}),
       id: form.id || undefined,
       title: form.title,
@@ -55,7 +56,10 @@ export default function TodosPage() {
       dueDate: form.dueDate || null,   // 開單／結案時間由 db.js 自己維護
       estimateMinutes: estimateMinutesFromHours(form.estimate),
       notes: form.notes,
-    });
+      });
+    } catch {
+      return;   // 失敗時保留表單內容
+    }
     setForm(blank());
   };
 

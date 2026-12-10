@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
 import Section from '@/components/Section';
@@ -94,14 +94,19 @@ export default function LogPage() {
 function LogRow({ entry, projectName, color }: {
   entry: Entry; projectName?: string; color?: string;
 }) {
-  const { act } = useStore();
+  const { actOrThrow } = useStore();
   const [text, setText] = useState(entry.notes ?? '');
   const [saved, setSaved] = useState(false);
   const [editing, setEditing] = useState(false);
 
+  // 沒在編輯時跟著別的介面（popup、擴充管理頁）改過的筆記更新，避免拿舊內容蓋回去
+  useEffect(() => {
+    if (!editing) setText(entry.notes ?? '');
+  }, [entry.notes, editing]);
+
   const save = async () => {
-    if (text === (entry.notes ?? '')) return;
-    await act('upsertEntry', { ...entry, notes: text });
+    if (text === (entry.notes ?? '')) { setEditing(false); return; }
+    try { await actOrThrow('upsertEntry', { ...entry, notes: text }); } catch { return; }
     setEditing(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -135,7 +140,7 @@ function LogRow({ entry, projectName, color }: {
       </div>}
       {!editing && <button className="btn-sm" onClick={() => setEditing(true)}>編輯 Markdown</button>}
       {editing && <div className="actions"><button className="btn-sm btn-primary" onClick={save}>儲存</button><button className="btn-sm" onClick={() => { setText(entry.notes ?? ''); setEditing(false); }}>取消</button></div>}
-      {!editing && <MarkdownPreview value={text} className="log-note-preview" />}
+      {!editing && <MarkdownPreview value={entry.notes ?? ''} className="log-note-preview" />}
     </div>
   );
 }

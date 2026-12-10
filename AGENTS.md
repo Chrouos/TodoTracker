@@ -15,6 +15,7 @@ Run web commands from `web/`:
 npm install             # install dependencies
 npm run dev             # start Next.js at localhost:3000
 npm run typecheck       # run TypeScript checks
+npm test                # run web/lib tests with Node's test runner
 npm run build           # create a production build
 npm run start           # serve the production build
 ```

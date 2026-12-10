@@ -158,3 +158,52 @@ export function buildProjectTaskMetrics(tasks: Task[], entries: Entry[], today: 
     }))
     .sort((a, b) => b.workedSeconds - a.workedSeconds || b.total - a.total);
 }
+
+const shiftDays = (date: Date, days: number) => {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+};
+
+type Bounds = { from: Date; to: Date };
+
+/**
+ * 「對比前期」的兩段區間，和擴充 report-range.js 的 comparisonBounds 一致：
+ * 進行中的期間只比到目前為止（週一早上不會拿 1 小時去比上週整週），
+ * 月份跟上一個日曆月比，自訂區間往前推同樣天數。
+ */
+export function comparisonBounds(
+  range: 'today' | 'week' | 'month' | 'all' | 'custom',
+  bounds: { from: Date; to: Date | null },
+  now = new Date(),
+): { current: Bounds; previous: Bounds } | null {
+  const { from, to } = bounds;
+  if (range === 'all' || !to) return null;
+  if (range === 'custom') {
+    const days = Math.round((to.getTime() - from.getTime()) / 86400000);
+    return { current: { from, to }, previous: { from: shiftDays(from, -days), to: from } };
+  }
+  const cutoff = now < to ? now : to;
+  if (range === 'month') {
+    const previousFrom = new Date(from.getFullYear(), from.getMonth() - 1, 1);
+    if (cutoff >= to) return { current: { from, to }, previous: { from: previousFrom, to: from } };
+    const elapsed = new Date(
+      from.getFullYear(), from.getMonth() - 1, cutoff.getDate(),
+      cutoff.getHours(), cutoff.getMinutes(), cutoff.getSeconds(),
+    );
+    // 3/31 對應的上個月沒有 31 號時，就算到上個月結束
+    const previousTo = elapsed < from && elapsed.getMonth() === previousFrom.getMonth() ? elapsed : from;
+    return { current: { from, to: cutoff }, previous: { from: previousFrom, to: previousTo } };
+  }
+  const days = range === 'today' ? 1 : 7;
+  return { current: { from, to: cutoff }, previous: { from: shiftDays(from, -days), to: shiftDays(cutoff, -days) } };
+}
+
+/** 只留紀錄落在區間內的那一段；跨午夜或跨區間邊界的紀錄不會整段算進來 */
+export function clipEntryToRange<T extends Pick<Entry, 'startedAt' | 'endedAt'>>(entry: T, from: Date, to: Date | null): T | null {
+  if (!entry.endedAt) return null;
+  const start = Math.max(new Date(entry.startedAt).getTime(), from.getTime());
+  const end = to ? Math.min(new Date(entry.endedAt).getTime(), to.getTime()) : new Date(entry.endedAt).getTime();
+  if (!(end > start)) return null;
+  return { ...entry, startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString() };
+}

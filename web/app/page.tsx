@@ -9,6 +9,7 @@ import {
   durationSec, groupByProject, fmtHM, fmtClock, fmtDate,
   startOfDay, startOfWeek,
 } from '@/lib/time';
+import { clipEntryToRange } from '@/lib/report';
 
 export default function Home() {
   const { status, data, act } = useStore();
@@ -17,10 +18,12 @@ export default function Home() {
   if (status === 'disconnected') return <Disconnected />;
 
   const done = entries.filter((e) => e.endedAt);
-  const d0 = startOfDay().toISOString();
-  const w0 = startOfWeek(new Date(), settings.weekStartsOn).toISOString();
-  const today = done.filter((e) => e.startedAt >= d0);
-  const week = done.filter((e) => e.startedAt >= w0);
+  // 跨午夜／跨週的紀錄只算落在今天、本週的那一段，和 popup、報表一致
+  const clipFrom = (from: Date) => done
+    .map((e) => clipEntryToRange(e, from, null))
+    .filter((e): e is (typeof done)[number] => e !== null);
+  const today = clipFrom(startOfDay());
+  const week = clipFrom(startOfWeek(new Date(), settings.weekStartsOn));
 
   const sum = (a: typeof done) => a.reduce((s, e) => s + durationSec(e), 0);
   const weekSec = sum(week);

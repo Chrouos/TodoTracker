@@ -30,7 +30,7 @@ const blank = () => ({
 });
 
 export default function SchedulesPage() {
-  const { status, data, act } = useStore();
+  const { status, data, act, actOrThrow } = useStore();
   const { schedules, projects } = data;
   const [form, setForm] = useState(blank);
 
@@ -49,7 +49,11 @@ export default function SchedulesPage() {
     e.preventDefault();
     if (!form.title.trim()) return;
     if (!form.weekdays.length) { alert('至少要選一天'); return; }
-    await act('upsertSchedule', {
+    // 帶上原本的資料，否則網頁表單沒有的欄位（例如優先級）會被重設
+    const old = data.schedules.find((s) => s.id === form.id);
+    try {
+      await actOrThrow('upsertSchedule', {
+      ...(old ?? {}),
       id: form.id || undefined,
       title: form.title,
       projectId: form.projectId || null,
@@ -59,7 +63,10 @@ export default function SchedulesPage() {
       dueTime: form.dueTime || null,
       remindMinutes: form.remindMinutes === '' ? null : Number(form.remindMinutes),
       enabled: form.enabled,
-    });
+      });
+    } catch {
+      return;
+    }
     setForm(blank());
   };
 

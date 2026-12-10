@@ -14,8 +14,8 @@ import {
 } from '@/lib/time';
 import { flattenTree, pathOf } from '@/lib/tree';
 import {
-  buildProjectTaskMetrics, buildReportQuality, compareSeconds, filterReportEntries,
-  splitEntryByDay,
+  buildProjectTaskMetrics, buildReportQuality, clipEntryToRange, compareSeconds, comparisonBounds,
+  filterReportEntries, splitEntryByDay,
   type ReportFilters,
 } from '@/lib/report';
 import type { Entry } from '@/lib/types';
@@ -54,7 +54,10 @@ function rangeBounds(range: Range, customFrom: string, customTo: string, weekSta
     : range === 'week' ? startOfWeek(new Date(), weekStartsOn)
       : range === 'month' ? startOfMonth()
         : new Date(0);
-  return { from, to: range === 'all' ? null : nextDay(range === 'today' ? from : range === 'week' ? new Date(from.getTime() + 6 * 864e5) : new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) };
+  // 用 setDate 推日期，夏令時間那週也不會差一小時
+  const weekLast = new Date(from);
+  weekLast.setDate(weekLast.getDate() + 6);
+  return { from, to: range === 'all' ? null : nextDay(range === 'today' ? from : range === 'week' ? weekLast : new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) };
 }
 
 function includesInRange(entry: Entry, from: Date, to: Date | null): boolean {
@@ -111,18 +114,20 @@ export default function ReportsPage() {
     [rows],
   );
 
-  const previous = useMemo(() => {
-    if (!bounds.to || range === 'all') return { from: null, to: null };
-    const length = bounds.to.getTime() - bounds.from.getTime();
-    return { from: new Date(bounds.from.getTime() - length), to: bounds.from };
-  }, [bounds, range]);
+  // 和擴充一樣：進行中的期間只比到目前為止，月份跟上一個日曆月比
+  const periods = useMemo(() => comparisonBounds(range, bounds), [range, bounds]);
+  const sumIn = (list: Entry[], from: Date, to: Date) => list
+    .filter((entry) => includesInRange(entry, from, to))
+    .reduce((sum, entry) => sum + secondsInRange(entry, from, to), 0);
   const previousSec = useMemo(() => {
-    if (!previous.from || !previous.to) return 0;
-    return filterReportEntries(entries, currentFilters)
-      .filter((entry) => includesInRange(entry, previous.from!, previous.to!))
-      .reduce((sum, entry) => sum + secondsInRange(entry, previous.from!, previous.to!), 0);
-  }, [entries, currentFilters, previous]);
-  const comparison = compareSeconds(totalSec, previousSec);
+    if (!periods) return 0;
+    return sumIn(filterReportEntries(entries, currentFilters), periods.previous.from, periods.previous.to);
+  }, [entries, currentFilters, periods]);
+  const comparedSec = useMemo(
+    () => (periods ? sumIn(rows, periods.current.from, periods.current.to) : totalSec),
+    [rows, periods, totalSec],
+  );
+  const comparison = compareSeconds(comparedSec, previousSec);
 
   const daily = useMemo(() => {
     const lineFrom = range === 'all' ? startOfDay(new Date(Date.now() - 29 * 864e5)) : bounds.from;
@@ -164,17 +169,22 @@ export default function ReportsPage() {
       .map(([projectId, values]) => ({ projectId, values }))
       .sort((a, b) => b.values.reduce((sum, value) => sum + value, 0) - a.values.reduce((sum, value) => sum + value, 0));
   }, [daily, rows]);
+  // 品質與 Todo 成效只算落在區間內的那段，跨午夜的紀錄不會整段算進來（和擴充一致）
+  const clippedRows = useMemo(
+    () => rows.map((entry) => clipEntryToRange(entry, bounds.from, bounds.to)).filter((entry): entry is Entry => entry !== null),
+    [rows, bounds],
+  );
   const quality = useMemo(
-    () => buildReportQuality(rows, tasks, dateValue(new Date())),
-    [rows, tasks],
+    () => buildReportQuality(clippedRows, tasks, dateValue(new Date())),
+    [clippedRows, tasks],
   );
   const taskMetrics = useMemo(
     () => buildProjectTaskMetrics(
       filters.projectId ? tasks.filter((task) => task.projectId === filters.projectId) : tasks,
-      rows,
+      clippedRows,
       dateValue(new Date()),
     ),
-    [filters.projectId, rows, tasks],
+    [filters.projectId, clippedRows, tasks],
   );
   const shownRows = useMemo(() => rows
     .slice()

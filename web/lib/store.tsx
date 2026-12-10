@@ -13,8 +13,13 @@ type Store = {
   data: Snapshot;
   error: string | null;
   refresh: () => Promise<void>;
-  /** 呼叫擴充的 RPC，成功後自動重新載入 */
+  /** 呼叫擴充的 RPC，成功後自動重新載入；失敗時顯示錯誤並回傳 null */
   act: <T = unknown>(type: string, payload?: unknown) => Promise<T | null>;
+  /**
+   * 跟 act 一樣，但失敗時丟出錯誤。表單送出用這個：失敗就停在原地，
+   * 不清空使用者輸入、也不顯示「已儲存」。（RPC 成功時也可能回傳 null，不能拿 null 判斷失敗）
+   */
+  actOrThrow: <T = unknown>(type: string, payload?: unknown) => Promise<T>;
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -25,6 +30,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [data, setData] = useState<Snapshot>(EMPTY_SNAPSHOT);
   const [error, setError] = useState<string | null>(null);
+  // 寫入失敗的訊息要一直留著，不能被下一次輪詢成功清掉
+  const [actionError, setActionError] = useState<string | null>(null);
   const busy = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -43,18 +50,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const act = useCallback(
-    async <T,>(type: string, payload?: unknown): Promise<T | null> => {
+  const actOrThrow = useCallback(
+    async <T,>(type: string, payload?: unknown): Promise<T> => {
       try {
         const r = await call<T>(type, payload);
         await refresh();
         return r;
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-        return null;
+        const message = e instanceof Error ? e.message : String(e);
+        setError(message);
+        setActionError(message);
+        throw e;
       }
     },
     [refresh],
+  );
+
+  const act = useCallback(
+    async <T,>(type: string, payload?: unknown): Promise<T | null> => {
+      try {
+        return await actOrThrow<T>(type, payload);
+      } catch {
+        return null;
+      }
+    },
+    [actOrThrow],
   );
 
   useEffect(() => {
@@ -66,11 +86,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const value = useMemo(
-    () => ({ status, data, error, refresh, act }),
-    [status, data, error, refresh, act],
+    () => ({ status, data, error, refresh, act, actOrThrow }),
+    [status, data, error, refresh, act, actOrThrow],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {actionError && (
+        <div className="action-error" role="alert">
+          <span>沒有儲存成功：{actionError}</span>
+          <button type="button" className="btn-sm" onClick={() => setActionError(null)}>關閉</button>
+        </div>
+      )}
+    </Ctx.Provider>
+  );
 }
 
 export function useStore(): Store {

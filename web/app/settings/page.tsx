@@ -9,10 +9,16 @@ import { fmtDate } from '@/lib/time';
 import type { Settings } from '@/lib/types';
 
 export default function SettingsPage() {
-  const { status, data, act, refresh } = useStore();
-  const [form, setForm] = useState<Settings>(data.settings);
+  const { status, data, act, actOrThrow, refresh } = useStore();
+  const [form, setFormState] = useState<Settings>(data.settings);
+  // 使用者改過還沒儲存時，不要被每 5 秒的輪詢蓋回去
+  const [dirty, setDirty] = useState(false);
+  const setForm = (next: Settings) => { setDirty(true); setFormState(next); };
+  const settingsKey = JSON.stringify(data.settings);
 
-  useEffect(() => { setForm(data.settings); }, [data.settings]);
+  useEffect(() => {
+    if (!dirty) setFormState(JSON.parse(settingsKey) as Settings);
+  }, [settingsKey, dirty]);
 
   if (status === 'disconnected') return <Disconnected />;
 
@@ -30,7 +36,8 @@ export default function SettingsPage() {
   const restore = async (file: File) => {
     if (!confirm('匯入會覆蓋擴充裡目前所有資料，確定？')) return;
     try {
-      await act('importAll', JSON.parse(await file.text()));
+      // 擴充拒絕這份備份時要顯示失敗，不能說已匯入
+      await actOrThrow('importAll', JSON.parse(await file.text()));
       await refresh();
       alert('已匯入');
     } catch (e) {
@@ -67,7 +74,11 @@ export default function SettingsPage() {
           </label>
         </div>
         <div className="actions">
-          <button className="btn-primary" onClick={async () => { await act('saveSettings', form); alert('已儲存'); }}>
+          <button className="btn-primary" onClick={async () => {
+            try { await actOrThrow('saveSettings', form); } catch { return; }
+            setDirty(false);
+            alert('已儲存');
+          }}>
             儲存設定
           </button>
         </div>

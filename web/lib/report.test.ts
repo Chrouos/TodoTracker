@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   buildProjectTaskMetrics,
   buildReportQuality,
+  clipEntryToRange,
+  comparisonBounds,
   filterReportEntries,
   splitEntryByDay,
 } from './report';
@@ -57,4 +59,28 @@ test('Web report metrics expose quality and project Todo summaries', () => {
     workedSeconds: 3600,
     averageLeadMs: null,
   });
+});
+
+test('comparisonBounds compares only the elapsed part of a running period, like the extension', () => {
+  const monday = new Date(2026, 11, 7);
+  const now = new Date(2026, 11, 7, 10, 0);
+  const week = comparisonBounds('week', { from: monday, to: new Date(2026, 11, 14) }, now)!;
+  assert.equal(week.current.to.getTime(), now.getTime());
+  assert.equal(week.previous.from.getTime(), new Date(2026, 10, 30).getTime());
+  assert.equal(week.previous.to.getTime(), new Date(2026, 10, 30, 10, 0).getTime(), 'last Monday up to the same time');
+
+  const march = comparisonBounds('month', { from: new Date(2027, 2, 1), to: new Date(2027, 3, 1) }, new Date(2027, 2, 31, 12))!;
+  assert.equal(march.previous.from.getTime(), new Date(2027, 1, 1).getTime(), 'previous calendar month, not Jan 29');
+  assert.equal(march.previous.to.getTime(), new Date(2027, 2, 1).getTime(), 'February has no 31st, so all of it');
+  assert.equal(comparisonBounds('all', { from: new Date(0), to: null }), null);
+});
+
+test('clipEntryToRange keeps only the part inside the range', () => {
+  const entry = { id: 'x', startedAt: '2026-12-06T15:00:00.000Z', endedAt: '2026-12-06T17:00:00.000Z' };
+  const clipped = clipEntryToRange(entry, new Date('2026-12-06T16:00:00.000Z'), null)!;
+  assert.equal(clipped.startedAt, '2026-12-06T16:00:00.000Z');
+  assert.equal(clipped.endedAt, '2026-12-06T17:00:00.000Z');
+  assert.equal(clipped.id, 'x');
+  assert.equal(clipEntryToRange(entry, new Date('2026-12-07T00:00:00.000Z'), null), null);
+  assert.equal(clipEntryToRange({ ...entry, endedAt: null }, new Date(0), null), null);
 });

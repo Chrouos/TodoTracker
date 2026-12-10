@@ -562,3 +562,15 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 .report-heatmap td { padding: 8px 6px; min-width: 54px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 100%), var(--surface-soft)); color: var(--text-ink); text-align: center; font-variant-numeric: tabular-nums; }
 .report-pagination { justify-content: center; margin-top: 16px; color: var(--text-mute); font-size: 12px; }
 
+
+/* RPC 寫入失敗：固定在畫面底部，使用者關掉前都看得到 */
+.action-error {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--danger); border-radius: 4px;
+  background: var(--canvas); color: var(--danger);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
+  z-index: 100;
+}

@@ -127,6 +127,8 @@ export type Schedule = {
   dueTime: string | null;
   /** 截止前幾分鐘提醒 */
   remindMinutes: number | null;
+  /** 產生的 Todo 用的優先級；網頁沒有編輯欄位，但存檔要保留 */
+  priority?: 'urgent' | 'high' | 'normal' | 'low';
   enabled: boolean;
   lastRunDate: string | null;
   createdAt: string;
