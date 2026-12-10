@@ -8,7 +8,7 @@ TodoTracker 是一個放在 Chrome 工具列的工作追蹤工具，集中處理
 - 報表與工作回顧
 - 固定週期排程與提醒
 
-目前版本：`0.3.6 beta`
+目前版本：`0.3.7 beta`
 
 ## 功能總覽
 
@@ -33,7 +33,7 @@ Popup 的「側邊欄」按鈕可以把同樣的畫面開在瀏覽器側邊，�
 - 計時中直接寫工作紀錄，內容會自動儲存
 - 插入目前時間，方便記錄工作節點
 - 偵測到閒置後選擇保留時間，或扣除閒置時間
-- 停止計時後補寫工作紀錄
+- 停止計時後補寫工作紀錄，並可勾選一併完成綁定的 Todo
 - 從最近紀錄重新開始相似工作
 - 查看今日／本週累積時間與紀錄數
 - 複製今日工作總結
@@ -43,6 +43,8 @@ Popup 也提供 Todo 分頁，可以快速新增 Todo，或進一步設定專案
 ### 管理頁：完整工作台
 
 點擊 Popup 右上角的「管理」即可開啟完整管理頁。管理頁分成以下功能區：
+
+管理頁會記住上次停留的分頁，網址 hash（例如 `#todos`）也可以指定分頁；分頁列可用方向鍵、Home、End 切換。
 
 #### 報表
 
@@ -55,6 +57,10 @@ Popup 也提供 Todo 分頁，可以快速新增 Todo，或進一步設定專案
 - 查看需要補筆記、未分類或未連結 Todo 的紀錄
 - 查看專案工時趨勢、熱度圖與 Todo 完成進度
 - 從報表直接跳到相關專案、Todo 或工作紀錄
+- 依專案（含子專案、未分類）與標籤篩選整份報表，匯出也跟著篩選
+- 標籤時間分配；點標籤列可直接篩選
+- 單日報表列出第一筆到最後一筆之間超過 30 分鐘沒有紀錄的空檔，點擊即可補登
+- 工作區狀態裡的「預估與實際」：區間內結案的預估 Todo 實際／預估比例，以及已超出預估的未完成 Todo
 - 匯出 CSV
 
 #### 計時
@@ -86,7 +92,13 @@ Popup 也提供 Todo 分頁，可以快速新增 Todo，或進一步設定專案
 - 設定優先級：緊急、高、一般、低
 - 設定截止日期與截止時間
 - 為 Todo 加上 Markdown 備註
-- 依專案、狀態與優先級篩選
+- 設定預估工時（小時），列表顯示累積／預估與進度，超出時標紅；計時中的 popup 也會顯示
+- 搜尋標題與備註，依專案、狀態與優先級篩選
+- 點 Todo 的通知會直接開到該 Todo；通知上可直接「開始計時」或「延後 10 分鐘」
+- 每日摘要通知：設定的時間列出已逾期與今天到期的 Todo（包含沒設截止時間的），Chrome 晚開也會補發
+- 計時超過設定時數會問是否忘了停，可直接從通知停止
+- 設定頁可發送測試通知，系統關閉 Chrome 通知時會提示
+- 補登／編輯紀錄可以改標籤；Todo 的累積工時含正在計時的時間
 - 查看開單時間、結案時間與累積工時
 - 直接從 Todo 開始計時
 
@@ -209,6 +221,17 @@ node --test extension/test/calendar.browser.mjs
 ```
 
 可用 `PLAYWRIGHT_MODULE` 指定 Playwright 模組路徑；設定 `CALENDAR_SCREENSHOTS=1` 會將週／月檢視截圖存入 `docs/images/calendar/`。
+
+### 商店截圖與上架包
+
+商店截圖以示範資料渲染真實頁面，輸出 1280×800 PNG 到 `store-assets/screenshots/`：
+
+```bash
+node extension/scripts/store-screenshots.mjs zh-TW
+node extension/scripts/store-screenshots.mjs en
+```
+
+上架包不含 `manifest.json` 的 `key`、測試與文件，商店說明與更新內容見 `STORE_LISTING.md`。
 
 `node --test extension/test/calendar-mv3.browser.mjs` 會以 Playwright 的 Chromium 載入真正的 MV3 extension，驗證 service worker、CSP 與安排儲存。需先執行 `playwright install chromium`；測試使用獨立的暫存 profile。
 
