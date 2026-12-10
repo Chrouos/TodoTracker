@@ -76,5 +76,6 @@ test('the manifest registers the side panel and its shortcut', async () => {
   }));
   assert.match(panel.path, /popup\.html\?view=panel$/);
   assert.equal(panel.enabled, true);
-  assert.equal(commands.find((command) => command.name === 'open-side-panel').shortcut, 'Alt+Shift+L');
+  // Chrome 依平台顯示快捷鍵：Windows/Linux 是 Alt+Shift+L，macOS 是 ⌥⇧L
+  assert.match(commands.find((command) => command.name === 'open-side-panel').shortcut, /^(Alt\+Shift\+L|⌥⇧L)$/);
 });

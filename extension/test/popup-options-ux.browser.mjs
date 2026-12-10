@@ -68,8 +68,10 @@ test.after(async () => {
   server.close();
 });
 
-async function open(url, storage, viewport = { width: 380, height: 600 }) {
+async function open(url, storage, viewport = { width: 380, height: 600 }, { now } = {}) {
   const context = await browser.newContext({ viewport });
+  // 固定頁面時間，讓依「今天幾點」判斷的測試不受執行時間影響
+  if (now) await context.clock.setFixedTime(now);
   await context.exposeBinding('__get', (_, key) => {
     if (key == null) return structuredClone(storage);
     const keys = Array.isArray(key) ? key : [key];
@@ -477,6 +479,12 @@ test('options: importing downloads the current data first', async () => {
   page.on('dialog', async (dialog) => { messages.push(dialog.message()); await dialog.accept(); });
   await page.locator('[data-tab="settings"]').click();
   await recordToasts(page);
+  // 無頭 Chrome 的下載不會存完，download.path() 會一直等；改成攔下要下載的 blob 內容
+  await page.evaluate(() => {
+    const create = URL.createObjectURL.bind(URL);
+    window.__downloads = [];
+    URL.createObjectURL = (blob) => { window.__downloads.push(blob.text()); return create(blob); };
+  });
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.locator('#restoreFile').setInputFiles({
@@ -485,7 +493,7 @@ test('options: importing downloads the current data first', async () => {
     }),
   ]);
   assert.match(download.suggestedFilename(), /^todotracker-before-import-/);
-  const saved = JSON.parse(await readFile(await download.path(), 'utf8'));
+  const saved = JSON.parse(await page.evaluate(() => window.__downloads[0]));
   assert.ok(saved.tasks.some((task) => task.id === 'parent'), 'the backup holds the data being replaced');
   await waitForToast(page, '資料已匯入');
   assert.deepEqual(storage.tasks.map((task) => task.id), ['imported']);
@@ -680,6 +688,9 @@ test('options: remembers the last tab and opens a notified Todo', async () => {
   await context.close();
 });
 
+// 報表測試的紀錄在今天 00:10–02:40，頁面時間固定在下午才不會在凌晨跑測試時失敗
+const reportNow = () => { const d = new Date(); d.setHours(15, 0, 0, 0); return d; };
+
 const reportSeed = () => {
   const storage = seed();
   const today = new Date();
@@ -695,7 +706,7 @@ const reportSeed = () => {
 
 test('options: the report filters by project and tag and shows time by tag', async () => {
   const storage = reportSeed();
-  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 }, { now: reportNow() });
   await page.locator('[data-range="today"]').click();
   assert.equal(await page.locator('#kCount').textContent(), '2');
   assert.deepEqual(await page.locator('#tagShare [data-report-tag]').evaluateAll((rows) => rows.map((row) => row.dataset.reportTag)), ['dev', 'meet']);
@@ -712,7 +723,7 @@ test('options: the report filters by project and tag and shows time by tag', asy
 
 test('options: untracked gaps today open a prefilled entry and can be hidden', async () => {
   const storage = reportSeed();
-  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 }, { now: reportNow() });
   await page.locator('[data-range="today"]').click();
   assert.equal(await page.locator('#reportGaps .report-gap').count(), 1);
   await page.locator('#reportGaps .report-gap').click();
