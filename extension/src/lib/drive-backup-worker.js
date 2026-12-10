@@ -105,6 +105,19 @@ function automaticBackup() {
   return service.run('automatic').catch(() => {});
 }
 
+/** 只接受設定頁的要求；設定頁會把目前分頁寫進網址 hash（#settings），比對時要忽略 */
+export function isOptionsPage(url, optionsUrl = chrome.runtime.getURL('src/options/options.html')) {
+  if (typeof url !== 'string') return false;
+  try {
+    const page = new URL(url);
+    page.hash = '';
+    page.search = '';
+    return page.href === optionsUrl;
+  } catch {
+    return false;
+  }
+}
+
 export function registerDriveBackup() {
   chrome.runtime.onInstalled.addListener(ensureAlarm);
   chrome.runtime.onStartup.addListener(async () => {
@@ -115,7 +128,7 @@ export function registerDriveBackup() {
     if (alarm.name === ALARM) automaticBackup();
   });
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message?.type !== 'drive-backup' || sender.url !== chrome.runtime.getURL('src/options/options.html')) return;
+    if (message?.type !== 'drive-backup' || !isOptionsPage(sender.url)) return;
     if (!ACTIONS.has(message.action)) return;
     service.run(message.action, message.id).then(async (value) => {
       if (message.action === 'connect') await ensureAlarm();
