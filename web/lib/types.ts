@@ -55,7 +55,11 @@ export type Task = {
   dueTime?: string | null;
   /** 由哪一條排程產生的 */
   scheduleId?: string | null;
+  /** 預估工時（分鐘，正整數）；null 代表沒有預估 */
+  estimateMinutes?: number | null;
   remindedAt?: string | null;
+  /** 通知按了「延後」後，到這個時間再提醒一次 */
+  snoozeUntil?: string | null;
   /** 結案時間戳，按下完成的當下；重新打開就清掉 */
   completedAt: string | null;
   /** 被重新打開過幾次 */
@@ -104,6 +108,10 @@ export type Settings = {
   roundToMin: number;
   /** extension popup 的今日目標（小時）；0 = 不顯示 */
   dailyGoalHours?: number;
+  /** 每日到期／逾期摘要通知時間（HH:MM）；空字串 = 關閉 */
+  dailyDigestTime?: string;
+  /** 計時超過幾小時提醒是否忘了停；0 = 關閉 */
+  longTimerHours?: number;
 };
 
 /** 週期排程：到點自動開一張 Todo。weekdays 用 0=週日 … 6=週六 */

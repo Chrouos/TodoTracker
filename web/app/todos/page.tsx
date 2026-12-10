@@ -6,7 +6,7 @@ import Disconnected from '@/components/Disconnected';
 import Section from '@/components/Section';
 import MarkdownBlockEditor from '@/components/MarkdownBlockEditor';
 import { fmtHM } from '@/lib/time';
-import { taskMetrics, dueLabel, leadLabel, stampLabel } from '@/lib/tasks';
+import { taskMetrics, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress } from '@/lib/tasks';
 import { flattenTree, indentLabel, descendantIds, pathOf } from '@/lib/tree';
 import type { Task, TaskStatus } from '@/lib/types';
 import AttachmentPicker from '@/components/AttachmentPicker';
@@ -16,7 +16,7 @@ import MarkdownPreview from '@/components/MarkdownPreview';
 
 const blank = () => ({
   id: '', title: '', projectId: '', status: 'todo' as TaskStatus,
-  dueDate: '', notes: '',
+  dueDate: '', estimate: '', notes: '',
 });
 
 export default function TodosPage() {
@@ -53,6 +53,7 @@ export default function TodosPage() {
       projectId: form.projectId || null,
       status: form.status,
       dueDate: form.dueDate || null,   // 開單／結案時間由 db.js 自己維護
+      estimateMinutes: estimateMinutesFromHours(form.estimate),
       notes: form.notes,
     });
     setForm(blank());
@@ -60,7 +61,7 @@ export default function TodosPage() {
 
   const edit = (t: Task) => setForm({
     id: t.id, title: t.title, projectId: t.projectId ?? '', status: t.status,
-    dueDate: t.dueDate ?? '', notes: t.notes ?? '',
+    dueDate: t.dueDate ?? '', estimate: estimateHoursInput(t.estimateMinutes), notes: t.notes ?? '',
   });
 
   const editing = form.id ? tasks.find((t) => t.id === form.id) : undefined;
@@ -99,6 +100,11 @@ export default function TodosPage() {
             <input type="date" value={form.dueDate}
               onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
             <span className="hint">唯一可以改的日期。</span>
+          </label>
+          <label className="field"><span>預估工時（小時）</span>
+            <input type="number" min="0" max="1000" step="0.25" inputMode="decimal" value={form.estimate}
+              onChange={(e) => setForm({ ...form, estimate: e.target.value })} />
+            <span className="hint">留空就不設定；會和實際投入的時間比較。</span>
           </label>
           <label className="field"><span>開單時間</span>
             <input disabled value={editing ? stampLabel(editing.openedAt) : '建立後自動記錄'} />
@@ -149,6 +155,7 @@ export default function TodosPage() {
           const done = t.status === 'done';
           const m = taskMetrics(t, entries);
           const dl = dueLabel(m, done);
+          const est = estimateProgress(t.estimateMinutes, m.worked);
           return (
             <div className="item" key={t.id}>
               <button className="btn-ghost btn-sm" style={{ width: 32 }}
@@ -175,7 +182,15 @@ export default function TodosPage() {
                 </div>
                 {t.notes && <MarkdownPreview value={t.notes} />}
               </div>
-              <span className="num" title="累積工時">{m.worked ? fmtHM(m.worked) : '—'}</span>
+              <span className="num" style={{ textAlign: 'right' }}
+                title={est ? `累積 ${fmtHM(est.workedSeconds)}／預估 ${fmtHM(est.estimateSeconds)}（${est.percent}%）` : '累積工時'}>
+                {m.worked ? fmtHM(m.worked) : '—'}
+                {est && (
+                  <span className="sub" style={{ display: 'block', color: est.over ? 'var(--danger)' : undefined }}>
+                    {est.over ? `超出預估 ${fmtHM(est.overSeconds)}` : `預估 ${fmtHM(est.estimateSeconds)}`}
+                  </span>
+                )}
+              </span>
               <div className="act">
                 {!done && (
                   <button className="btn-sm" title="對這個 todo 計時"

@@ -61,3 +61,55 @@ export function dueLabel(m: TaskMetrics, done: boolean): string {
 export function stampLabel(iso: string | null): string {
   return iso ? `${fmtDate(iso)} ${fmtClock(iso)}` : '—';
 }
+
+/* ---------------- 預估工時：跟 extension/src/lib/tasks.js 同一套規則 ---------------- */
+
+export const MAX_ESTIMATE_MINUTES = 1000 * 60;
+
+export type EstimateProgress = {
+  estimateSeconds: number;
+  workedSeconds: number;
+  ratio: number;
+  percent: number;
+  over: boolean;
+  remainingSeconds: number;
+  overSeconds: number;
+};
+
+/** 預估工時一律存成正整數分鐘；空值、0、負數或不是數字都代表沒有預估 */
+export function normalizeEstimateMinutes(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
+  return Math.min(MAX_ESTIMATE_MINUTES, Math.max(1, Math.round(minutes)));
+}
+
+/** 表單輸入的是小時（可以有小數），存成分鐘 */
+export function estimateMinutesFromHours(hours: string | number | null | undefined): number | null {
+  if (hours === null || hours === undefined || String(hours).trim() === '') return null;
+  return normalizeEstimateMinutes(Number(hours) * 60);
+}
+
+/** 分鐘轉回表單顯示的小時，最多兩位小數 */
+export function estimateHoursInput(minutes: number | null | undefined): string {
+  const normalized = normalizeEstimateMinutes(minutes);
+  return normalized ? String(Math.round((normalized / 60) * 100) / 100) : '';
+}
+
+/** 已投入的時間相對於預估的進度；沒有預估就回傳 null */
+export function estimateProgress(estimateMinutes: number | null | undefined, workedSeconds: number): EstimateProgress | null {
+  const minutes = normalizeEstimateMinutes(estimateMinutes);
+  if (!minutes) return null;
+  const estimateSeconds = minutes * 60;
+  const worked = Math.max(0, Number(workedSeconds) || 0);
+  const ratio = worked / estimateSeconds;
+  return {
+    estimateSeconds,
+    workedSeconds: worked,
+    ratio,
+    percent: Math.round(ratio * 100),
+    over: worked > estimateSeconds,
+    remainingSeconds: Math.max(0, estimateSeconds - worked),
+    overSeconds: Math.max(0, worked - estimateSeconds),
+  };
+}

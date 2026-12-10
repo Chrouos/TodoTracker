@@ -127,6 +127,9 @@ create table tasks (
   completed_at  timestamptz,
   -- 被重新打開過幾次
   reopen_count  integer not null default 0,
+  -- 預估工時（分鐘）；null 代表沒有預估，上限 1000 小時
+  estimate_minutes integer
+    check (estimate_minutes is null or estimate_minutes between 1 and 60000),
   constraint completed_after_opened
     check (completed_at is null or completed_at >= opened_at),
   -- 狀態與結案時間必須一致，避免兩邊各說各話
