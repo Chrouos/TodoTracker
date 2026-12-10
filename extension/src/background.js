@@ -218,7 +218,10 @@ chrome.notifications.onButtonClicked.addListener(async (id, index) => {
     return;
   }
   const task = (await db.listTasks({ includeDone: true })).find((item) => item.id === targetId);
-  if (task) await db.startTimer({ projectId: task.projectId, taskId: task.id, description: task.title });
+  // 已經在計時這張 Todo 就不要重開，否則一段工作會被切成兩筆紀錄
+  if (task && (await getTimer())?.taskId !== task.id) {
+    await db.startTimer({ projectId: task.projectId, taskId: task.id, description: task.title });
+  }
 });
 
 // popup / options 改了 timer 就重新同步 badge 與 alarm

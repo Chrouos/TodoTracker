@@ -191,8 +191,9 @@ async function upsertTask(t) {
   const wasDone = prev?.status === 'done';
 
   // 已提醒／延後的狀態；改了截止日期／時間或重新打開，就要能再提醒一次
-  const keepReminder = Boolean(prev) && prev.dueDate === (t.dueDate || null)
-    && prev.dueTime === (t.dueTime || null) && !(wasDone && !isDone);
+  // 舊資料或 web 寫入可能沒有這兩個欄位（undefined），要和 null 視為相同
+  const keepReminder = Boolean(prev) && (prev.dueDate || null) === (t.dueDate || null)
+    && (prev.dueTime || null) === (t.dueTime || null) && !(wasDone && !isDone);
   const row = {
     id: t.id || uid(),
     projectId: t.projectId || null,
@@ -633,6 +634,10 @@ async function importAll(data) {
     ...(planLink ? { planId: planIds.has(item.planId) ? item.planId : null } : {}),
   });
   const timer = await getTimer();
+  // 沒帶設定的備份（例如只匯出資料的檔案）不要把語言、主題、通知設定洗回預設
+  const settings = data.settings && typeof data.settings === 'object'
+    ? { ...DEFAULT_SETTINGS, ...data.settings }
+    : await getSettings();
   await chrome.storage.local.set({
     [K.projects]: data.projects || [],
     [K.tags]: data.tags || [],
@@ -641,7 +646,7 @@ async function importAll(data) {
     [K.calendarPlans]: calendarPlans.map((plan) => clean(plan)),
     ...(timer ? { [K.timer]: clean(timer, true) } : {}),
     [K.schedules]: data.schedules || [],
-    [K.settings]: { ...DEFAULT_SETTINGS, ...(data.settings || {}) },
+    [K.settings]: settings,
   });
 }
 

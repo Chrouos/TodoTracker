@@ -42,3 +42,28 @@ test('a reminder fires again after the due time changes or the Todo is reopened'
   await db.upsertTask({ ...current, status: 'todo' });
   assert.equal(await reminded(task.id), null);
 });
+
+test('records saved without dueTime keep their reminder state when edited', async () => {
+  const task = await db.upsertTask({ title: 'Legacy', dueDate: today, dueTime: '00:00' });
+  await db.markReminded(task.id);
+  // 模擬舊資料：欄位不存在而不是 null
+  const stored = await chrome.storage.local.get('tasks');
+  const legacy = stored.tasks.map((t) => (t.id === task.id ? (({ dueTime, ...rest }) => ({ ...rest, dueTime: undefined }))(t) : t));
+  await chrome.storage.local.set({ tasks: legacy });
+  const current = (await db.listTasks()).find((t) => t.id === task.id);
+  await db.upsertTask({ ...current, dueTime: null, title: 'Legacy edited' });
+  assert.ok(await reminded(task.id), 'an unrelated edit must not re-arm the reminder');
+});
+
+test('importing a backup without settings keeps the current settings', async () => {
+  await db.saveSettings({ language: 'ja', dailyDigestTime: '07:45' });
+  await db.importAll({ version: 1, projects: [], tags: [], tasks: [], entries: [] });
+  let settings = await db.getSettings();
+  assert.equal(settings.language, 'ja');
+  assert.equal(settings.dailyDigestTime, '07:45');
+
+  await db.importAll({ version: 1, projects: [], tags: [], tasks: [], entries: [], settings: { language: 'en' } });
+  settings = await db.getSettings();
+  assert.equal(settings.language, 'en', 'a backup that carries settings still restores them');
+  assert.equal(settings.dailyDigestTime, '09:00');
+});

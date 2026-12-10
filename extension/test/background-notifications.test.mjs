@@ -81,6 +81,11 @@ test('Todo reminders carry Start and Snooze buttons that do what they say', asyn
   const timer = await db.getTimer();
   assert.equal(timer.taskId, task.id);
   assert.equal(timer.description, 'Ship build');
+
+  // 已經在計時這張 Todo：再按一次不會切成兩筆
+  listeners.button(reminder.id, 0);
+  await settle();
+  assert.equal((await db.getTimer()).entryId, timer.entryId);
   await db.stopTimer();
 });
 
