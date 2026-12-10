@@ -203,3 +203,19 @@ export function toLocalInput(iso) {
 export function fromLocalInput(v) {
   return new Date(v).toISOString();
 }
+
+/**
+ * Chrome 要連續沒有操作滿 detectionSeconds 才回報 idle，所以真正離開的時間要往前推；
+ * 鎖定螢幕是當下就回報，不用推。不會早於這次計時的開始時間。
+ */
+export function idleStartedAt(state, now = new Date(), detectionSeconds = 0, startedAt = null) {
+  const back = state === 'idle' ? Math.max(0, Number(detectionSeconds) || 0) * 1000 : 0;
+  const at = now.getTime() - back;
+  const start = startedAt ? new Date(startedAt).getTime() : NaN;
+  return new Date(Number.isNaN(start) ? at : Math.max(at, start)).toISOString();
+}
+
+/** 設定的閒置提醒分鐘數換成 chrome.idle 的偵測秒數；Chrome 最少 15 秒 */
+export function idleDetectionSeconds(idleThresholdMin) {
+  return Math.max(15, Math.round((Number(idleThresholdMin) || 0) * 60));
+}

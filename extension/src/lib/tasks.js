@@ -185,3 +185,96 @@ export function stampLabel(iso, locale = 'zh-TW') {
     time: formatDisplayTime(iso, locale),
   });
 }
+
+/* ---------------- 預估工時 ---------------- */
+
+/** 預估上限 1000 小時，避免打錯單位存進離譜的數字 */
+export const MAX_ESTIMATE_MINUTES = 1000 * 60;
+
+/** 預估工時一律存成正整數分鐘；空值、0、負數或不是數字都代表沒有預估 */
+export function normalizeEstimateMinutes(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
+  return Math.min(MAX_ESTIMATE_MINUTES, Math.max(1, Math.round(minutes)));
+}
+
+/** 表單輸入的是小時（可以有小數），存成分鐘 */
+export function estimateMinutesFromHours(hours) {
+  if (hours === null || hours === undefined || String(hours).trim() === '') return null;
+  return normalizeEstimateMinutes(Number(hours) * 60);
+}
+
+/** 分鐘轉回表單顯示的小時，最多兩位小數 */
+export function estimateHoursInput(minutes) {
+  const normalized = normalizeEstimateMinutes(minutes);
+  return normalized ? String(Math.round((normalized / 60) * 100) / 100) : '';
+}
+
+/** 已投入的時間相對於預估的進度；沒有預估就回傳 null */
+export function estimateProgress(estimateMinutes, workedSeconds) {
+  const minutes = normalizeEstimateMinutes(estimateMinutes);
+  if (!minutes) return null;
+  const estimateSeconds = minutes * 60;
+  const worked = Math.max(0, Number(workedSeconds) || 0);
+  const ratio = worked / estimateSeconds;
+  return {
+    estimateSeconds,
+    workedSeconds: worked,
+    ratio,
+    percent: Math.round(ratio * 100),
+    over: worked > estimateSeconds,
+    remainingSeconds: Math.max(0, estimateSeconds - worked),
+    overSeconds: Math.max(0, worked - estimateSeconds),
+  };
+}
+
+/**
+ * 報表用的預估摘要。done 只算結案時間落在區間內、有預估的 Todo；
+ * overActive 是還沒完成但已經超出預估的 Todo，超出越多越前面。
+ */
+export function estimateSummary(tasks, entries, { from = null, to = null } = {}) {
+  const inRange = (value) => {
+    if (!value) return false;
+    const time = new Date(value).getTime();
+    return (!from || time >= from.getTime()) && (!to || time < to.getTime());
+  };
+  const rows = tasks
+    .filter((task) => task.status !== 'archived' && normalizeEstimateMinutes(task.estimateMinutes))
+    .map((task) => ({ task, progress: estimateProgress(task.estimateMinutes, taskMetrics(task, entries).worked) }));
+  const doneRows = rows.filter(({ task }) => task.status === 'done' && inRange(task.completedAt));
+  const estimateSeconds = doneRows.reduce((sum, row) => sum + row.progress.estimateSeconds, 0);
+  const workedSeconds = doneRows.reduce((sum, row) => sum + row.progress.workedSeconds, 0);
+  return {
+    estimatedCount: rows.length,
+    done: {
+      count: doneRows.length,
+      estimateSeconds,
+      workedSeconds,
+      percent: estimateSeconds ? Math.round((workedSeconds / estimateSeconds) * 100) : null,
+    },
+    overActive: rows
+      .filter(({ task, progress }) => task.status !== 'done' && progress.over)
+      .sort((a, b) => b.progress.overSeconds - a.progress.overSeconds),
+  };
+}
+
+/**
+ * 把正在計時的時段當成一筆「計到現在」的紀錄併進去，讓 Todo 的累積工時和 popup 一致。
+ * 只用來計算，不會寫回資料。
+ */
+export function withRunningEntry(entries, timer, now = new Date()) {
+  if (!timer?.startedAt || !timer.taskId) return entries;
+  const startedAt = new Date(timer.startedAt);
+  if (Number.isNaN(startedAt.getTime()) || startedAt >= now) return entries;
+  return [...entries, {
+    id: timer.entryId || 'running',
+    taskId: timer.taskId,
+    projectId: timer.projectId || null,
+    tagIds: timer.tagIds || [],
+    startedAt: startedAt.toISOString(),
+    endedAt: now.toISOString(),
+    running: true,
+    deletedAt: null,
+  }];
+}

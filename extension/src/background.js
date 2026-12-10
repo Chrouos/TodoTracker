@@ -9,10 +9,17 @@
 import * as db from './lib/db.js';
 import { getTimer, patchTimer, getSettings } from './lib/db.js';
 import { registerDriveBackup } from './lib/drive-backup-worker.js';
-import { fmtBadge } from './lib/time.js';
+import { fmtBadge, idleDetectionSeconds, idleStartedAt } from './lib/time.js';
+import { notificationTarget, OPTIONS_NAV_KEY } from './lib/report-navigation.js';
+import { SNOOZE_MINUTES, buildDigest, localDateKey, shouldSendDigest, shouldWarnLongTimer } from './lib/reminders.js';
 import { formatDuration, getBrowserLocale, resolveLocale, translate } from './lib/i18n.js';
 
 registerDriveBackup();
+
+// 閒置偵測秒數不會跨瀏覽器重開保留；service worker 每次啟動都重設成使用者的設定
+getSettings()
+  .then((s) => chrome.idle.setDetectionInterval(idleDetectionSeconds(s.idleThresholdMin)))
+  .catch((e) => console.error('[TodoTracker] 無法設定閒置偵測', e));
 
 const ALARM_TICK = 'tt-tick';
 const ALARM_SCHED = 'tt-sched';   // 每分鐘檢查排程與提醒
@@ -62,8 +69,6 @@ async function ensureSchedAlarm() {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const s = await getSettings();
-  chrome.idle.setDetectionInterval(Math.max(15, s.idleThresholdMin * 60));
   await ensureSchedAlarm();
   await sync();
 });
@@ -75,14 +80,15 @@ chrome.runtime.onStartup.addListener(async () => {
 });
 
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === ALARM_TICK) refreshBadge();
+  if (a.name === ALARM_TICK) { refreshBadge(); checkLongTimer(); }
   if (a.name === ALARM_SCHED) tickSchedules();
 });
 
 /**
- * 每分鐘做兩件事：
+ * 每分鐘做三件事：
  * 1. 到點的排程自動開一張 Todo
- * 2. 快到截止時間的 Todo 發通知
+ * 2. 快到截止時間（或延後時間到了）的 Todo 發通知
+ * 3. 到了每日摘要時間，列出已逾期與今天到期的 Todo
  */
 async function tickSchedules() {
   try {
@@ -92,29 +98,75 @@ async function tickSchedules() {
       notify(`ts-new-${t.id}`, translate(locale, 'todo.todo'), translate(locale, 'notification.todoCreated', {
         title: t.title,
         time: t.dueTime ? ` (${t.dueTime})` : '',
-      }));
+      }), todoButtons(locale));
     }
 
     const due = await db.pendingReminders();
     for (const t of due) {
-      notify(`ts-due-${t.id}`, translate(locale, 'notification.todoDueTitle'), translate(locale, 'notification.todoDue', {
-        title: t.title, time: t.dueTime,
-      }));
+      const message = t.dueTime
+        ? translate(locale, 'notification.todoDue', { title: t.title, time: t.dueTime })
+        : translate(locale, 'notification.todoReminder', { title: t.title });
+      notify(`ts-due-${t.id}`, translate(locale, 'notification.todoDueTitle'), message, todoButtons(locale));
       await db.markReminded(t.id);
     }
+
+    await sendDailyDigest(locale);
   } catch (e) {
     console.error('[TodoTracker] 排程檢查失敗', e);
   }
 }
 
-function notify(id, title, message) {
+function notify(id, title, message, buttons = []) {
   chrome.notifications.create(id, {
     type: 'basic',
     iconUrl: chrome.runtime.getURL('icons/icon128.png'),
     title,
     message,
     priority: 1,
+    ...(buttons.length ? { buttons: buttons.map((text) => ({ title: text })) } : {}),
   });
+}
+
+/** Todo 通知上的按鈕：順序要跟 onButtonClicked 的處理一致 */
+const todoButtons = (locale) => [
+  translate(locale, 'timer.start'),
+  translate(locale, 'notification.snooze', { minutes: SNOOZE_MINUTES }),
+];
+
+async function sendDailyDigest(locale, now = new Date()) {
+  const settings = await getSettings();
+  const state = await db.getNotificationState();
+  if (!shouldSendDigest(settings.dailyDigestTime, state.lastDigestDate, now)) return;
+  // 先記下今天發過，避免同一分鐘重複觸發時發兩次
+  await db.markDigestSent(now);
+  const digest = buildDigest(await db.listTasks({ includeDone: true }), now);
+  if (!digest.overdue.length && !digest.today.length) return;
+  const counts = [
+    digest.overdue.length ? translate(locale, 'notification.digestOverdue', { count: digest.overdue.length }) : '',
+    digest.today.length ? translate(locale, 'notification.digestToday', { count: digest.today.length }) : '',
+  ].filter(Boolean).join(' · ');
+  const items = [...digest.overdue, ...digest.today];
+  const lines = items.slice(0, 3).map((task) => `• ${task.title}`);
+  if (items.length > 3) lines.push(translate(locale, 'notification.digestMore', { count: items.length - 3 }));
+  notify(`ts-digest-${localDateKey(now)}`, translate(locale, 'notification.digestTitle'), [counts, ...lines].join('\n'));
+}
+
+/** 計時太久就問一次是不是忘了停；每筆計時只問一次 */
+async function checkLongTimer(now = new Date()) {
+  try {
+    const timer = await getTimer();
+    const settings = await getSettings();
+    if (!shouldWarnLongTimer(timer, settings.longTimerHours, now)) return;
+    await patchTimer({ longNotifiedAt: now.toISOString() }, { expectedEntryId: timer.entryId });
+    const locale = await currentLocale();
+    const hours = Math.floor((now.getTime() - new Date(timer.startedAt).getTime()) / 3600e3);
+    notify(`ts-long-${timer.entryId}`,
+      translate(locale, 'notification.longTimerTitle', { hours, count: hours }),
+      translate(locale, 'notification.longTimerBody', { description: timer.description || translate(locale, 'common.unnamedWork') }),
+      [translate(locale, 'timer.stop'), translate(locale, 'notification.keepRunning')]);
+  } catch (e) {
+    console.error('[TodoTracker] 長時間計時檢查失敗', e);
+  }
 }
 
 /** 全域快捷鍵：不開 popup 就能開始或停止，開始時沿用 popup 暫存的選擇 */
@@ -142,9 +194,31 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 });
 
 // 點通知就打開管理頁的 Todo
-chrome.notifications.onClicked.addListener((id) => {
+chrome.notifications.onClicked.addListener(async (id) => {
   chrome.notifications.clear(id);
+  // 先寫下要去哪，已開著的管理頁會收到變更直接跳轉，新開的會在載入後讀取
+  const target = notificationTarget(id);
+  if (target) await chrome.storage.local.set({ [OPTIONS_NAV_KEY]: { ...target, at: Date.now() } });
   chrome.runtime.openOptionsPage();
+});
+
+// 通知上的按鈕：Todo 通知是「開始計時／延後」，計時過長是「停止／繼續」
+chrome.notifications.onButtonClicked.addListener(async (id, index) => {
+  chrome.notifications.clear(id);
+  const match = /^ts-(new|due|long)-(.+)$/.exec(id);
+  if (!match) return;
+  const [, kind, targetId] = match;
+  if (kind === 'long') {
+    const timer = await getTimer();
+    if (index === 0 && timer?.entryId === targetId) await db.stopTimer();
+    return;
+  }
+  if (index === 1) {
+    await db.snoozeReminder(targetId, SNOOZE_MINUTES);
+    return;
+  }
+  const task = (await db.listTasks({ includeDone: true })).find((item) => item.id === targetId);
+  if (task) await db.startTimer({ projectId: task.projectId, taskId: task.id, description: task.title });
 });
 
 // popup / options 改了 timer 就重新同步 badge 與 alarm
@@ -153,7 +227,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && 'settings' in changes) {
     const s = changes.settings.newValue;
     if (s?.idleThresholdMin) {
-      chrome.idle.setDetectionInterval(Math.max(15, s.idleThresholdMin * 60));
+      chrome.idle.setDetectionInterval(idleDetectionSeconds(s.idleThresholdMin));
     }
   }
 });
@@ -166,7 +240,11 @@ chrome.idle.onStateChanged.addListener(async (state) => {
   const t = await getTimer();
   if (!t) return;
   if (state === 'idle' || state === 'locked') {
-    if (!t.idleSince) await patchTimer({ idleSince: new Date().toISOString() });
+    if (!t.idleSince) {
+      // 回報 idle 時已經沒操作滿設定的分鐘數，從那時候開始算
+      const settings = await getSettings();
+      await patchTimer({ idleSince: idleStartedAt(state, new Date(), idleDetectionSeconds(settings.idleThresholdMin), t.startedAt) });
+    }
   }
   // 回到 active 時保留 idleSince，讓 popup 與管理頁有機會問；使用者決定後才清掉
   if (state === 'active' && t.idleSince) {

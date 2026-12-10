@@ -67,6 +67,16 @@ header {
 #logBox textarea { background: var(--canvas); }
 #logBox .logacts { display: flex; justify-content: flex-end; gap: var(--sm); margin-top: var(--sm); }
 #logBox .btn-primary { height: 26px; padding: 0 var(--md); }
+#logBox .log-complete {
+  display: flex; align-items: center; gap: var(--xs); min-width: 0; margin-right: auto;
+  font-size: 12px; color: var(--text-mute); cursor: pointer;
+}
+#logBox .log-complete[hidden] { display: none; }
+#logBox .log-complete input[type="checkbox"] {
+  appearance: auto; width: 14px; height: 14px; flex: 0 0 14px;
+  margin: 0; padding: 0; accent-color: var(--ink);
+}
+#logBox .log-complete span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── 閒置提示 ── */
 #idleBar {
@@ -186,3 +196,11 @@ main[hidden] { display: none; }
 .popup-plan-source { margin: 10px 16px; font-size: 11px; color: var(--text-mute); }
 .popup-plan-source[hidden] { display: none; }
 .popup-plan-source button { margin-left: 6px; font-size: 10px; height: 25px; }
+
+/* 計時中 Todo 的預估進度，放在深色面板裡 */
+.estimate-line { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: -4px 0 10px; font-size: 11px; color: var(--on-dark-mute, rgba(255,255,255,.62)); }
+.estimate-line[hidden] { display: none; }
+.estimate-track { display: block; width: 160px; height: 3px; background: rgba(255,255,255,.18); border-radius: 2px; overflow: hidden; }
+.estimate-track > span { display: block; height: 100%; width: 0; background: rgba(255,255,255,.85); }
+.estimate-line.is-over { color: var(--danger); }
+.estimate-line.is-over .estimate-track > span { background: var(--danger); }

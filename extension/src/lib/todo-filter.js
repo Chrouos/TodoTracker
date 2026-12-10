@@ -36,9 +36,10 @@ export function statusLabel(status, locale = 'zh-TW') {
 
 export function filterTasks(
   tasks,
-  { projectScope = null, priority = '', status = '', showDone = false } = {},
+  { projectScope = null, priority = '', status = '', showDone = false, query = '' } = {},
 ) {
   const selectedStatus = status ? normalizeStatus(status) : (showDone ? 'all' : 'active');
+  const terms = String(query || '').toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return tasks.filter((task) =>
     task.status !== 'archived'
       && (selectedStatus === 'all'
@@ -46,7 +47,15 @@ export function filterTasks(
         || task.status === selectedStatus)
       && (!projectScope || projectScope.has(task.projectId))
       && (!priority || normalizePriority(task.priority) === priority)
+      && matchesTaskQuery(task, terms)
   );
+}
+
+/** 每個關鍵字都要出現在標題或備註裡（不分大小寫） */
+function matchesTaskQuery(task, terms) {
+  if (!terms.length) return true;
+  const text = `${task.title || ''}\n${task.notes || ''}`.toLocaleLowerCase();
+  return terms.every((term) => text.includes(term));
 }
 
 export function taskCountLabel(tasks, showDone, status = '', locale = 'zh-TW') {

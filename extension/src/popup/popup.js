@@ -4,12 +4,13 @@ import { initCollapse } from '../lib/collapse.js';
 import { flattenTree, indentLabel } from '../lib/tree.js';
 import { autoGrow } from '../lib/autogrow.js';
 import { createToast } from '../lib/toast.js';
+import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 
 // popup 空間有限，上限拉到 260px，超過才捲
 const growLive = autoGrow(document.getElementById('liveText'), { min: 88, max: 260 });
 const growLog = autoGrow(document.getElementById('logText'), { min: 72, max: 220 });
 import { fmtHMS, fmtDate, fromLocalInput, runningSecondsSince, startOfDay, startOfWeek, toLocalInput } from '../lib/time.js';
-import { dueLabel, flattenTodoTree, taskMetrics } from '../lib/tasks.js';
+import { dueLabel, estimateProgress, flattenTodoTree, taskMetrics } from '../lib/tasks.js';
 import { buildSummary, copyToClipboard } from '../lib/summary.js';
 import { dailyGoalProgress } from '../lib/report-metrics.js';
 import { filterTasks, normalizePriority, normalizeStatus, priorityLabel } from '../lib/todo-filter.js';
@@ -63,7 +64,12 @@ async function fetchState() {
     getDraft(),
     db.listCalendarPlans(),
   ]);
-  return { projects, tags, tasks, timer, settings, entries, draft, calendarPlans };
+  // 預估要比對這張 Todo 全部的累積時數，不能只看本週載入的紀錄
+  const timerTask = timer?.taskId && tasks.find((task) => task.id === timer.taskId);
+  const timerTaskWorked = timerTask && timerTask.estimateMinutes
+    ? taskMetrics(timerTask, await db.listEntries()).worked
+    : 0;
+  return { projects, tags, tasks, timer, settings, entries, draft, calendarPlans, timerTaskWorked };
 }
 
 function applyLocale() {
@@ -155,6 +161,22 @@ function renderPanel() {
     stopTicking();
     $('clock').textContent = '00:00:00';
   }
+  renderEstimate();
+}
+
+/** 計時中的 Todo 有預估時，顯示已用（含這次計時）和預估的比例 */
+function renderEstimate() {
+  const timer = state.timer;
+  const task = timer?.taskId && state.tasks.find((x) => x.id === timer.taskId);
+  const running = timer ? Math.max(0, (Date.now() - new Date(timer.startedAt).getTime()) / 1000) : 0;
+  const progress = task ? estimateProgress(task.estimateMinutes, (state.timerTaskWorked || 0) + running) : null;
+  $('estimateLine').hidden = !progress;
+  if (!progress) return;
+  $('estimateLine').classList.toggle('is-over', progress.over);
+  $('estimateText').textContent = progress.over
+    ? `${translate(currentLocale, 'todo.estimateProgress', { worked: fmtHM(progress.workedSeconds), estimate: fmtHM(progress.estimateSeconds) })} · ${translate(currentLocale, 'todo.estimateOver', { duration: fmtHM(progress.overSeconds) })}`
+    : translate(currentLocale, 'todo.estimateProgress', { worked: fmtHM(progress.workedSeconds), estimate: fmtHM(progress.estimateSeconds) });
+  $('estimateFill').style.width = `${Math.min(100, progress.percent)}%`;
 }
 
 function startTicking() {
@@ -163,7 +185,7 @@ function startTicking() {
     if (!state.timer) return;
     const sec = (Date.now() - new Date(state.timer.startedAt).getTime()) / 1000;
     $('clock').textContent = fmtHMS(sec);
-    if (Math.floor(sec) % 60 === 0) renderStats(); // 今日與目標含計時中的時間，每分鐘更新
+    if (Math.floor(sec) % 60 === 0) { renderStats(); renderEstimate(); } // 今日、目標與預估含計時中的時間，每分鐘更新
   };
   tick();
   ticker = setInterval(tick, 1000);
@@ -182,6 +204,23 @@ function renderLog() {
     $('logText').value = logDraftText ?? (e.notes || '');
     growLog();
   }
+  // 綁了還沒完成的 Todo：讓使用者在補寫時順手結案
+  const task = e.taskId && state.tasks.find((x) => x.id === e.taskId);
+  const canComplete = Boolean(task && task.status !== 'done');
+  if ($('logCompleteRow').hidden === canComplete) $('logComplete').checked = false;
+  $('logCompleteRow').hidden = !canComplete;
+  $('logCompleteText').textContent = canComplete ? translate(currentLocale, 'popup.completeTodo', { title: task.title }) : '';
+  $('logCompleteRow').title = $('logCompleteText').textContent;
+}
+
+/** 補寫框勾了「完成 Todo」就在離開補寫時一起結案 */
+async function completeLoggedTask(entry) {
+  if (!$('logComplete').checked || $('logCompleteRow').hidden || !entry?.taskId) return;
+  $('logComplete').checked = false;
+  const task = state.tasks.find((x) => x.id === entry.taskId);
+  if (!task || task.status === 'done') return;
+  await db.upsertTask({ ...task, status: 'done' });
+  showToast(translate(currentLocale, 'toast.todoCompleted', { title: task.title }));
 }
 
 function renderIdle() {
@@ -508,14 +547,18 @@ $('stampBtn').addEventListener('click', () => {
 $('logSave').addEventListener('click', async () => {
   const e = state.entries.find((x) => x.id === pendingLogId);
   if (e) await db.upsertEntry({ ...e, notes: $('logText').value });
+  await completeLoggedTask(e);
   await clearLogDraft();
   pendingLogId = null;
   await load();
 });
 $('logSkip').addEventListener('click', async () => {
+  const completed = $('logComplete').checked && !$('logCompleteRow').hidden;
+  await completeLoggedTask(state.entries.find((x) => x.id === pendingLogId));
   await clearLogDraft();
   pendingLogId = null;
-  render();
+  if (completed) await load();
+  else render();
 });
 $('logText').addEventListener('input', (e) => {
   logDraftText = e.target.value;
@@ -599,13 +642,15 @@ $('todoList').addEventListener('click', async (e) => {
 /* 分頁切換 */
 function switchTab(name) {
   savePopupUi({ tab: name });
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  syncTabs($('tabs'), name);
   $('tab-track').hidden = name !== 'track';
   $('tab-todo').hidden = name !== 'todo';
 }
 $('tabs').addEventListener('click', (e) => {
-  if (e.target.dataset.tab) switchTab(e.target.dataset.tab);
+  const tab = e.target.closest('[data-tab]')?.dataset.tab;
+  if (tab) switchTab(tab);
 });
+bindTabKeys($('tabs'), switchTab);
 
 $('openOptions').addEventListener('click', () => chrome.runtime.openOptionsPage());
 

@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS = {
   language: 'auto',
   theme: 'auto',
   dailyGoalHours: 8,     // popup 的今日目標；0 = 不顯示
+  dailyDigestTime: '09:00', // 每日到期／逾期摘要通知的時間；空字串 = 關閉
+  longTimerHours: 4,     // 計時超過幾小時提醒是否忘了停；0 = 關閉
 };
 
 const K = {
@@ -24,11 +26,13 @@ const K = {
   schedules: 'schedules',
   calendarPlans: 'calendarPlans',
   backupState: 'backupState',
+  notificationState: 'notificationState',
 };
 
 import { wouldCycle } from './tree.js';
 import { removeProjectData } from './relations.js';
-import { promoteTodoTasksWithEntries } from './tasks.js';
+import { normalizeEstimateMinutes, promoteTodoTasksWithEntries } from './tasks.js';
+import { isReminderDue, localDateKey } from './reminders.js';
 import { normalizePriority } from './todo-filter.js';
 import { normalizeCalendarPlan, CalendarValidationError } from './calendar.js';
 
@@ -186,6 +190,9 @@ async function upsertTask(t) {
   const isDone = status === 'done';
   const wasDone = prev?.status === 'done';
 
+  // 已提醒／延後的狀態；改了截止日期／時間或重新打開，就要能再提醒一次
+  const keepReminder = Boolean(prev) && prev.dueDate === (t.dueDate || null)
+    && prev.dueTime === (t.dueTime || null) && !(wasDone && !isDone);
   const row = {
     id: t.id || uid(),
     projectId: t.projectId || null,
@@ -201,8 +208,14 @@ async function upsertTask(t) {
     dueDate: t.dueDate || null,
     // 截止時間 HH:MM，排程產生的才會有；用來算提醒
     dueTime: t.dueTime || null,
+    // 預估工時（分鐘）；沒帶這個欄位的寫入（例如舊版 web）保留原本的值
+    estimateMinutes: Object.prototype.hasOwnProperty.call(t, 'estimateMinutes')
+      ? normalizeEstimateMinutes(t.estimateMinutes)
+      : normalizeEstimateMinutes(prev?.estimateMinutes),
     // 由哪一條排程產生的
     scheduleId: t.scheduleId || prev?.scheduleId || null,
+    remindedAt: keepReminder ? prev.remindedAt || null : null,
+    snoozeUntil: keepReminder ? prev.snoozeUntil || null : null,
     // 結案時間：按下完成的當下；重新打開就清掉
     completedAt: isDone ? (prev?.completedAt || nowISO()) : null,
     // 被重新打開過幾次 —— 一直回來的事情值得注意
@@ -349,22 +362,36 @@ export async function pendingReminders(now = new Date()) {
   const [tasks, schedules] = await Promise.all([
     read(K.tasks, []), read(K.schedules, []),
   ]);
-  const today = fmtDateLocal(now);
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-
-  return tasks.filter((t) => {
-    if (t.status === 'done' || t.status === 'archived') return false;
-    if (t.dueDate !== today || !t.dueTime) return false;
-    if (t.remindedAt) return false;
-    const s = schedules.find((x) => x.id === t.scheduleId);
-    const lead = s?.remindMinutes ?? 0;
-    return nowMin >= hhmmToMin(t.dueTime) - lead;
-  });
+  return tasks.filter((t) => isReminderDue(t, {
+    now,
+    leadMinutes: schedules.find((x) => x.id === t.scheduleId)?.remindMinutes ?? 0,
+  }));
 }
 
 async function markReminded(taskId) {
   const all = await read(K.tasks, []);
-  await write(K.tasks, all.map((t) => (t.id === taskId ? { ...t, remindedAt: nowISO() } : t)));
+  await write(K.tasks, all.map((t) => (t.id === taskId ? { ...t, remindedAt: nowISO(), snoozeUntil: null } : t)));
+}
+
+/** 通知上的「延後」：過幾分鐘再提醒一次 */
+async function snoozeReminder(taskId, minutes = 10, now = new Date()) {
+  const all = await read(K.tasks, []);
+  const until = new Date(now.getTime() + minutes * 60000).toISOString();
+  await write(K.tasks, all.map((t) => (t.id === taskId ? { ...t, snoozeUntil: until } : t)));
+  return until;
+}
+
+/* ---------------- 通知狀態 ---------------- */
+
+export async function getNotificationState() {
+  return read(K.notificationState, {});
+}
+
+/** 記下今天的每日摘要已經發過 */
+async function markDigestSent(now = new Date()) {
+  const next = { ...(await getNotificationState()), lastDigestDate: localDateKey(now) };
+  await write(K.notificationState, next);
+  return next;
 }
 
 /** 本地時區的 YYYY-MM-DD（time.js 的 fmtDate 同義，這裡避免循環相依） */
@@ -452,7 +479,7 @@ async function patchTimer(patch, { expectedEntryId } = {}) {
   const t = await getTimer();
   if (!t) return null;
   if (expectedEntryId !== undefined && expectedEntryId !== t.entryId) return t;
-  const allowed = ['projectId', 'taskId', 'description', 'notes', 'tagIds', 'startedAt', 'idleSince', 'planId'];
+  const allowed = ['projectId', 'taskId', 'description', 'notes', 'tagIds', 'startedAt', 'idleSince', 'planId', 'longNotifiedAt'];
   const next = { ...t, ...Object.fromEntries(Object.entries(patch).filter(([key, value]) => allowed.includes(key) && value !== undefined)) };
   if (next.planId && (next.projectId !== t.projectId || next.taskId !== t.taskId)) {
     const plan = (await listCalendarPlans()).find((item) => item.id === next.planId);
@@ -649,6 +676,8 @@ const locked_upsertSchedule = locked(upsertSchedule);
 const locked_deleteSchedule = locked(deleteSchedule);
 const locked_runDueSchedules = locked(runDueSchedules);
 const locked_markReminded = locked(markReminded);
+const locked_snoozeReminder = locked(snoozeReminder);
+const locked_markDigestSent = locked(markDigestSent);
 const locked_upsertEntry = locked(upsertEntry);
 const locked_deleteEntry = locked(deleteEntry);
 const locked_restoreEntry = locked(restoreEntry);
@@ -679,6 +708,8 @@ export {
   locked_deleteSchedule as deleteSchedule,
   locked_runDueSchedules as runDueSchedules,
   locked_markReminded as markReminded,
+  locked_snoozeReminder as snoozeReminder,
+  locked_markDigestSent as markDigestSent,
   locked_upsertEntry as upsertEntry,
   locked_deleteEntry as deleteEntry,
   locked_restoreEntry as restoreEntry,

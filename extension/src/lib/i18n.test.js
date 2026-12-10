@@ -126,3 +126,24 @@ test('covers the options page preview copy in English', () => {
     assert.doesNotMatch(value, /[\u3400-\u9fff]/, `${key} is not English`);
   }
 });
+
+test('uses the singular message for one day when a locale has one', () => {
+  assert.equal(translate('en', 'todo.due.remaining', { days: 1 }), '1 day left');
+  assert.equal(translate('en', 'todo.due.remaining', { days: 2 }), '2 days left');
+  assert.equal(translate('en', 'todo.due.overdue', { days: 1 }), '1 day overdue');
+  assert.equal(translate('zh-TW', 'todo.due.remaining', { days: 1 }), '還有 1 天');
+});
+
+test('Japanese and Chinese do not fall back to English text', async () => {
+  const { MESSAGES } = await import('./i18n.js');
+  // 專有名詞、符號和格式字串本來就和英文相同
+  const sameAsEnglish = new Set(['todo.stamp', 'settings.language.en']);
+  for (const locale of ['ja', 'zh-TW']) {
+    const untranslated = Object.keys(MESSAGES.en).filter((key) => !sameAsEnglish.has(key)
+      && /[A-Za-z]{3,}/.test(MESSAGES[locale][key])
+      && !/[぀-ヿ一-鿿]/.test(MESSAGES[locale][key])
+      && MESSAGES[locale][key] === MESSAGES.en[key]
+      && !/^(Todo|TodoTracker|CSV|JSON|Markdown|Google Drive|Heatmap|Todo Tracker)$/.test(MESSAGES.en[key]));
+    assert.deepEqual(untranslated, [], `${locale} still shows English`);
+  }
+});

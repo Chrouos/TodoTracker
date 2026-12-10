@@ -147,3 +147,61 @@ test('dailyGoalProgress is off when no goal is set', () => {
   assert.equal(dailyGoalProgress(3600, 0), null);
   assert.equal(dailyGoalProgress(3600, undefined), null);
 });
+
+import { buildTagShare, findUntrackedGaps, matchesReportFilter, NO_TAG } from '../src/lib/report-metrics.js';
+
+test('report filter matches project scope and tags', () => {
+  const scope = new Set(['web', 'web-child']);
+  assert.equal(matchesReportFilter({ projectId: 'web-child', tagIds: [] }, { projectScope: scope }), true);
+  assert.equal(matchesReportFilter({ projectId: 'other', tagIds: [] }, { projectScope: scope }), false);
+  assert.equal(matchesReportFilter({ projectId: null }, { projectScope: new Set(['']) }), true, 'unclassified');
+  assert.equal(matchesReportFilter({ projectId: 'web', tagIds: ['meet'] }, { tagId: 'meet' }), true);
+  assert.equal(matchesReportFilter({ projectId: 'web', tagIds: ['dev'] }, { tagId: 'meet' }), false);
+  assert.equal(matchesReportFilter({ projectId: 'web' }, { tagId: NO_TAG }), true);
+  assert.equal(matchesReportFilter({ projectId: 'web', tagIds: ['dev'] }, { tagId: NO_TAG }), false);
+  assert.equal(matchesReportFilter({ projectId: 'web' }), true);
+  assert.equal(matchesReportFilter(null), false);
+});
+
+test('tag share counts multi-tag time under each tag and keeps untagged last', () => {
+  const tags = [{ id: 'meet', name: 'Meeting', color: '#f00' }, { id: 'dev', name: 'Dev', color: '#0f0' }];
+  const share = buildTagShare({
+    tags,
+    untaggedLabel: 'No tag',
+    items: [
+      { tagIds: ['meet', 'dev'], seconds: 3600 },
+      { tagIds: ['dev'], seconds: 1800 },
+      { tagIds: [], seconds: 7200 },
+      { tagIds: ['deleted-tag'], seconds: 600 },
+    ],
+  });
+  assert.equal(share.total, 13200);
+  assert.deepEqual(share.rows.map((row) => [row.id, row.seconds]), [['dev', 5400], ['meet', 3600], [NO_TAG, 7800]]);
+  assert.equal(share.rows.at(-1).name, 'No tag');
+  assert.equal(buildTagShare({ tags, items: [] }).rows.length, 0);
+});
+
+test('untracked gaps only fall between the first and last work of the day', () => {
+  const at = (h, m = 0) => new Date(2026, 11, 10, h, m).toISOString();
+  const entries = [
+    { startedAt: at(9), endedAt: at(10) },
+    { startedAt: at(10, 10), endedAt: at(11) },    // 10 分鐘：太短
+    { startedAt: at(12), endedAt: at(13) },        // 11–12 空檔
+    { startedAt: at(12, 30), endedAt: at(14) },    // 重疊
+    { startedAt: at(15), endedAt: at(16), deletedAt: at(16) }, // 已刪除
+  ];
+  const gaps = findUntrackedGaps(entries, '2026-12-10', { now: new Date(2026, 11, 10, 18) });
+  assert.deepEqual(gaps.map((gap) => [gap.startedAt, gap.endedAt]), [[at(11), at(12)]]);
+  assert.equal(gaps[0].seconds, 3600);
+});
+
+test('a running timer closes the day so the gap before it counts', () => {
+  const at = (h, m = 0) => new Date(2026, 11, 10, h, m).toISOString();
+  const gaps = findUntrackedGaps(
+    [{ startedAt: at(9), endedAt: at(10) }],
+    '2026-12-10',
+    { now: new Date(2026, 11, 10, 15), timer: { startedAt: at(13) }, minMinutes: 45 },
+  );
+  assert.deepEqual(gaps.map((gap) => [gap.startedAt, gap.endedAt]), [[at(10), at(13)]]);
+  assert.deepEqual(findUntrackedGaps([], '2026-12-10', { now: new Date(2026, 11, 10, 15) }), []);
+});

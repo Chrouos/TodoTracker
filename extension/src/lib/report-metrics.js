@@ -174,3 +174,66 @@ export function buildProjectTaskMetrics(tasks, entries, today) {
     }))
     .sort((a, b) => b.workedSeconds - a.workedSeconds || b.total - a.total);
 }
+
+/**
+ * 報表篩選。projectScope 是已含子專案的 id 集合（null = 不限）；
+ * projectScope 裡放 '' 代表「未分類」。tagId = '__none' 代表沒有標籤。
+ */
+export const NO_TAG = '__none';
+export function matchesReportFilter(item, { projectScope = null, tagId = '' } = {}) {
+  if (!item) return false;
+  if (projectScope && !projectScope.has(item.projectId || '')) return false;
+  if (!tagId) return true;
+  const tagIds = item.tagIds || [];
+  return tagId === NO_TAG ? tagIds.length === 0 : tagIds.includes(tagId);
+}
+
+/**
+ * 標籤時數分布。一筆紀錄有多個標籤時，每個標籤都算整段時間，
+ * 所以 share 是「佔總時數的比例」，加總可能超過 100%。
+ */
+export function buildTagShare({ items, tags, untaggedLabel = '' }) {
+  const total = items.reduce((sum, item) => sum + Math.max(0, item.seconds || 0), 0);
+  if (!total) return { total: 0, rows: [] };
+  const known = new Map(tags.map((tag) => [tag.id, tag]));
+  const byTag = new Map();
+  for (const item of items) {
+    const seconds = Math.max(0, item.seconds || 0);
+    if (!seconds) continue;
+    const ids = [...new Set((item.tagIds || []).filter((id) => known.has(id)))];
+    for (const id of ids.length ? ids : [NO_TAG]) byTag.set(id, (byTag.get(id) || 0) + seconds);
+  }
+  const rows = [...byTag.entries()].map(([id, seconds]) => ({
+    id,
+    name: id === NO_TAG ? untaggedLabel : known.get(id).name,
+    color: id === NO_TAG ? null : known.get(id).color || null,
+    seconds,
+    share: seconds / total,
+  })).sort((a, b) => (a.id === NO_TAG) - (b.id === NO_TAG) || b.seconds - a.seconds || a.name.localeCompare(b.name));
+  return { total, rows };
+}
+
+/**
+ * 一天裡沒有紀錄的空檔：只看第一筆開始到最後一筆結束（或計時中到現在）之間，
+ * 短於 minMinutes 的不算，避免切換工作的零碎間隔也來提醒。
+ */
+export function findUntrackedGaps(entries, day, { minMinutes = 30, now = new Date(), timer = null } = {}) {
+  const dayStart = localDayStart(day).getTime();
+  const dayEnd = Math.min(nextDay(localDayStart(day)).getTime(), now.getTime());
+  const spans = entries.map(validEntry).filter(Boolean)
+    .map(({ start, end }) => [Math.max(start.getTime(), dayStart), Math.min(end.getTime(), dayEnd)]);
+  if (timer?.startedAt) {
+    const start = new Date(timer.startedAt).getTime();
+    if (!Number.isNaN(start)) spans.push([Math.max(start, dayStart), dayEnd]);
+  }
+  const sorted = spans.filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
+  const gaps = [];
+  let coveredUntil = null;
+  for (const [start, end] of sorted) {
+    if (coveredUntil !== null && start - coveredUntil >= minMinutes * 60000) {
+      gaps.push({ startedAt: new Date(coveredUntil).toISOString(), endedAt: new Date(start).toISOString(), seconds: Math.round((start - coveredUntil) / 1000) });
+    }
+    coveredUntil = coveredUntil === null ? end : Math.max(coveredUntil, end);
+  }
+  return gaps;
+}

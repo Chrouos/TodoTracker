@@ -10,6 +10,8 @@
  * 然後呼叫一次 initCollapse()。展開狀態存在 chrome.storage.local。
  */
 
+import { transitionHeight } from './height-transition.js';
+
 const KEY = 'uiCollapsed';
 const INIT_KEY = 'uiCollapseInitialized';
 
@@ -27,14 +29,22 @@ async function writeState({ closed, initialized }) {
   });
 }
 
-function paint(id, closed) {
+function paint(id, closed, animate = false) {
   for (const head of document.querySelectorAll(`[data-collapse="${id}"]`)) {
     const mark = head.querySelector('.mark');
     if (mark) mark.textContent = closed ? '[+]' : '[-]';
     head.setAttribute('aria-expanded', String(!closed));
   }
   for (const body of document.querySelectorAll(`[data-collapse-body="${id}"]`)) {
-    body.hidden = closed;
+    if (!animate) {
+      body.hidden = closed;
+      continue;
+    }
+    body.inert = closed;
+    transitionHeight(body, () => { if (!closed) body.hidden = false; }, {
+      collapse: closed,
+      complete: () => { body.hidden = closed; },
+    });
   }
 }
 
@@ -60,12 +70,15 @@ export async function initCollapse() {
   }
   if (changed) await writeState(state);
 
-  const toggle = async (id) => {
-    const next = await readState();
-    if (next.closed.has(id)) next.closed.delete(id); else next.closed.add(id);
-    next.initialized.add(id);
-    await writeState(next);
-    paint(id, next.closed.has(id));
+  let pending = Promise.resolve();
+  const toggle = (id) => {
+    pending = pending.catch(console.error).then(async () => {
+      const next = await readState();
+      if (next.closed.has(id)) next.closed.delete(id); else next.closed.add(id);
+      next.initialized.add(id);
+      paint(id, next.closed.has(id), true);
+      await writeState(next);
+    });
   };
 
   document.addEventListener('click', (e) => {

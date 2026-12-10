@@ -13,7 +13,7 @@ assert.match(options, /renderProjectTrend\(trendEntries, trendDates, trackerEntr
 assert.match(options, /renderTodoTracker\(trackerEntries\)/, 'Todo tracker should derive its own full-history range');
 assert.match(options, /completedTodayCount/, 'Todo tracker should expose today completion count');
 assert.match(options, /translateText\('report\.todayCompleted'/, 'Todo tracker toolbar should label today completions');
-assert.match(options, /let todoTrackerFilter = ['"]active['"]/, 'Todo tracker should hide completed items by default');
+assert.match(options, /let todoTrackerFilter = ['"]worked['"]/, 'Todo tracker should default to items with work in view');
 assert.match(options, /data-todo-tracker-filter/, 'Todo tracker should expose a status filter');
 assert.match(options, /item\.status !== ['"]done['"]|item\.status === ['"]done['"]/, 'Todo tracker should filter completed items by status');
 assert.match(options, /lifecycleDays|workedDays/, 'Todo tracker should expose cross-day work statistics');
@@ -25,7 +25,7 @@ assert.match(options, /--todo-day/, 'Todo tracker work cells should be positione
 assert.match(options, /todoTrackerColor\(project\)/, 'Todo tracker should use the Todo project color');
 assert.match(options, /todo-tracker-label-meta"><i style="background:\$\{color\}"/, 'Todo tracker should show the project color beside the Todo name');
 assert.doesNotMatch(options, /showSegmentLabel/, 'Date cells should not display work duration labels');
-assert.match(options, /let todoTrackerFilter = ['"]active['"]/, 'Todo tracker should hide completed items by default');
+assert.match(options, /let todoTrackerFilter = ['"]worked['"]/, 'Todo tracker should default to items with work in view');
 assert.match(options, /data-todo-tracker-filter/, 'Todo tracker should expose a status filter');
 assert.match(options, /item\.status !== ['"]done['"]|item\.status === ['"]done['"]/, 'Todo tracker should filter completed items by status');
 assert.match(options, /completedTodayCount/, 'Todo tracker should expose today completion count');

@@ -158,3 +158,77 @@ test('dueTodoAlerts prioritizes overdue and nearest upcoming deadlines, then due
   assert.deepEqual(alerts.map((item) => item.alertKind), ['overdue', 'overdue', 'today', 'today', 'upcoming']);
   assert.equal(alerts.some((item) => item.id === 'later'), false);
 });
+
+import {
+  estimateHoursInput,
+  estimateMinutesFromHours,
+  estimateProgress,
+  estimateSummary,
+  normalizeEstimateMinutes,
+} from './tasks.js';
+
+test('estimates are stored as positive whole minutes', () => {
+  assert.equal(normalizeEstimateMinutes(90), 90);
+  assert.equal(normalizeEstimateMinutes('45.4'), 45);
+  assert.equal(normalizeEstimateMinutes(0.2), 1);
+  assert.equal(normalizeEstimateMinutes(0), null);
+  assert.equal(normalizeEstimateMinutes(-5), null);
+  assert.equal(normalizeEstimateMinutes(''), null);
+  assert.equal(normalizeEstimateMinutes('abc'), null);
+  assert.equal(normalizeEstimateMinutes(10 ** 9), 60000);
+});
+
+test('the form takes hours and shows them back', () => {
+  assert.equal(estimateMinutesFromHours('1.5'), 90);
+  assert.equal(estimateMinutesFromHours('0.25'), 15);
+  assert.equal(estimateMinutesFromHours(''), null);
+  assert.equal(estimateMinutesFromHours('  '), null);
+  assert.equal(estimateHoursInput(90), '1.5');
+  assert.equal(estimateHoursInput(20), '0.33');
+  assert.equal(estimateHoursInput(null), '');
+});
+
+test('estimate progress reports remaining and overrun time', () => {
+  assert.equal(estimateProgress(null, 100), null);
+  assert.deepEqual(estimateProgress(60, 1800), {
+    estimateSeconds: 3600, workedSeconds: 1800, ratio: 0.5, percent: 50, over: false, remainingSeconds: 1800, overSeconds: 0,
+  });
+  const over = estimateProgress(60, 4500);
+  assert.equal(over.over, true);
+  assert.equal(over.overSeconds, 900);
+  assert.equal(over.percent, 125);
+  assert.equal(estimateProgress(60, 3600).over, false, 'exactly on estimate is not over');
+});
+
+test('estimate summary compares finished work in range and lists open overruns', () => {
+  const at = (day, hour = 9) => new Date(2026, 11, day, hour).toISOString();
+  const entry = (taskId, hours) => ({ taskId, startedAt: at(1), endedAt: new Date(new Date(at(1)).getTime() + hours * 3600e3).toISOString() });
+  const tasks = [
+    { id: 'a', status: 'done', estimateMinutes: 120, completedAt: at(8) },
+    { id: 'b', status: 'done', estimateMinutes: 60, completedAt: at(9) },
+    { id: 'old', status: 'done', estimateMinutes: 60, completedAt: at(1) },
+    { id: 'c', status: 'doing', estimateMinutes: 60 },
+    { id: 'd', status: 'todo', estimateMinutes: 30 },
+    { id: 'e', status: 'todo', estimateMinutes: 600 },
+    { id: 'none', status: 'todo' },
+    { id: 'gone', status: 'archived', estimateMinutes: 10 },
+  ];
+  const entries = [entry('a', 3), entry('b', 1), entry('old', 5), entry('c', 2), entry('d', 1), entry('e', 1)];
+  const summary = estimateSummary(tasks, entries, { from: new Date(2026, 11, 7), to: new Date(2026, 11, 14) });
+  assert.equal(summary.estimatedCount, 6);
+  assert.deepEqual(summary.done, { count: 2, estimateSeconds: 10800, workedSeconds: 14400, percent: 133 });
+  assert.deepEqual(summary.overActive.map((row) => row.task.id), ['c', 'd']);
+  assert.equal(estimateSummary([], []).done.percent, null);
+});
+
+test('a running timer counts toward its Todo\'s worked time without touching stored entries', async () => {
+  const { taskMetrics, withRunningEntry } = await import('./tasks.js');
+  const now = new Date('2026-12-10T10:00:00Z');
+  const entries = [{ id: 'e1', taskId: 't1', startedAt: '2026-12-10T08:00:00Z', endedAt: '2026-12-10T09:00:00Z' }];
+  const timer = { entryId: 'run', taskId: 't1', startedAt: '2026-12-10T09:30:00Z' };
+  const merged = withRunningEntry(entries, timer, now);
+  assert.equal(taskMetrics({ id: 't1' }, merged).worked, 5400);
+  assert.equal(entries.length, 1, 'original list unchanged');
+  assert.equal(withRunningEntry(entries, null, now), entries);
+  assert.equal(withRunningEntry(entries, { ...timer, taskId: null }, now), entries, 'no Todo, nothing to add');
+});

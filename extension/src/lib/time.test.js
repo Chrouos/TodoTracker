@@ -65,3 +65,18 @@ test('localDateRange rejects incomplete and reversed ranges', () => {
   assert.equal(localDateRange('', '2026-08-12'), null);
   assert.equal(localDateRange('2026-08-13', '2026-08-12'), null);
 });
+
+import { idleDetectionSeconds, idleStartedAt } from './time.js';
+
+test('idle time starts when activity stopped, not when Chrome noticed', () => {
+  const now = new Date('2026-12-10T08:30:00Z');
+  assert.equal(idleStartedAt('idle', now, 900), '2026-12-10T08:15:00.000Z');
+  assert.equal(idleStartedAt('locked', now, 900), '2026-12-10T08:30:00.000Z');
+  assert.equal(idleStartedAt('idle', now, 900, '2026-12-10T08:20:00Z'), '2026-12-10T08:20:00.000Z', 'never before the timer started');
+});
+
+test('idle detection uses the configured minutes with Chrome\'s 15 second minimum', () => {
+  assert.equal(idleDetectionSeconds(15), 900);
+  assert.equal(idleDetectionSeconds(0), 15);
+  assert.equal(idleDetectionSeconds(undefined), 15);
+});

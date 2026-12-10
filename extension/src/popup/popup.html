@@ -19,6 +19,10 @@
   <section id="panel">
     <div id="clock" class="num">00:00:00</div>
     <div id="ctx" class="ctx" data-i18n="timer.notStarted">未計時</div>
+    <div id="estimateLine" class="estimate-line" hidden>
+      <span id="estimateText"></span>
+      <span class="estimate-track"><span id="estimateFill"></span></span>
+    </div>
     <button id="toggle" class="btn-primary" data-state="idle"><span data-i18n="timer.start">開始計時</span></button>
   </section>
 
@@ -30,6 +34,10 @@
     <div class="logtitle"><span data-i18n="popup.logEntry">工作紀錄</span> · <span id="logMeta"></span></div>
     <textarea id="logText" data-i18n-placeholder="popup.notesPlaceholder" placeholder="這段時間做了什麼？留給之後的自己看"></textarea>
     <div class="logacts">
+      <label id="logCompleteRow" class="log-complete" hidden>
+        <input id="logComplete" type="checkbox" />
+        <span id="logCompleteText"></span>
+      </label>
       <button id="logSkip" class="btn-sm" data-i18n="common.cancel">略過</button>
       <button id="logSave" class="btn-sm btn-primary" data-i18n="popup.saveLog">儲存紀錄</button>
     </div>
@@ -42,13 +50,13 @@
     <button id="idleDrop" class="btn-sm btn-danger" data-i18n="timer.discardTime">扣掉</button>
   </div>
 
-  <nav class="tabs" id="tabs">
-    <button class="tab active" data-tab="track" data-i18n="popup.track">計時</button>
-    <button class="tab" data-tab="todo" data-i18n="popup.todo">Todo</button>
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab active" id="tab-btn-track" type="button" role="tab" aria-selected="true" aria-controls="tab-track" tabindex="0" data-tab="track" data-i18n="popup.track">計時</button>
+    <button class="tab" id="tab-btn-todo" type="button" role="tab" aria-selected="false" aria-controls="tab-todo" tabindex="-1" data-tab="todo" data-i18n="popup.todo">Todo</button>
   </nav>
 
   <!-- ── 計時分頁 ── -->
-  <main id="tab-track">
+  <main id="tab-track" role="tabpanel" aria-labelledby="tab-btn-track">
     <div class="fields" id="timerFields">
       <button id="toggleDetails" type="button" class="btn-ghost btn-sm" hidden data-i18n="popup.editDetails">[+] 編輯細節</button>
       <input id="desc" data-i18n-placeholder="popup.descriptionPlaceholder" placeholder="在做什麼？" autocomplete="off" />
@@ -94,7 +102,7 @@
   </main>
 
   <!-- ── Todo 分頁 ── -->
-  <main id="tab-todo" hidden>
+  <main id="tab-todo" role="tabpanel" aria-labelledby="tab-btn-todo" hidden>
     <div class="quick-todo">
       <input id="newTodo" data-i18n-placeholder="popup.newTodoPlaceholder" placeholder="新增 todo，Enter 送出" autocomplete="off" />
       <button id="todoMore" type="button" class="btn-ghost btn-sm" data-i18n="popup.advanced" aria-expanded="false">[+] 詳細設定</button>

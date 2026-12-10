@@ -114,6 +114,41 @@ test('today: the chart says which days it covers', async () => {
   await context.close();
 });
 
+test('Todo Tracker defaults to work in the visible dates and can show unfinished Todos', async () => {
+  const storage = seed();
+  storage.entries.push({ ...entry('tracked', 'a', 14, 1), taskId: 't' });
+  const { context, page } = await open(storage);
+  const tracker = page.locator('#todoTracker');
+  const filter = tracker.locator('select');
+  assert.equal(await filter.inputValue(), 'worked');
+  assert.equal(await tracker.locator('.todo-tracker-row').count(), 0);
+  assert.equal(await tracker.locator('.todo-tracker-filter-empty').textContent(), '這段日期沒有工時');
+  await filter.selectOption('active');
+  assert.equal(await tracker.locator('.todo-tracker-row').count(), 1);
+  await filter.selectOption('worked');
+  await tracker.locator('[data-todo-tracker-shift="-7"]').click();
+  assert.equal(await tracker.locator('.todo-tracker-row').count(), 1);
+  assert.equal(await tracker.locator('.todo-tracker-work').count(), 1);
+  await context.close();
+});
+
+test('similar gray projects use distinct colors in the report legend and share bars', async () => {
+  const storage = seed();
+  storage.projects[0].color = '#a8a8a8';
+  storage.projects[1].color = '#a0a0a0';
+  const { context, page } = await open(storage);
+  await pickRange(page, 'all');
+  const swatchColor = (selector) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
+  const first = await swatchColor('.trend-legend [data-trend-project="a"] .swatch');
+  const second = await swatchColor('.trend-legend [data-trend-project="b"] .swatch');
+  assert.equal(first, 'rgb(168, 168, 168)');
+  assert.notEqual(second, first);
+  assert.notEqual(second, 'rgb(160, 160, 160)');
+  assert.equal(await swatchColor('#projectShare [data-trend-project="b"] .swatch'), second);
+  assert.equal(storage.projects[1].color, '#a0a0a0');
+  await context.close();
+});
+
 test('a one-day range draws visible bars, a goal line and a complete legend', async () => {
   const { context, page, errors } = await open(seed());
   await page.locator('#range [data-range="custom"]').click();
@@ -232,6 +267,44 @@ test('collapsed section headings align', async () => {
   const same = (key) => assert.equal(new Set(rows.map((row) => row[key])).size, 1, `${key}: ${JSON.stringify(rows)}`);
   ['height', 'markLeft', 'titleLeft', 'markColor', 'markWeight'].forEach(same);
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('report disclosures animate height in both directions and respect reduced motion', async () => {
+  const { context, page } = await open(seed());
+  const tracker = page.locator('[data-report-chart="tracker"]');
+  const summary = tracker.locator(':scope > summary');
+  const toggleDuringTransition = () => summary.evaluate(async (element) => {
+    const details = element.parentElement;
+    const before = details.getBoundingClientRect().height;
+    element.click();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return { before, during: details.getBoundingClientRect().height };
+  });
+  const closing = await toggleDuringTransition();
+  await page.waitForFunction(() => {
+    const details = document.querySelector('[data-report-chart="tracker"]');
+    return !details.open && details.offsetHeight <= details.querySelector('summary').offsetHeight + 1;
+  }, null, { timeout: 2000 });
+  const closedHeight = (await tracker.boundingBox()).height;
+  assert.ok(closing.during > closedHeight && closing.during <= closing.before, JSON.stringify({ ...closing, closedHeight }));
+  const opening = await toggleDuringTransition();
+  assert.ok(opening.during >= closedHeight && opening.during < closing.before, JSON.stringify(opening));
+
+  const body = page.locator('#reportInsights');
+  const heading = page.locator('[data-collapse="rep-insights"]');
+  await heading.click();
+  await body.waitFor({ state: 'visible' });
+  await heading.click();
+  await page.waitForFunction(() => document.getElementById('reportInsights').getAnimations().length > 0);
+  await body.waitFor({ state: 'hidden' });
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reducedHeight = await summary.evaluate((element) => {
+    element.click();
+    return element.parentElement.getBoundingClientRect().height;
+  });
+  assert.ok(Math.abs(reducedHeight - closedHeight) < 1);
   await context.close();
 });
 

@@ -20,10 +20,11 @@ import {
 } from '../lib/time.js';
 import { stackedBarSVG, lineSVG } from '../lib/charts.js';
 import { initCollapse } from '../lib/collapse.js';
+import { transitionHeight } from '../lib/height-transition.js';
 import { childrenOf, flattenTree, rollup, pathOf, indentLabel } from '../lib/tree.js';
 import { buildSummary, copyToClipboard } from '../lib/summary.js';
 import { createToast } from '../lib/toast.js';
-import { compareTodoTasks, dueTodoAlerts, flattenTodoTree, taskMetrics, entriesForTask, dueLabel, leadLabel, stampLabel } from '../lib/tasks.js';
+import { compareTodoTasks, dueTodoAlerts, flattenTodoTree, taskMetrics, entriesForTask, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress, estimateSummary, withRunningEntry } from '../lib/tasks.js';
 import { renderMarkdown, shouldShowMarkdownToggle } from '../lib/markdown.js';
 import {
   TODO_PRIORITIES, TODO_STATUSES, filterTasks, normalizePriority, normalizeStatus,
@@ -33,20 +34,29 @@ import { projectIdForTask, tasksForProject, sortTasksForManualEntry } from '../l
 import { trackerLevel } from '../lib/todo-tracker.js';
 import { backupReminder, backupSnoozeUntil } from '../lib/backup.js';
 import { comparisonBounds, deltaPercent, reportRangeBounds, shiftRangeAnchor, trendDateBounds } from '../lib/report-range.js';
-import { buildProjectShare, buildProjectTrendData, buildProjectDetailData } from '../lib/project-trend.js';
+import { buildProjectShare, buildProjectTrendData, buildProjectDetailData, reportProjectColors } from '../lib/project-trend.js';
 import { buildTodoTrackerData, syncTodoTrackerCollapseState } from '../lib/todo-tracker.js';
 import {
   clearReportFocus,
   hasReportFocus,
+  initialOptionsTab,
+  OPTIONS_NAV_KEY,
+  OPTIONS_TAB_KEY,
+  OPTIONS_TABS,
   reportActionTarget,
   setReportFocus,
 } from '../lib/report-navigation.js';
+import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 import {
   buildProjectTaskMetrics,
   buildProjectHealthRows,
   buildReportActionItems,
   buildReportQuality,
   buildWorkspaceTodoProgress,
+  buildTagShare,
+  findUntrackedGaps,
+  matchesReportFilter,
+  NO_TAG,
 } from '../lib/report-metrics.js';
 import {
   mountMarkdownEditor,
@@ -150,7 +160,10 @@ document.addEventListener('click', (event) => {
   if (!button) return;
   const preview = button.closest('[data-markdown-preview]');
   if (!preview?.classList.contains('is-collapsible')) return;
-  setMarkdownPreviewExpanded(preview, !preview.classList.contains('is-expanded'));
+  const expanded = !preview.classList.contains('is-expanded');
+  transitionHeight(preview.querySelector('[data-markdown-content]'), () => {
+    setMarkdownPreviewExpanded(preview, expanded);
+  });
 });
 
 let currentLocale = 'zh-TW';
@@ -197,6 +210,10 @@ document.addEventListener('change', (event) => {
 });
 let range = 'week';
 let rangeOffset = 0;   // 0 是本期，-1 是上一期
+/** 報表篩選：projectId 為 UNCLASSIFIED 代表未分類；tagId 為 NO_TAG 代表沒有標籤 */
+const UNCLASSIFIED = '__unclassified';
+let reportFilter = { projectId: '', tagId: '' };
+const GAPS_HIDDEN_KEY = 'todotracker.gapsHiddenDay';
 const customRange = { from: '', to: '' };
 let customRangeOpen = false;
 const customReturnRange = { report: 'week', entries: 'all' };
@@ -232,11 +249,28 @@ function rangeEnd() {
   if (range === 'custom') return localDateRange(customRange.from, customRange.to)?.to || null;
   return reportRangeBounds(range, rangeAnchor(), S.settings.weekStartsOn).to;
 }
+function reportFilterOptions() {
+  const { projectId, tagId } = reportFilter;
+  const projectScope = !projectId ? null
+    : projectId === UNCLASSIFIED ? new Set([''])
+      : new Set([projectId, ...descendantSet(projectId)]);
+  return { projectScope, tagId };
+}
+const reportFilterActive = () => Boolean(reportFilter.projectId || reportFilter.tagId);
+const reportMatches = (item) => matchesReportFilter(item, reportFilterOptions());
+/** 計時中那段也要符合篩選才算進總時數 */
+const reportTimer = () => (S.timer && reportMatches(S.timer) ? S.timer : null);
+/** Todo 沒有標籤，只跟著專案篩選 */
+const reportTasks = () => {
+  const { projectScope } = reportFilterOptions();
+  return projectScope ? S.tasks.filter((task) => projectScope.has(task.projectId || '')) : S.tasks;
+};
+
 const inRange = () => {
   const from = rangeStart();
   const to = rangeEnd();
   return S.entries
-    .filter((e) => entryOverlapsRange(e, from, to));
+    .filter((e) => entryOverlapsRange(e, from, to) && reportMatches(e));
 };
 
 function renderRangeStep() {
@@ -621,6 +655,7 @@ function wrapReportChartContent() {
     wrap.querySelector('#projectTrendTooltip'),
     wrap.querySelector('.trend-legend'),
     wrap.querySelector('#projectShare'),
+    wrap.querySelector('#tagShare'),
     wrap.querySelector('#projectTrendDetail'),
   ].filter(Boolean).forEach((node) => trend.append(node));
 
@@ -648,7 +683,7 @@ function bindReportChartCollapses() {
 }
 
 function reportKpis(from, to) {
-  const rows = S.entries.filter((e) => entryOverlapsRange(e, from, to));
+  const rows = S.entries.filter((e) => entryOverlapsRange(e, from, to) && reportMatches(e));
   const seconds = rows.reduce((s, e) => s + durationInRange(e, from, to), 0);
   const fromKey = fmtDate(from);
   const toKey = to ? fmtDate(new Date(to.getTime() - 1)) : null;
@@ -657,7 +692,7 @@ function reportKpis(from, to) {
     .filter((date) => date >= fromKey && (!toKey || date <= toKey)))).size;
   // 計時中那段要停止才會存成紀錄；總時數算進去，筆數與平均只看已存的紀錄
   const now = new Date();
-  const running = runningSecondsSince(S.timer, from, to && to < now ? to : now);
+  const running = runningSecondsSince(reportTimer(), from, to && to < now ? to : now);
   return { seconds: seconds + running, count: rows.length, average: rows.length ? seconds / rows.length : 0, days };
 }
 
@@ -691,13 +726,68 @@ setInterval(() => {
   if (S.timer && !$('p-report').hidden) renderReportKpis(rangeStart(), rangeEnd());
 }, 60000);
 
+function renderReportFilters() {
+  const projectOptions = [
+    `<option value="">${esc(translateText('report.allProjects'))}</option>`,
+    ...flattenTree(S.projects).map((p) => `<option value="${esc(p.id)}">${esc(indentLabel(p.name, p.depth))}</option>`),
+    `<option value="${UNCLASSIFIED}">${esc(translateText('todo.unclassified'))}</option>`,
+  ];
+  const tagOptions = [
+    `<option value="">${esc(translateText('report.allTags'))}</option>`,
+    ...S.tags.map((tag) => `<option value="${esc(tag.id)}">${esc(tag.name)}</option>`),
+    `<option value="${NO_TAG}">${esc(translateText('report.noTag'))}</option>`,
+  ];
+  // 選的專案或標籤被刪掉了就回到全部
+  if (reportFilter.projectId && reportFilter.projectId !== UNCLASSIFIED && !S.projects.some((p) => p.id === reportFilter.projectId)) reportFilter.projectId = '';
+  if (reportFilter.tagId && reportFilter.tagId !== NO_TAG && !S.tags.some((tag) => tag.id === reportFilter.tagId)) reportFilter.tagId = '';
+  $('reportProject').innerHTML = projectOptions.join('');
+  $('reportProject').value = reportFilter.projectId;
+  $('reportTag').innerHTML = tagOptions.join('');
+  $('reportTag').value = reportFilter.tagId;
+  $('reportTag').hidden = !S.tags.length && reportFilter.tagId !== NO_TAG;
+  $('reportProject').classList.toggle('is-active', Boolean(reportFilter.projectId));
+  $('reportTag').classList.toggle('is-active', Boolean(reportFilter.tagId));
+  $('reportFilterClear').hidden = !reportFilterActive();
+}
+
+function renderReportGaps(from, to) {
+  const mount = $('reportGaps');
+  const day = fmtDate(from);
+  let hiddenDay = null;
+  try { hiddenDay = localStorage.getItem(GAPS_HIDDEN_KEY); } catch {}
+  // 只看單日；有篩選時其他專案的時間看起來會像空檔，所以不提示
+  const singleDay = range === 'today' || (range === 'custom' && to && fmtDate(new Date(to.getTime() - 1)) === day);
+  if (!singleDay || reportFilterActive() || hiddenDay === day) { mount.innerHTML = ''; return; }
+  const dayEntries = S.entries.filter((e) => entryOverlapsRange(e, from, to));
+  const timer = S.timer && new Date(S.timer.startedAt) < (to || new Date()) ? S.timer : null;
+  const gaps = findUntrackedGaps(dayEntries, from, { now: new Date(), timer });
+  if (!gaps.length) { mount.innerHTML = ''; return; }
+  const total = gaps.reduce((sum, gap) => sum + gap.seconds, 0);
+  mount.innerHTML = `<section class="report-gaps" aria-label="${esc(translateText('report.gaps'))}">
+    <div class="report-gaps-head">
+      <strong>${esc(translateText('report.gaps'))}</strong>
+      <span class="cap">${esc(translateText('report.gapsSummary', { count: gaps.length, duration: fmtShort(total) }))}</span>
+      <span class="grow"></span>
+      <button type="button" class="btn-sm btn-ghost" data-gaps-hide="${esc(day)}">${esc(translateText('report.gapsHide'))}</button>
+    </div>
+    <p class="cap">${esc(translateText('report.gapsHint'))}</p>
+    ${gaps.map((gap) => `<button type="button" class="report-gap" data-gap-start="${esc(gap.startedAt)}" data-gap-end="${esc(gap.endedAt)}">
+      <span class="num">${esc(displayClock(gap.startedAt))}–${esc(displayClock(gap.endedAt))}</span>
+      <span class="report-gap-length num">${esc(fmtShort(gap.seconds))}</span>
+      <span class="report-gap-action">${esc(translateText('report.gapFill'))} ›</span>
+    </button>`).join('')}
+  </section>`;
+}
+
 function renderReport() {
   renderRangeStep();
+  renderReportFilters();
   const rows = inRange();
   const from = rangeStart();
   const to = rangeEnd();
   renderReportKpis(from, to);
   renderDueAlerts();
+  renderReportGaps(from, to);
   renderReportInsights(rows, from, to);
 
   // 融合專案分配與每日趨勢：區間太短就往前補，才看得出趨勢
@@ -716,8 +806,8 @@ function renderReport() {
       ? new Date(to.getTime() - 864e5)   // 過去的週、月要畫到最後一天
       : quickBounds?.to ?? new Date();
   const trendEndExclusive = new Date(lineTo.getTime() + 864e5);
-  const trendEntries = S.entries.filter((e) => entryOverlapsRange(e, lineFrom, trendEndExclusive));
-  const trackerEntries = S.entries.filter((e) => e.endedAt && !e.deletedAt);
+  const trendEntries = S.entries.filter((e) => entryOverlapsRange(e, lineFrom, trendEndExclusive) && reportMatches(e));
+  const trackerEntries = S.entries.filter((e) => e.endedAt && !e.deletedAt && reportMatches(e));
   const series = dailySeries(
     trendEntries,
     lineFrom, lineTo, db.durationSec,
@@ -730,7 +820,7 @@ function renderDueAlerts() {
   const mount = $('reportDueAlerts');
   if (!mount) return;
   const today = fmtDate(new Date().toISOString());
-  const all = dueTodoAlerts(S.tasks, today, Number.MAX_SAFE_INTEGER, 3);
+  const all = dueTodoAlerts(reportTasks(), today, Number.MAX_SAFE_INTEGER, 3);
   const visible = all.slice(0, 3);
   const overdueCount = all.filter((task) => task.alertKind === 'overdue').length;
   const todayCount = all.filter((task) => task.alertKind === 'today').length;
@@ -773,7 +863,7 @@ let reportChartCollapsed = new Set();
 let todoTrackerState = null;
 let todoTrackerSource = null;
 let todoTrackerSelectedId = null;
-let todoTrackerFilter = 'active';
+let todoTrackerFilter = 'worked';
 let todoTrackerViewStart = null;
 let todoTrackerRefreshTimer = null;
 let todoTrackerHoveredTarget = null;
@@ -891,12 +981,36 @@ function todoStatusLabel(status) {
   return statusLabel(status, currentLocale);
 }
 
+/** 預估與實際：區間內結案的預估 Todo 準不準，以及還沒做完就已經超出預估的 Todo */
+function reportEstimateMarkup(tasks, from, to) {
+  const summary = estimateSummary(tasks, workedEntries(), { from, to });
+  if (!summary.estimatedCount) return '';
+  const done = summary.done.count
+    ? translateText('report.estimateDone', {
+      count: summary.done.count,
+      worked: fmtShort(summary.done.workedSeconds),
+      estimate: fmtShort(summary.done.estimateSeconds),
+      percent: summary.done.percent,
+    })
+    : translateText('report.estimateNoneDone');
+  const over = summary.overActive.slice(0, 3).map(({ task, progress }) =>
+    `<button type="button" class="report-action-detail" data-report-task-id="${esc(task.id)}">${esc(task.title)} · ${esc(translateText('todo.estimateOver', { duration: fmtShort(progress.overSeconds) }))}</button>`).join('');
+  const rest = summary.overActive.length - Math.min(3, summary.overActive.length);
+  return `<section class="report-estimates" aria-label="${esc(translateText('report.estimates'))}">
+    <div class="report-section-heading"><strong>${esc(translateText('report.estimates'))}</strong></div>
+    <p class="report-estimate-line">${esc(done)}</p>
+    ${summary.overActive.length ? `<p class="report-estimate-line is-over">${esc(translateText('report.estimateOverCount', { count: summary.overActive.length }))}</p>
+    <div class="report-action-details">${over}${rest > 0 ? `<div>${translateText('report.moreCount', { count: rest })}</div>` : ''}</div>` : ''}
+  </section>`;
+}
+
 function renderReportInsights(rows, from = rangeStart(), to = rangeEnd()) {
   const mount = $('reportInsights');
   if (!mount) return;
   const clippedRows = rows.map((entry) => clipEntryToRange(entry, from, to)).filter(Boolean);
-  const quality = buildReportQuality(clippedRows, S.tasks, fmtDate(new Date().toISOString()));
-  const metrics = buildProjectTaskMetrics(S.tasks, clippedRows, fmtDate(new Date().toISOString()));
+  const tasks = reportTasks();
+  const quality = buildReportQuality(clippedRows, tasks, fmtDate(new Date().toISOString()));
+  const metrics = buildProjectTaskMetrics(tasks, clippedRows, fmtDate(new Date().toISOString()));
   const actionItems = buildReportActionItems(quality);
   const healthRows = buildProjectHealthRows(metrics);
   const todoProgress = buildWorkspaceTodoProgress(metrics);
@@ -943,7 +1057,7 @@ function renderReportInsights(rows, from = rangeStart(), to = rangeEnd()) {
     const rest = matchingCount - Math.min(2, matchingCount);
     return details + (rest > 0 ? `<div>${translateText('report.moreCount', { count: rest })}</div>` : '');
   };
-  const todoStatusCounts = S.tasks.reduce((summary, task) => {
+  const todoStatusCounts = tasks.reduce((summary, task) => {
     if (task.status === 'archived') return summary;
     if (task.status === 'done') summary.done += 1;
     else if (task.status === 'doing') summary.doing += 1;
@@ -1032,6 +1146,7 @@ function renderReportInsights(rows, from = rangeStart(), to = rangeEnd()) {
     ${todoProgressBar}
   </div>
   ${attentionMarkup}
+  ${reportEstimateMarkup(tasks, from, to)}
   <section class="report-projects" aria-label="${esc(translateText('report.projectStatus'))}">
     <div class="report-section-heading"><strong>${translateText('report.projectStatus')}</strong><span class="cap">${translateText('report.projectStatusHint')}</span></div>
     <div class="report-project-list">${projectMarkup}</div>
@@ -1106,7 +1221,10 @@ function startTodoTrackerRefresh() {
   }, 60000);
 }
 
-function todoTrackerFilterItems(items) {
+function todoTrackerFilterItems(items, visibleDateIndex) {
+  if (todoTrackerFilter === 'worked') {
+    return items.filter((item) => item.workedDates.some((date) => visibleDateIndex.has(date)));
+  }
   if (todoTrackerFilter === 'done') return items.filter((item) => item.status === 'done');
   if (todoTrackerFilter === 'all') return items;
   return items.filter((item) => item.status !== 'done');
@@ -1214,7 +1332,7 @@ function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
   const viewEnd = new Date(`${visibleDates[visibleDates.length - 1]}T00:00:00`);
   viewEnd.setDate(viewEnd.getDate() + 1);
   const visibleDateIndex = new Map(visibleDates.map((date, index) => [date, index]));
-  const visibleItems = todoTrackerFilterItems(data.items);
+  const visibleItems = todoTrackerFilterItems(data.items, visibleDateIndex);
   if (todoTrackerSelectedId && !visibleItems.some((item) => item.id === todoTrackerSelectedId)) {
     todoTrackerSelectedId = null;
   }
@@ -1227,7 +1345,7 @@ function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
   }
 
   const dateHeaders = visibleDates.map((date) => `<span>${esc(shortDate(date))}</span>`).join('');
-  const filterControl = `<label class="todo-tracker-filter"><span>${translateText('report.show')}</span><select data-todo-tracker-filter aria-label="${esc(translateText('report.filter'))}"><option value="active"${todoTrackerFilter === 'active' ? ' selected' : ''}>${translateText('todo.status.active')}</option><option value="all"${todoTrackerFilter === 'all' ? ' selected' : ''}>${translateText('common.all')}</option><option value="done"${todoTrackerFilter === 'done' ? ' selected' : ''}>${translateText('todo.status.done')}</option></select></label>`;
+  const filterControl = `<label class="todo-tracker-filter"><span>${translateText('report.show')}</span><select data-todo-tracker-filter aria-label="${esc(translateText('report.filter'))}"><option value="worked"${todoTrackerFilter === 'worked' ? ' selected' : ''}>${translateText('report.withTrackedTime')}</option><option value="active"${todoTrackerFilter === 'active' ? ' selected' : ''}>${translateText('todo.status.active')}</option><option value="all"${todoTrackerFilter === 'all' ? ' selected' : ''}>${translateText('common.all')}</option><option value="done"${todoTrackerFilter === 'done' ? ' selected' : ''}>${translateText('todo.status.done')}</option></select></label>`;
   const rows = visibleItems.map((item) => {
     const project = item.projectId && S.projects.find((candidate) => candidate.id === item.projectId);
     const color = todoTrackerColor(project);
@@ -1270,13 +1388,14 @@ function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
       </div>
     </div>`;
   }).join('');
-  const rowMarkup = rows || `<div class="todo-tracker-filter-empty">${translateText('report.noMatchingTodo')}</div>`;
+  const emptyMessage = todoTrackerFilter === 'worked' ? 'report.noWorkInView' : 'report.noMatchingTodo';
+  const rowMarkup = rows || `<div class="todo-tracker-filter-empty">${translateText(emptyMessage)}</div>`;
 
   mount.innerHTML = `<div class="todo-tracker" style="--todo-tracker-days:${visibleDates.length}">
     <div class="todo-tracker-toolbar"><span class="todo-tracker-summary">${translateText('report.todayCompleted', { count: data.completedTodayCount })}</span><span class="todo-tracker-range" data-todo-tracker-range>${esc(todoTrackerRangeLabel(visibleDates[0], visibleDates[visibleDates.length - 1]))}</span>${filterControl}<span class="todo-tracker-nav"><button type="button" class="btn-sm" data-todo-tracker-shift="-1" title="${translateText('report.previousDay')}" aria-label="${translateText('report.previousDay')}">←1d</button><button type="button" class="btn-sm" data-todo-tracker-shift="-7" title="${translateText('report.previousWeek')}" aria-label="${translateText('report.previousWeek')}">←1w</button><button type="button" class="btn-sm" data-todo-tracker-today>${translateText('report.today')}</button><button type="button" class="btn-sm" data-todo-tracker-shift="7" title="${translateText('report.nextWeek')}" aria-label="${translateText('report.nextWeek')}">1w→</button><button type="button" class="btn-sm" data-todo-tracker-shift="1" title="${translateText('report.nextDay')}" aria-label="${translateText('report.nextDay')}">1d→</button></span></div>
-    <div class="todo-tracker-axis"><span></span><div>${dateHeaders}</div></div>
+    ${rows ? `<div class="todo-tracker-axis"><span></span><div>${dateHeaders}</div></div>` : ''}
     <div class="todo-tracker-rows">${rowMarkup}</div>
-    <div class="todo-tracker-legend"><span>${translateText('report.trackerLegend')}</span><span>&lt;1h</span><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><span>4h+</span></div>
+    ${rows ? `<div class="todo-tracker-legend"><span>${translateText('report.trackerLegend')}</span><span>&lt;1h</span><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><span>4h+</span></div>` : ''}
   </div><div id="todoTrackerHoverTooltip" class="todo-tracker-tooltip" role="tooltip" hidden></div>
   `;
   mount.querySelectorAll('[data-todo-tracker-collapse]').forEach((details) => {
@@ -1309,15 +1428,15 @@ new ResizeObserver(() => {
   if (width && width !== trendChartWidth) paintTrendChart();
 }).observe($('byProject'));
 
-function renderProjectShare(labels) {
+function renderProjectShare(labels, projects) {
   const from = rangeStart();
   const to = rangeEnd();
   const now = new Date();
   // 和 KPI 總時數同一個算法，計時中的時間也算進去
   const items = inRange().map((entry) => ({ projectId: entry.projectId, seconds: durationInRange(entry, from, to) }));
-  const running = runningSecondsSince(S.timer, from, to && to < now ? to : now);
+  const running = runningSecondsSince(reportTimer(), from, to && to < now ? to : now);
   if (running) items.push({ projectId: S.timer.projectId, seconds: running });
-  const share = buildProjectShare({ items, projects: S.projects, labels });
+  const share = buildProjectShare({ items, projects, labels });
   if (!share.total) return '';
   const maxSeconds = Math.max(...share.rows.map((row) => row.seconds));
   const lastDay = to ? fmtDate(new Date(to.getTime() - 1)) : null;
@@ -1340,14 +1459,44 @@ function renderProjectShare(labels) {
   </section>`;
 }
 
+function renderTagShare() {
+  if (!S.tags.length) return '';
+  const from = rangeStart();
+  const to = rangeEnd();
+  const now = new Date();
+  const items = inRange().map((entry) => ({ tagIds: entry.tagIds, seconds: durationInRange(entry, from, to) }));
+  const timer = reportTimer();
+  const running = runningSecondsSince(timer, from, to && to < now ? to : now);
+  if (running) items.push({ tagIds: timer.tagIds, seconds: running });
+  const share = buildTagShare({ items, tags: S.tags, untaggedLabel: translateText('report.noTag') });
+  if (!share.total) return '';
+  const maxSeconds = Math.max(...share.rows.map((row) => row.seconds));
+  const multiTagged = items.some((item) => (item.tagIds || []).length > 1);
+  const rows = share.rows.map((row) => {
+    const color = /^#[0-9a-f]{6}$/i.test(row.color || '') ? row.color : '#9a9898';
+    return `<button class="report-share-row" type="button" data-report-tag="${esc(row.id)}" aria-pressed="${reportFilter.tagId === row.id}">
+      <span class="report-share-name"><span class="swatch" style="background:${esc(color)}"></span><span>${esc(row.name)}</span></span>
+      <span class="report-share-track"><span style="--bar-width:${Math.max(1, Math.round((row.seconds / maxSeconds) * 100))}%;--project-color:${esc(color)}"></span></span>
+      <span class="num report-share-value">${fmtShort(row.seconds)}</span>
+      <span class="num report-share-pct">${Math.round(row.share * 100)}%</span>
+    </button>`;
+  }).join('');
+  return `<section class="report-share" aria-label="${esc(translateText('report.tagShare'))}">
+    <div class="project-trend-toolbar"><strong class="report-chart-heading">${esc(translateText('report.tagShare'))}</strong></div>
+    ${rows}
+    ${multiTagged ? `<p class="cap report-share-note">${esc(translateText('report.tagShareNote'))}</p>` : ''}
+  </section>`;
+}
+
 function renderProjectTrend(entries, dates, trackerEntries = entries) {
   const report = $('byProject');
   const todoTrackerMount = report.querySelector('#todoTracker');
   const todoTrackerDetail = report.querySelector('#todoTrackerDetail');
   const neutralLabels = { unclassified: translateText('todo.unclassified'), other: translateText('report.otherProjects') };
+  const projects = reportProjectColors(S.projects);
   const data = buildProjectTrendData({
     entries,
-    projects: S.projects,
+    projects,
     dates,
     durationSec: db.durationSec,
     labels: neutralLabels,
@@ -1372,7 +1521,8 @@ function renderProjectTrend(entries, dates, trackerEntries = entries) {
     <div id="projectTrend"></div>
     <div id="projectTrendTooltip" class="project-trend-tooltip"></div>
     <div class="trend-legend">${projectLinks || `<span class="mute">${translateText('report.noFocusableProject')}</span>`}</div>
-    <div id="projectShare">${renderProjectShare(neutralLabels)}</div>
+    <div id="projectShare">${renderProjectShare(neutralLabels, projects)}</div>
+    <div id="tagShare">${renderTagShare()}</div>
     <div id="projectTrendDetail" class="project-trend-detail" hidden></div>
   </div>`;
   const trendDetail = report.querySelector('#projectTrendDetail');
@@ -1517,7 +1667,7 @@ function renderProjects() {
         const r = roll.get(p.id) || { own: 0, total: 0 };
         const kids = childrenOf(S.projects, p.id).length;
         const color = esc(p.color || '#9a9898');
-        const archiveLabel = p.archivedAt ? translateText('common.restored') : translateText('common.archive');
+        const archiveLabel = p.archivedAt ? translateText('common.restore') : translateText('common.archive');
         return `<div class="row-item project-row" data-workspace-p="${p.id}"
           style="--project-color:${color};--project-depth:${p.depth}">
           <div class="project-info">
@@ -1540,8 +1690,8 @@ function renderProjects() {
           </div>
           <div class="act project-actions">
             <div class="project-secondary-actions">
-              <button class="btn-sm project-icon-action" data-edit-p="${p.id}" aria-label="${esc(translateText('project.edit'))}" title="${esc(translateText('project.edit'))}">✎</button>
-              <button class="btn-sm project-icon-action" data-arch-p="${p.id}" aria-label="${esc(archiveLabel)}" title="${esc(archiveLabel)}">▣</button>
+              <button class="btn-sm project-text-action" data-edit-p="${p.id}" aria-label="${esc(`${translateText('common.edit')}：${p.name}`)}">${esc(translateText('common.edit'))}</button>
+              <button class="btn-sm project-text-action" data-arch-p="${p.id}" aria-label="${esc(`${archiveLabel}：${p.name}`)}">${esc(archiveLabel)}</button>
             </div>
           </div>
         </div>`;
@@ -1676,7 +1826,7 @@ function renderWorkspaceTodoLog(task) {
 
 function renderWorkspaceTodo(task, project, allTasks) {
   const done = task.status === 'done';
-  const metrics = taskMetrics(task, S.entries);
+  const metrics = taskMetrics(task, workedEntries());
   const due = task.dueDate
     ? `${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ''}`
     : translateText('todo.noDueDate');
@@ -1706,7 +1856,7 @@ function renderWorkspaceTodoGroup(label, items, status, allTasks) {
       return renderWorkspaceTodo(task, project, allTasks);
     }).join('') : `<div class="empty">${translateText('project.noItems')}</div>`;
   if (status === 'done') {
-    const total = items.reduce((sum, task) => sum + taskMetrics(task, S.entries).worked, 0);
+    const total = items.reduce((sum, task) => sum + taskMetrics(task, workedEntries()).worked, 0);
     return `<details class="workspace-todo-group${doneClass}" data-workspace-todo-group="done">
       <summary class="workspace-todo-group-head"><span>${label}</span><span class="badge">${items.length}</span><span class="workspace-todo-group-stats">${fmtHM(total)}</span></summary>
       <div class="workspace-history-toolbar"><input type="search" data-workspace-history-filter placeholder="${esc(translateText('project.historySearch'))}" aria-label="${esc(translateText('project.historySearch'))}"></div>
@@ -1956,6 +2106,27 @@ $('projList').addEventListener('click', async (e) => {
 
 /* ---------------- Todo ---------------- */
 
+/** Todo 列右側的累積工時；有預估時加上預估與進度條，超出就標紅 */
+/** 累積工時要含正在計時的時段，和 popup 顯示一致 */
+const workedEntries = () => withRunningEntry(S.entries, S.timer);
+
+function todoDurationHtml(task, metrics) {
+  const worked = metrics.worked ? fmtHM(metrics.worked) : '—';
+  const progress = estimateProgress(task.estimateMinutes, metrics.worked);
+  if (!progress) return `<span class="num activity-duration" title="${esc(translateText('entry.duration'))}">${worked}</span>`;
+  const title = translateText('todo.estimateTitle', {
+    worked: fmtHM(progress.workedSeconds), estimate: fmtHM(progress.estimateSeconds), percent: progress.percent,
+  });
+  const note = progress.over
+    ? translateText('todo.estimateOver', { duration: fmtHM(progress.overSeconds) })
+    : translateText('todo.estimateOf', { duration: fmtHM(progress.estimateSeconds) });
+  return `<span class="num activity-duration todo-estimate${progress.over ? ' is-over' : ''}" title="${esc(title)}">
+    <span>${worked}</span>
+    <span class="todo-estimate-note">${esc(note)}</span>
+    <span class="todo-estimate-bar" role="img" aria-label="${esc(title)}"><span style="--bar-width:${Math.min(100, progress.percent)}%"></span></span>
+  </span>`;
+}
+
 function renderTodos() {
   const noTodosLabel = translate(currentLocale, 'todo.noTodos');
   const tree = flattenTree(S.projects);
@@ -2008,6 +2179,7 @@ function renderTodos() {
     projectScope: scope,
     priority: keepPriorityFilter,
     status: statusFilter,
+    query: todoFocusId ? '' : $('tdSearch').value,
   })
     .filter((task) => !todoFocusId || task.id === todoFocusId)
     .sort(compareTodoTasks);
@@ -2027,7 +2199,7 @@ function renderTodos() {
         const previous = orderedTasks[index - 1];
         const showProject = (t.projectId || null) !== (previous?.projectId || null);
         const done = t.status === 'done';
-        const m = taskMetrics(t, S.entries);
+        const m = taskMetrics(t, workedEntries());
         const workEntries = entriesForTask(t, S.entries);
         const dl = dueLabel(m, done, currentLocale);
         let taskDepth = 0;
@@ -2073,7 +2245,7 @@ function renderTodos() {
                 <span class="num">${fmtHM(db.durationSec(entry))}</span>
               </div>`).join('')}</div></details>` : ''}
           </div>
-          <span class="num activity-duration" title="${translateText('entry.duration')}">${m.worked ? fmtHM(m.worked) : '—'}</span>
+          ${todoDurationHtml(t, m)}
           <div class="act">
             ${done ? '' : `<button class="btn-sm" data-run="${t.id}" title="${translateText('todo.start')}">[&gt;]</button>`}
             <button class="btn-sm" data-add-subtask="${t.id}" title="${translateText('todo.addSubtask')}">＋${translateText('todo.addSubtask')}</button>
@@ -2082,7 +2254,9 @@ function renderTodos() {
           </div>
         </div>`;
       }).join('')
-    : `<div class="empty">${translateText('todo.noMatching')}</div>`;
+    : `<div class="empty">${esc($('tdSearch').value.trim()
+      ? translateText('todo.noSearchResults', { query: $('tdSearch').value.trim() })
+      : translateText('todo.noMatching'))}</div>`;
   initializeMarkdownPreviews($('todoList'));
 }
 
@@ -2090,7 +2264,7 @@ function resetTodoForm() {
   $('tdId').value = ''; $('tdTitle').value = ''; $('tdNotes').value = '';
   syncMarkdownEditor($('tdNotes'));
   $('tdParent').value = '';
-  $('tdStatus').value = 'todo'; $('tdPriority').value = 'normal'; $('tdDue').value = ''; $('tdDueTime').value = '';
+  $('tdStatus').value = 'todo'; $('tdPriority').value = 'normal'; $('tdDue').value = ''; $('tdDueTime').value = ''; $('tdEstimate').value = '';
   $('tdOpened').value = translateText('todo.openedAuto');
   $('tdDone').value = '—';
   $('tdWorked').value = '—';
@@ -2120,6 +2294,7 @@ $('todoForm').addEventListener('submit', async (e) => {
     priority: $('tdPriority').value,
     dueDate: $('tdDue').value || null,   // 開單／結案時間由 db.js 自己維護
     dueTime: $('tdDueTime').value || null,
+    estimateMinutes: estimateMinutesFromHours($('tdEstimate').value),
     notes: $('tdNotes').value,
   });
   showToast(translateText(old ? 'toast.todoUpdated' : 'toast.todoCreated', { title: savedTask.title }));
@@ -2131,6 +2306,7 @@ $('tdCancel').addEventListener('click', resetTodoForm);
 $('tdMore').addEventListener('click', () => setTodoFormExpanded($('todoForm').classList.contains('is-compact')));
 $('tdProject').addEventListener('change', renderTodos);
 $('tdFilter').addEventListener('change', () => { clearFocusedReportTarget(); renderTodos(); });
+$('tdSearch').addEventListener('input', () => { clearFocusedReportTarget(); renderTodos(); });
 $('tdStatusFilter').addEventListener('change', () => { clearFocusedReportTarget(); renderTodos(); });
 $('tdPriorityFilter').addEventListener('change', () => { clearFocusedReportTarget(); renderTodos(); });
 
@@ -2169,9 +2345,10 @@ $('todoList').addEventListener('click', async (e) => {
     $('tdPriority').value = normalizePriority(t.priority);
     $('tdDue').value = t.dueDate || '';
     $('tdDueTime').value = t.dueTime || '';
+    $('tdEstimate').value = estimateHoursInput(t.estimateMinutes);
     $('tdOpened').value = stampLabel(t.openedAt, currentLocale);
     $('tdDone').value = stampLabel(t.completedAt, currentLocale);
-    const m = taskMetrics(t, S.entries);
+    const m = taskMetrics(t, workedEntries());
     $('tdWorked').value = m.worked ? fmtHM(m.worked) : '—';
     $('tdCancel').hidden = false;
     setTodoFormExpanded(true); // 會順便讓備註重算高度
@@ -2514,8 +2691,8 @@ $('entryList').addEventListener('click', async (e) => {
 });
 
 /* 一鍵複製 Markdown 總結 */
-async function copySummary(btn, dates) {
-  const md = buildSummary({ dates, entries: S.entries, projects: S.projects, tasks: S.tasks, locale: currentLocale });
+async function copySummary(btn, dates, entries = S.entries) {
+  const md = buildSummary({ dates, entries, projects: S.projects, tasks: S.tasks, locale: currentLocale });
   const label = btn.textContent;
   if (!md) btn.textContent = translateText('entry.noRecords');
   else btn.textContent = (await copyToClipboard(md)) ? translateText('common.copied') + ' ✓' : translateText('entry.copyFailed');
@@ -2532,8 +2709,8 @@ document.addEventListener('click', (e) => {
   const menu = button.closest('.export-menu');
   const isReport = menu.dataset.exportScope === 'report';
   const rows = isReport ? inRange() : filteredEntries();
-  if (button.dataset.export === 'today') copySummary(button, [fmtDate(new Date().toISOString())]);
-  if (button.dataset.export === 'range') copySummary(button, [...new Set(rows.map((x) => fmtDate(x.startedAt)))].sort());
+  if (button.dataset.export === 'today') copySummary(button, [fmtDate(new Date().toISOString())], isReport ? S.entries.filter(reportMatches) : S.entries);
+  if (button.dataset.export === 'range') copySummary(button, [...new Set(rows.map((x) => fmtDate(x.startedAt)))].sort(), rows);
   if (button.dataset.export === 'csv') {
     exportCsvOf(rows, isReport ? range : 'filtered');
     menu.open = false;
@@ -2561,6 +2738,8 @@ function openEntryDialog(e) {
   renderEntryTasks(e.taskId || '');
   $('enStart').value = toLocalInput(e.startedAt);
   $('enEnd').value = toLocalInput(e.endedAt);
+  entryDialogTags = [...(e.tagIds || [])];
+  renderEntryTags();
   $('enNotes').value = e.notes || '';
   syncMarkdownEditor($('enNotes'));
   $('entryDlg').showModal();
@@ -2569,7 +2748,26 @@ function openEntryDialog(e) {
 }
 
 let entryDialogSnapshot = '';
-const entryDialogValues = () => JSON.stringify(['enDesc', 'enProject', 'enTask', 'enStart', 'enEnd', 'enNotes'].map((id) => $(id).value));
+let entryDialogTags = [];
+const entryDialogValues = () => JSON.stringify([...['enDesc', 'enProject', 'enTask', 'enStart', 'enEnd', 'enNotes'].map((id) => $(id).value), entryDialogTags]);
+
+function renderEntryTags() {
+  $('enTags').innerHTML = S.tags.length
+    ? S.tags.map((tag) => {
+      const on = entryDialogTags.includes(tag.id);
+      return `<button type="button" class="timer-tag${on ? ' on' : ''}" aria-pressed="${on}"
+        data-entry-tag="${tag.id}">${esc(tag.name)}</button>`;
+    }).join('')
+    : `<span class="cap">${esc(translateText('tag.noTags'))}</span>`;
+}
+$('enTags').addEventListener('click', (event) => {
+  const id = event.target.closest('[data-entry-tag]')?.dataset.entryTag;
+  if (!id) return;
+  entryDialogTags = entryDialogTags.includes(id)
+    ? entryDialogTags.filter((tagId) => tagId !== id)
+    : [...entryDialogTags, id];
+  renderEntryTags();
+});
 // Esc 很容易誤按，有改過才多問一次
 $('entryDlg').addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
@@ -2594,6 +2792,8 @@ $('entryForm').addEventListener('submit', async (ev) => {
     projectId: $('enProject').value || null,
     taskId: $('enTask').value || null,
     notes: $('enNotes').value,
+    // 沒顯示出來的標籤 id（例如已刪除的）原樣保留，只改使用者點選的
+    tagIds: [...entryDialogTags],
     startedAt: start, endedAt: end,
     source: id ? old.source : 'manual',
   });
@@ -2605,6 +2805,9 @@ function renderSettings() {
   $('stIdle').value = S.settings.idleThresholdMin;
   $('stRound').value = String(S.settings.roundToMin);
   $('stGoal').value = S.settings.dailyGoalHours;
+  $('stDigest').value = S.settings.dailyDigestTime || '';
+  $('stLongTimer').value = S.settings.longTimerHours;
+  renderNotificationStatus();
   $('stNotesEditor').value = normalizeMarkdownEditorMode(S.settings.notesEditor);
   $('stLanguage').value = normalizeLanguagePreference(S.settings.language);
   $('stTheme').value = normalizeTheme(S.settings.theme);
@@ -2645,12 +2848,41 @@ $('saveSettings').addEventListener('click', async () => {
     idleThresholdMin: Math.max(1, Number($('stIdle').value) || 15),
     roundToMin: Number($('stRound').value) || 0,
     dailyGoalHours: Math.max(0, Number($('stGoal').value) || 0),
+    dailyDigestTime: $('stDigest').value || '',
+    longTimerHours: Math.min(24, Math.max(0, Number($('stLongTimer').value) || 0)),
     notesEditor: normalizeMarkdownEditorMode($('stNotesEditor').value),
     language: normalizeLanguagePreference($('stLanguage').value),
     theme: normalizeTheme($('stTheme').value),
   });
   await load();
   showToast(translate(currentLocale, 'settings.saved'));
+});
+
+/* ---------------- 通知 ---------------- */
+/** 系統關掉 Chrome 通知時提醒不會出現，先在設定頁講清楚 */
+function renderNotificationStatus(message = '') {
+  const status = $('stNotificationStatus');
+  if (!chrome.notifications?.getPermissionLevel) {
+    status.textContent = message || translateText('settings.notificationsUnavailable');
+    status.classList.toggle('is-warning', !message);
+    $('stTestNotification').disabled = true;
+    return;
+  }
+  chrome.notifications.getPermissionLevel((level) => {
+    const denied = level === 'denied';
+    status.textContent = denied ? translateText('settings.notificationsDenied') : message;
+    status.classList.toggle('is-warning', denied);
+  });
+}
+$('stTestNotification').addEventListener('click', () => {
+  if (!chrome.notifications?.create) return;
+  chrome.notifications.create(`ts-test-${Date.now()}`, {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+    title: translateText('notification.testTitle'),
+    message: translateText('notification.testBody'),
+    priority: 1,
+  }, () => renderNotificationStatus(translateText('settings.notificationSent')));
 });
 
 /* ---------------- 匯出 / 匯入 ---------------- */
@@ -2860,7 +3092,7 @@ function selectTab(name, preserveFocus = false) {
     clearFocusedReportTarget();
     if (hadFocusedTarget) { renderEntries(); renderTodos(); }
   }
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  syncTabs($('tabs'), name);
   // 窄寬度時分頁列會橫向捲動，把目前分頁捲到看得見的位置
   const tabs = $('tabs');
   const activeTab = tabs.querySelector('.tab.active');
@@ -2868,8 +3100,10 @@ function selectTab(name, preserveFocus = false) {
     const offset = activeTab.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
     tabs.scrollLeft += offset - (tabs.clientWidth - activeTab.offsetWidth) / 2;
   }
-  ['report', 'timer', 'calendar', 'projects', 'todos', 'entries', 'settings']
-    .forEach((n) => { $('p-' + n).hidden = n !== name; });
+  OPTIONS_TABS.forEach((n) => { $('p-' + n).hidden = n !== name; });
+  // 重新整理或下次打開時回到同一個分頁
+  try { localStorage.setItem(OPTIONS_TAB_KEY, name); } catch {}
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   initializeMarkdownPreviews($('p-' + name));
   document.body.classList.toggle('calendar-active', name === 'calendar');
   calendarController?.setActive(name === 'calendar');
@@ -2906,7 +3140,8 @@ function focusReportTodo(id) {
   enUI.focusId = next.entryId;
   todoFocusId = next.todoId;
   $('tdFilter').value = '';
-  $('tdStatusFilter').value = 'active';
+  $('tdSearch').value = '';
+  $('tdStatusFilter').value = task.status === 'done' ? 'all' : 'active';
   $('tdPriorityFilter').value = '';
   selectTab('todos', true);
   renderTodos();
@@ -2918,12 +3153,37 @@ function focusReportTodo(id) {
   });
 }
 
-$('tabs').addEventListener('click', (e) => selectTab(e.target.dataset.tab));
+$('tabs').addEventListener('click', (e) => selectTab(e.target.closest('[data-tab]')?.dataset.tab));
+bindTabKeys($('tabs'), (name) => selectTab(name));
 $('reportInsights').addEventListener('click', (e) => {
   const entryId = e.target.closest('[data-report-entry-id]')?.dataset.reportEntryId;
   if (entryId) { focusReportEntry(entryId); return; }
   const taskId = e.target.closest('[data-report-task-id]')?.dataset.reportTaskId;
   if (taskId) focusReportTodo(taskId);
+});
+$('reportProject').addEventListener('change', (e) => { reportFilter.projectId = e.target.value; renderReport(); });
+$('reportTag').addEventListener('change', (e) => { reportFilter.tagId = e.target.value; renderReport(); });
+$('reportFilterClear').addEventListener('click', () => { reportFilter = { projectId: '', tagId: '' }; renderReport(); });
+$('reportGaps').addEventListener('click', (e) => {
+  const hideDay = e.target.closest('[data-gaps-hide]')?.dataset.gapsHide;
+  if (hideDay) {
+    try { localStorage.setItem(GAPS_HIDDEN_KEY, hideDay); } catch {}
+    $('reportGaps').innerHTML = '';
+    return;
+  }
+  const gap = e.target.closest('[data-gap-start]');
+  if (!gap) return;
+  openEntryDialog({
+    id: null, description: '', projectId: null, taskId: null,
+    startedAt: gap.dataset.gapStart, endedAt: gap.dataset.gapEnd,
+  });
+});
+$('byProject').addEventListener('click', (e) => {
+  const tag = e.target.closest('[data-report-tag]')?.dataset.reportTag;
+  if (!tag) return;
+  // 點標籤列就用它篩選整份報表，再點一次取消
+  reportFilter.tagId = reportFilter.tagId === tag ? '' : tag;
+  renderReport();
 });
 $('reportDueAlerts').addEventListener('click', (e) => {
   const taskId = e.target.closest('[data-report-task-id]')?.dataset.reportTaskId;
@@ -3036,4 +3296,23 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 window.addEventListener('focus', scheduleDataRefresh);
 document.addEventListener('focusout', () => { if (listRefreshDeferred) scheduleDataRefresh(); });
-load();
+
+/* 點通知等外部導覽：background 寫入目標後打開管理頁，這裡負責跳過去 */
+async function applyNavigation(nav) {
+  if (!nav) return;
+  await chrome.storage.local.remove(OPTIONS_NAV_KEY);
+  if (nav.todoId && S.tasks.some((task) => task.id === nav.todoId)) focusReportTodo(nav.todoId);
+  else selectTab(initialOptionsTab({ nav }));
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[OPTIONS_NAV_KEY]?.newValue) {
+    dataRefreshPending.catch(() => {}).then(() => applyNavigation(changes[OPTIONS_NAV_KEY].newValue));
+  }
+});
+load().then(async () => {
+  const nav = (await chrome.storage.local.get(OPTIONS_NAV_KEY))[OPTIONS_NAV_KEY];
+  let stored = null;
+  try { stored = localStorage.getItem(OPTIONS_TAB_KEY); } catch {}
+  if (nav) await applyNavigation(nav);
+  else selectTab(initialOptionsTab({ hash: location.hash, stored }));
+});

@@ -3,6 +3,27 @@ import { fmtDate, splitEntryByDay } from './time.js';
 const NEUTRAL_LABELS = { unclassified: '未分類', other: '其他' };
 const UNCLASSIFIED_COLOR = '#9a9898';
 const OTHER_COLOR = '#c5c0bb';
+const REPORT_ACCENTS = ['#5987a8', '#8671a5', '#4c8c81', '#a47750'];
+
+export function reportProjectColors(projects) {
+  const used = new Set(projects.map((project) => project.color?.toLowerCase()));
+  const grayLevels = [];
+  return projects.map((project) => {
+    if (!/^#[0-9a-f]{6}$/i.test(project.color || '')) return project;
+    const channels = project.color.slice(1).match(/../g).map((part) => parseInt(part, 16));
+    const lightest = Math.max(...channels);
+    if (lightest - Math.min(...channels) > 12) return project;
+    if (grayLevels.some((level) => Math.abs(level - lightest) <= 24)) {
+      const color = REPORT_ACCENTS.find((accent) => !used.has(accent));
+      if (color) {
+        used.add(color);
+        return { ...project, color };
+      }
+    }
+    grayLevels.push(lightest);
+    return project;
+  });
+}
 
 // 未分類與其他不是真的專案，排最後才不會壓在底部搶走視線
 const neutralLast = (series) => [

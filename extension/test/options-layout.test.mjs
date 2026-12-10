@@ -81,8 +81,9 @@ assert.match(options, /class="row-item project-row"/, 'Project list rows should 
 assert.match(options, /class="project-color"/, 'Project rows should show a prominent color marker');
 assert.match(options, /class="project-hours"/, 'Project hours should have readable labels');
 assert.match(options, /class="project-secondary-actions"/, 'Project rows should keep the compact secondary action group');
-assert.match(options, /class="btn-sm project-icon-action"[^>]*data-edit-p=/, 'Project rows should keep an edit icon action');
-assert.match(options, /class="btn-sm project-icon-action"[^>]*data-arch-p=/, 'Project rows should keep an archive icon action');
+assert.match(options, /class="btn-sm project-text-action"[^>]*data-edit-p=[^>]*>\$\{esc\(translateText\('common\.edit'\)\)\}</, 'Project rows should label the edit action in words');
+assert.match(options, /class="btn-sm project-text-action"[^>]*data-arch-p=[^>]*>\$\{esc\(archiveLabel\)\}</, 'Project rows should label the archive action in words');
+assert.doesNotMatch(options, />✎<|>▣</, 'Project actions should not be bare symbols');
 assert.doesNotMatch(options, /workspace-open|data-open-workspace|data-del-p=/, 'Project rows should not render a workspace or delete action button');
 assert.match(html, /id="tdStatusFilter"/, 'Options Todo should expose a status filter');
 assert.doesNotMatch(html, /id="tdToggleDone"/, 'Options Todo should replace the completed toggle with a status filter');
@@ -97,7 +98,7 @@ assert.match(css, /\.project-row\s*\{[^}]*grid-template-columns:/s,
   'Project rows should align project, hours, and actions into columns');
 assert.match(css, /\.project-list-head\s*\{[^}]*grid-template-columns:/s,
   'Project list should align its column labels with project rows');
-assert.match(css, /--project-list-columns:\s*minmax\(0,\s*1fr\)\s+110px\s+110px\s+72px/s,
+assert.match(css, /--project-list-columns:\s*minmax\(0,\s*1fr\)\s+110px\s+110px\s+128px/s,
   'Project list should define one shared column template');
 assert.doesNotMatch(css, /--project-list-columns:[^;]*\bauto\b/s,
   'Project list should not let content change the shared action column width');
@@ -113,8 +114,8 @@ assert.match(css, /\.project-row\s*>\s*\.project-hours-direct\s*\{[^}]*grid-colu
   'Direct work should stay in the third project column');
 assert.match(css, /\.project-row\s*>\s*\.project-actions\s*\{[^}]*grid-column:\s*4[^}]*justify-self:\s*stretch/s,
   'Workspace actions should stay in the fourth project column');
-assert.match(css, /\.project-icon-action\s*\{[^}]*width:\s*28px[^}]*height:\s*28px[^}]*padding:\s*0/s,
-  'Project actions should use compact icon buttons');
+assert.match(css, /\.project-text-action\s*\{[^}]*white-space:\s*nowrap/s,
+  'Project action labels should stay on one line');
 assert.match(css, /\.project-list-head\s*\{[^}]*color:\s*var\(--text-body\)/s,
   'Project list column labels should remain readable on light backgrounds');
 assert.match(css, /\.project-row\s*\{[^}]*color:\s*var\(--text-ink\)/s,

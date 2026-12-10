@@ -1,4 +1,21 @@
+html { scrollbar-gutter: stable; }
 .wrap { max-width: 960px; margin: 0 auto; padding: 48px var(--xl) 96px; }
+
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  @media (prefers-reduced-motion: no-preference) {
+    details:not(.export-menu, .markdown-editor-more) {
+      interpolate-size: allow-keywords;
+    }
+    details:not(.export-menu, .markdown-editor-more)::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition: block-size 180ms ease-in-out, content-visibility 180ms allow-discrete;
+    }
+    details:not(.export-menu, .markdown-editor-more)[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
 
 header { margin-bottom: var(--xxl); }
 h1 { font-size: 38px; font-weight: 700; line-height: 1.5; letter-spacing: -1px; }
@@ -78,7 +95,7 @@ section[hidden] { display: none; }
 
 .timer-panel { padding: var(--lg); }
 .timer-panel-head,
-.timer-panel-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--md); }
+.timer-panel-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--md); margin-top: var(--sm); }
 .timer-clock { margin-top: var(--xs); font-size: 30px; font-weight: 700; letter-spacing: .04em; }
 .timer-idle-notice {
   margin-top: var(--md);
@@ -89,6 +106,7 @@ section[hidden] { display: none; }
   font-size: 12px;
 }
 .timer-fields { margin-top: var(--lg); grid-template-columns: 2fr 1.5fr 1.5fr; }
+.entry-tags-field > span { display: block; font-size: 12px; color: var(--text-mute); margin-bottom: var(--xs); }
 .timer-tags-field,
 .timer-notes-field { margin-top: var(--md); }
 .timer-notes-head {
@@ -372,6 +390,8 @@ section[hidden] { display: none; }
 .range-step[hidden] { display: none; }
 .range-step button:disabled { opacity: .35; cursor: default; }
 .timer-start-field { margin-top: var(--md); max-width: 260px; }
+.settings-notifications { margin-top: var(--md); }
+#stNotificationStatus.is-warning { color: var(--danger); }
 .shortcut-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sm); margin-top: var(--md); padding-top: var(--md); border-top: 1px solid var(--hairline); }
 .entry-todo-note { margin-top: var(--xs); }
 .entry-todo-note > summary { cursor: pointer; color: var(--text-mute); font-size: 12px; }
@@ -450,7 +470,7 @@ section[hidden] { display: none; }
 .row-item[data-workspace-p] { cursor: pointer; }
 
 /* Project list hierarchy and readable workload columns. */
-:root { --project-list-columns: minmax(0, 1fr) 110px 110px 72px; }
+:root { --project-list-columns: minmax(0, 1fr) 110px 110px 128px; }
 .project-list-head {
   display: grid;
   grid-template-columns: var(--project-list-columns);
@@ -525,7 +545,7 @@ section[hidden] { display: none; }
 /* 窄版四欄放不下：名稱獨佔一列，時數與操作排在下一列，表頭由每列標籤取代 */
 @media (max-width: 760px) {
   .project-list-head { display: none; }
-  .project-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px; row-gap: var(--sm); }
+  .project-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; row-gap: var(--sm); }
   .project-row > .project-info { grid-column: 1 / -1; }
   .project-row > .project-hours:not(.project-hours-direct) { grid-column: 1; }
   .project-row > .project-hours-direct { grid-column: 2; }
@@ -534,13 +554,7 @@ section[hidden] { display: none; }
 }
 .project-actions { align-items: center; justify-content: flex-end; }
 .project-secondary-actions { display: flex; gap: var(--xs); }
-.project-icon-action {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  font-size: 14px;
-  line-height: 1;
-}
+.project-text-action { white-space: nowrap; }
 
 /* Todo 清單：以卡片呈現，讓優先級、截止日與提醒一眼可見 */
 #todoList { display: grid; gap: 12px; }
@@ -770,7 +784,7 @@ section[hidden] { display: none; }
 .trend-project-link.is-dimmed { opacity: .18; }
 .project-trend-svg .trend-segment.is-highlighted,
 .project-trend-svg .trend-segment.is-project-hovered { stroke: var(--ink); stroke-width: 1.5; }
-.project-trend-tooltip { height: 82px; box-sizing: border-box; margin: 10px 0; padding: 8px 10px; border-left: 3px solid var(--ink); background: var(--surface-soft); font-size: 12px; line-height: 1.6; overflow: hidden; }
+.project-trend-tooltip { height: 60px; box-sizing: border-box; margin: 10px 0; padding: 5px 10px; border-left: 3px solid var(--ink); background: var(--surface-soft); font-size: 12px; line-height: 1.35; overflow: hidden; }
 .project-trend-tooltip > strong,
 .project-trend-tooltip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trend-legend { display: flex; flex-wrap: wrap; gap: var(--xs); margin: 10px 0 4px; }
@@ -780,6 +794,31 @@ section[hidden] { display: none; }
 .trend-project-link.is-static,
 .trend-project-link.is-static:hover { border-color: transparent; color: var(--text-mute); }
 .report-share { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.report-share-note { margin: 4px 0 0; }
+
+/* 報表篩選：放在匯出旁邊，窄寬度時換行 */
+#p-report > .toolbar { flex-wrap: wrap; }
+.report-filters { display: flex; align-items: center; gap: var(--sm); flex-wrap: wrap; }
+.report-filters select { width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.report-filters select.is-active { border-color: var(--ink); color: var(--text-ink); font-weight: 700; }
+
+/* 未記錄的空檔 */
+.report-gaps {
+  margin: var(--md) 0 var(--lg); padding: var(--md) var(--lg);
+  border: 1px dashed var(--hairline-strong); border-radius: var(--r);
+}
+.report-gaps-head { display: flex; align-items: baseline; gap: var(--sm); margin-bottom: var(--xs); }
+.report-gaps-head .grow { flex: 1; }
+.report-gap {
+  display: flex; align-items: center; gap: var(--md); width: 100%;
+  padding: 6px 0; border: 0; border-top: 1px solid var(--hairline); border-radius: 0;
+  background: transparent; color: var(--text-ink); text-align: left; height: auto;
+}
+.report-gap:first-of-type { border-top: 0; }
+.report-gap:hover, .report-gap:focus-visible { background: var(--surface-soft); }
+.report-gap .num { min-width: 110px; }
+.report-gap .report-gap-length { color: var(--text-mute); }
+.report-gap .report-gap-action { margin-left: auto; color: var(--text-mute); font-size: 12px; }
 .report-share-row {
   display: grid;
   grid-template-columns: minmax(96px, 1fr) minmax(80px, 2fr) 68px 36px;
@@ -1522,3 +1561,15 @@ dialog .field { margin-bottom: var(--md); }
 .workspace-history-detail[open] > summary::after { content: '-'; }
 .workspace-history-detail > summary .workspace-todo-title-row { padding-right: 24px; }
 .workspace-history-empty { padding: 18px 0; color: var(--text-mute); font-size: 12px; }
+
+/* Todo 預估工時：累積時數下方一行預估與細進度條，超出時改用警示色 */
+.activity-duration.todo-estimate { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.todo-estimate-note { font-size: 11px; font-weight: 400; color: var(--text-mute); }
+.todo-estimate-bar { display: block; width: 88px; height: 4px; background: var(--hairline); border-radius: 2px; overflow: hidden; }
+.todo-estimate-bar > span { display: block; width: var(--bar-width); height: 100%; background: var(--ink); }
+.todo-estimate.is-over .todo-estimate-note { color: var(--danger); }
+.todo-estimate.is-over .todo-estimate-bar > span { background: var(--danger); }
+
+.report-estimates { padding: 16px 18px; border-bottom: 1px solid var(--hairline); }
+.report-estimate-line { margin: var(--xs) 0; font-size: 13px; color: var(--text-ink); }
+.report-estimate-line.is-over { color: var(--danger); }

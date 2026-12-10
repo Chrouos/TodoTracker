@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const storage = {};
+const listeners = {};
+const created = [];
+const cleared = [];
+const event = (name) => ({ addListener(fn) { listeners[name] = fn; } });
+globalThis.chrome = {
+  runtime: { onInstalled: event('installed'), onStartup: event('startup'), onMessage: event('message'), onMessageExternal: event('external'), getURL: (path) => path },
+  alarms: { onAlarm: event('alarm'), create() {}, clear: async () => {}, get: async () => null },
+  idle: { onStateChanged: event('idle'), setDetectionInterval() {} },
+  notifications: {
+    onClicked: event('clicked'),
+    onButtonClicked: event('button'),
+    create(id, options) { created.push({ id, ...options }); },
+    clear(id) { cleared.push(id); },
+  },
+  commands: { onCommand: event('command') },
+  action: { setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
+  i18n: { getUILanguage: () => 'en' },
+  storage: { onChanged: event('storage'), local: {
+    async get(key) { return structuredClone({ [key]: storage[key] }); },
+    async set(patch) { Object.assign(storage, structuredClone(patch)); },
+    async remove(key) { delete storage[key]; },
+  } },
+};
+
+const db = await import('../src/lib/db.js');
+await import('../src/background.js');
+const { localDateKey } = await import('../src/lib/reminders.js');
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+const fire = async (name) => { listeners.alarm({ name }); await settle(); };
+const reset = () => { created.length = 0; cleared.length = 0; };
+const today = localDateKey(new Date());
+const yesterday = localDateKey(new Date(Date.now() - 86400e3));
+
+test('the daily digest lists overdue and due-today Todos once a day', async () => {
+  reset();
+  // 00:00 讓測試在任何時間跑都已經過了摘要時間
+  await db.saveSettings({ language: 'en', dailyDigestTime: '00:00', longTimerHours: 0 });
+  await db.upsertTask({ title: 'Late report', dueDate: yesterday });
+  await db.upsertTask({ title: 'Call vendor', dueDate: today });
+  await db.upsertTask({ title: 'Someday', dueDate: '2999-01-01' });
+  await fire('tt-sched');
+
+  const digest = created.filter((item) => item.id.startsWith('ts-digest-'));
+  assert.equal(digest.length, 1);
+  assert.equal(digest[0].title, 'Todos for today');
+  assert.match(digest[0].message, /1 overdue · 1 due today/);
+  assert.match(digest[0].message, /• Late report\n• Call vendor/);
+  assert.doesNotMatch(digest[0].message, /Someday/);
+
+  reset();
+  await fire('tt-sched');
+  assert.equal(created.filter((item) => item.id.startsWith('ts-digest-')).length, 0, 'only once a day');
+});
+
+test('Todo reminders carry Start and Snooze buttons that do what they say', async () => {
+  reset();
+  const task = await db.upsertTask({ title: 'Ship build', dueDate: today, dueTime: '00:00' });
+  await fire('tt-sched');
+  const reminder = created.find((item) => item.id === `ts-due-${task.id}`);
+  assert.ok(reminder, 'reminder sent');
+  assert.deepEqual(reminder.buttons.map((button) => button.title), ['Start timer', 'Snooze 10 min']);
+
+  // 延後：10 分鐘內不會再提醒
+  listeners.button(reminder.id, 1);
+  await settle();
+  assert.ok(cleared.includes(reminder.id));
+  const snoozed = (await db.listTasks()).find((item) => item.id === task.id);
+  assert.ok(new Date(snoozed.snoozeUntil).getTime() > Date.now() + 9 * 60e3);
+  reset();
+  await fire('tt-sched');
+  assert.equal(created.some((item) => item.id === reminder.id), false);
+
+  // 開始計時：計時綁到這張 Todo
+  listeners.button(reminder.id, 0);
+  await settle();
+  const timer = await db.getTimer();
+  assert.equal(timer.taskId, task.id);
+  assert.equal(timer.description, 'Ship build');
+  await db.stopTimer();
+});
+
+test('a timer left running too long asks once, and Stop stops it', async () => {
+  reset();
+  await db.saveSettings({ longTimerHours: 4 });
+  await db.startTimer({ description: 'Forgot me' });
+  await db.patchTimer({ startedAt: new Date(Date.now() - 5 * 3600e3).toISOString() });
+  await fire('tt-tick');
+  const warning = created.find((item) => item.id.startsWith('ts-long-'));
+  assert.ok(warning);
+  assert.equal(warning.title, 'Timer running for 5 hours');
+  assert.equal(warning.message, 'Forgot me: did you forget to stop it?');
+  assert.deepEqual(warning.buttons.map((button) => button.title), ['Stop timer', 'Keep running']);
+
+  reset();
+  await fire('tt-tick');
+  assert.equal(created.length, 0, 'asks only once per timer');
+
+  listeners.button(warning.id, 1);
+  await settle();
+  assert.ok(await db.getTimer(), 'Keep running leaves the timer alone');
+  listeners.button(warning.id, 0);
+  await settle();
+  assert.equal(await db.getTimer(), null);
+});

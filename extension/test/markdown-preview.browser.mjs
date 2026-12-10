@@ -159,6 +159,34 @@ test('dragging a selection out of the editor does not open the preview', async (
   await context.close();
 });
 
+test('long entry previews transition back to their collapsed height', async () => {
+  const { context, page } = await open(seed());
+  await page.locator('[data-tab="entries"]').click();
+  const preview = page.locator('#entryList [data-markdown-preview]').filter({ hasText: 'line 39' });
+  const toggle = preview.locator('[data-markdown-toggle]');
+  const content = preview.locator('[data-markdown-content]');
+  const collapsedHeight = (await content.boundingBox()).height;
+  await toggle.click();
+  await content.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
+  const expandedHeight = (await content.boundingBox()).height;
+  assert.ok(expandedHeight > collapsedHeight);
+
+  await toggle.click();
+  const heights = await content.evaluate(async (element) => {
+    const [animation] = element.getAnimations();
+    const start = element.getBoundingClientRect().height;
+    animation.currentTime = 90;
+    const middle = element.getBoundingClientRect().height;
+    await animation.finished;
+    return { start, middle, end: element.getBoundingClientRect().height };
+  });
+  assert.ok(heights.start > heights.middle && heights.middle > heights.end);
+  assert.equal(heights.end, collapsedHeight);
+  await context.close();
+});
+
 test('entry actions stay visible with long notes in preview and edit mode', async () => {
   const storage = seed();
   const { context, page, errors } = await open(storage);

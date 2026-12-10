@@ -160,3 +160,15 @@ const legacySchedule = await upsertSchedule({
 assert.equal(legacySchedule.priority, 'normal');
 
 console.log('todo priority contract passed');
+
+const searchable = [
+  { id: 'a', title: 'Write weekly report', notes: '', status: 'todo' },
+  { id: 'b', title: '整理需求', notes: 'See Figma link', status: 'todo' },
+  { id: 'c', title: 'Report bug', notes: '', status: 'done' },
+];
+assert.deepEqual(filterTasks(searchable, { query: 'REPORT' }).map((t) => t.id), ['a']);
+assert.deepEqual(filterTasks(searchable, { query: 'report', status: 'all' }).map((t) => t.id), ['a', 'c']);
+assert.deepEqual(filterTasks(searchable, { query: 'figma' }).map((t) => t.id), ['b']);
+assert.deepEqual(filterTasks(searchable, { query: 'weekly report' }).map((t) => t.id), ['a']);
+assert.deepEqual(filterTasks(searchable, { query: 'weekly bug' }).map((t) => t.id), []);
+assert.deepEqual(filterTasks(searchable, { query: '  ' }).map((t) => t.id), ['a', 'b']);

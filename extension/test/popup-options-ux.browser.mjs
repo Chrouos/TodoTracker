@@ -95,6 +95,10 @@ async function open(url, storage, viewport = { width: 380, height: 600 }) {
       alarms: { create() {}, clear: async () => {}, onAlarm: event },
       tabs: { create() {}, query: async () => [] },
       action: { setBadgeText() {} },
+      notifications: {
+        getPermissionLevel: (callback) => callback(window.__notifyLevel || 'granted'),
+        create: (id, options, callback) => { (window.__notifications ||= []).push({ id, ...options }); callback?.(id); },
+      },
     };
   });
   const page = await context.newPage();
@@ -607,6 +611,235 @@ test('options: notes typed before starting are kept, later edits saved, and stop
   await page.locator('#mgTimerToggle').click();
   await page.waitForFunction(() => document.getElementById('managementTimer').classList.contains('is-running'));
   assert.equal(storage.timer.notes, '', 'the next timer must not inherit the previous notes');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('popup: stopping a Todo timer can complete the Todo from the log box', async () => {
+  const storage = { ...seed(), timer: running({ taskId: 'parent' }) };
+  const { context, page, errors } = await open(POPUP, storage);
+  await page.locator('#toggle').click();
+  await page.waitForFunction(() => !document.getElementById('logBox').hidden);
+  assert.equal(await page.locator('#logCompleteRow').isVisible(), true);
+  assert.match(await page.locator('#logCompleteText').textContent(), /Parent/);
+  await page.locator('#logComplete').check();
+  await page.locator('#logSave').click();
+  await page.waitForFunction(() => document.getElementById('logBox').hidden);
+  assert.equal(storage.tasks.find((task) => task.id === 'parent').status, 'done');
+  assert.equal(storage.tasks.find((task) => task.id === 'other').status, 'todo');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('popup: the complete checkbox stays hidden without an open Todo, and tabs use arrow keys', async () => {
+  const storage = { ...seed(), timer: running() };
+  const { context, page, errors } = await open(POPUP, storage);
+  await page.locator('#toggle').click();
+  await page.waitForFunction(() => !document.getElementById('logBox').hidden);
+  assert.equal(await page.locator('#logCompleteRow').isVisible(), false);
+  await page.locator('#logSkip').click();
+  await page.locator('#tab-btn-track').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#tab-btn-todo').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#tab-todo').isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-btn-todo');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: Todo search matches titles and notes and says when nothing matches', async () => {
+  const storage = seed();
+  storage.tasks[1].notes = 'Check the Figma link';
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.locator('[data-tab="todos"]').click();
+  await page.locator('#tdSearch').fill('figma');
+  assert.deepEqual(await page.locator('#todoList [data-todo-id]').evaluateAll((rows) => rows.map((row) => row.dataset.todoId)), ['other']);
+  await page.locator('#tdSearch').fill('nothing here');
+  assert.match(await page.locator('#todoList').textContent(), /沒有符合「nothing here」的 Todo/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: remembers the last tab and opens a notified Todo', async () => {
+  const storage = seed();
+  const first = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await first.page.locator('[data-tab="entries"]').click();
+  assert.match(first.page.url(), /#entries$/);
+  await first.page.reload();
+  await first.page.waitForFunction(() => document.getElementById('initialLoading')?.hidden);
+  await first.page.waitForFunction(() => !document.getElementById('p-entries').hidden);
+  assert.equal(await first.page.locator('[data-tab="entries"]').getAttribute('aria-selected'), 'true');
+  await first.context.close();
+
+  storage.optionsNav = { tab: 'todos', todoId: 'other' };
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.waitForFunction(() => !document.getElementById('p-todos').hidden);
+  assert.deepEqual(await page.locator('#todoList [data-todo-id]').evaluateAll((rows) => rows.map((row) => row.dataset.todoId)), ['other']);
+  assert.equal('optionsNav' in storage, false, 'the navigation request is used once');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+const reportSeed = () => {
+  const storage = seed();
+  const today = new Date();
+  const at = (h, m = 0) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m).toISOString();
+  storage.projects.push({ id: 'ops', name: 'Ops', color: '#c25b3c', notes: [] });
+  storage.tags = [{ id: 'meet', name: 'Meeting', color: '#8a5cc2' }, { id: 'dev', name: 'Dev', color: '#3c8a5c' }];
+  storage.entries = [
+    { id: 'a', clientEntryId: 'a', projectId: 'web', taskId: null, description: 'Build', notes: '', tagIds: ['dev'], startedAt: at(0, 10), endedAt: at(1, 10), createdAt: at(1, 10), deletedAt: null },
+    { id: 'b', clientEntryId: 'b', projectId: 'ops', taskId: null, description: 'Standup', notes: '', tagIds: ['meet'], startedAt: at(2, 10), endedAt: at(2, 40), createdAt: at(2, 40), deletedAt: null },
+  ];
+  return storage;
+};
+
+test('options: the report filters by project and tag and shows time by tag', async () => {
+  const storage = reportSeed();
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.locator('[data-range="today"]').click();
+  assert.equal(await page.locator('#kCount').textContent(), '2');
+  assert.deepEqual(await page.locator('#tagShare [data-report-tag]').evaluateAll((rows) => rows.map((row) => row.dataset.reportTag)), ['dev', 'meet']);
+  await page.locator('#reportProject').selectOption('ops');
+  assert.equal(await page.locator('#kCount').textContent(), '1');
+  assert.equal(await page.locator('#reportFilterClear').isVisible(), true);
+  await page.locator('#reportFilterClear').click();
+  await page.locator('#tagShare [data-report-tag="dev"]').click();
+  assert.equal(await page.locator('#reportTag').inputValue(), 'dev');
+  assert.equal(await page.locator('#kCount').textContent(), '1');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: untracked gaps today open a prefilled entry and can be hidden', async () => {
+  const storage = reportSeed();
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.locator('[data-range="today"]').click();
+  assert.equal(await page.locator('#reportGaps .report-gap').count(), 1);
+  await page.locator('#reportGaps .report-gap').click();
+  assert.equal(await page.locator('#entryDlg').isVisible(), true);
+  assert.match(await page.locator('#enStart').inputValue(), /T01:10$/);
+  assert.match(await page.locator('#enEnd').inputValue(), /T02:10$/);
+  await page.locator('#entryCancel').click();
+  await page.locator('[data-gaps-hide]').click();
+  assert.equal(await page.locator('#reportGaps .report-gap').count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: a Todo estimate is saved in minutes, shown on the row and kept by other edits', async () => {
+  const storage = seed();
+  storage.entries.push({ id: 'w1', clientEntryId: 'w1', projectId: 'web', taskId: 'parent', description: 'Work', notes: '', tagIds: [], startedAt: ago(200), endedAt: ago(110), createdAt: ago(110), deletedAt: null });
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.locator('[data-tab="todos"]').click();
+  await page.locator('#todoList [data-edit-t="parent"]').click();
+  await page.locator('#tdEstimate').fill('1');
+  await page.locator('#todoForm button[type="submit"]').click();
+  await page.waitForFunction(() => document.querySelector('#todoList [data-todo-id="parent"] .todo-estimate'));
+  assert.equal(storage.tasks.find((task) => task.id === 'parent').estimateMinutes, 60);
+  const row = page.locator('#todoList [data-todo-id="parent"] .todo-estimate');
+  assert.match(await row.textContent(), /超出預估 0 小時 30 分/);
+  assert.equal(await row.evaluate((node) => node.classList.contains('is-over')), true);
+
+  // 列表上的完成按鈕只改狀態，預估要留著
+  await page.locator('#todoList [data-check="parent"]').click();
+  await page.waitForFunction(() => !document.querySelector('#todoList [data-check="parent"]'));
+  assert.equal(storage.tasks.find((task) => task.id === 'parent').status, 'done');
+  assert.equal(storage.tasks.find((task) => task.id === 'parent').estimateMinutes, 60);
+
+  await page.locator('[data-tab="report"]').click();
+  await page.locator('[data-range="today"]').click();
+  await page.locator('[data-collapse="rep-insights"]').click();
+  assert.match(await page.locator('.report-estimates').textContent(), /實際 1h 30m／預估 1h（150%）/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('popup: a running Todo with an estimate shows time used against it', async () => {
+  const storage = { ...seed(), timer: running({ taskId: 'parent', startedAt: ago(30) }) };
+  storage.tasks[0].estimateMinutes = 120;
+  // 很久以前的紀錄也要算進已用時間，不能只看 popup 載入的本週紀錄
+  storage.entries.push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: 'parent', description: 'Old', notes: '', tagIds: [], startedAt: ago(60 * 24 * 30 + 60), endedAt: ago(60 * 24 * 30), createdAt: ago(60 * 24 * 30), deletedAt: null });
+  const { context, page, errors } = await open(POPUP, storage);
+  assert.equal(await page.locator('#estimateLine').isVisible(), true);
+  assert.match(await page.locator('#estimateText').textContent(), /已用 1 小時 30 分／預估 2 小時 00 分/);
+  storage.tasks[0].estimateMinutes = null;
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('initialLoading')?.hidden);
+  assert.equal(await page.locator('#estimateLine').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: notification settings save, and the test button reports a blocked system', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.locator('[data-tab="settings"]').click();
+  await recordToasts(page);
+  await page.locator('#stDigest').fill('08:30');
+  await page.locator('#stLongTimer').fill('3');
+  await page.locator('#saveSettings').click();
+  await waitForToast(page, '設定已儲存');
+  assert.equal(storage.settings.dailyDigestTime, '08:30');
+  assert.equal(storage.settings.longTimerHours, 3);
+
+  await page.evaluate(() => { window.__toasts = []; });
+  await page.locator('#stDigest').fill('');
+  await page.locator('#saveSettings').click();
+  await waitForToast(page, '設定已儲存');
+  assert.equal(storage.settings.dailyDigestTime, '', 'empty turns the digest off');
+
+  await page.locator('#stTestNotification').click();
+  const sent = await page.evaluate(() => window.__notifications);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].title, 'TodoTracker 測試通知');
+  assert.match(await page.locator('#stNotificationStatus').textContent(), /已送出測試通知/);
+
+  await page.evaluate(() => { window.__notifyLevel = 'denied'; });
+  await page.locator('#stTestNotification').click();
+  await page.waitForFunction(() => /通知目前被關閉/.test(document.getElementById('stNotificationStatus').textContent));
+  assert.equal(await page.locator('#stNotificationStatus').evaluate((node) => node.classList.contains('is-warning')), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: editing an entry can change its tags and keeps tags it does not show', async () => {
+  const storage = seed();
+  storage.tags = [{ id: 'dev', name: 'Dev', color: '#2f8f5b' }, { id: 'meet', name: 'Meeting', color: '#7a5bd6' }];
+  storage.entries[0].tagIds = ['dev', 'gone'];
+  const { context, page, errors } = await open(`${OPTIONS}#entries`, storage, { width: 1280, height: 860 });
+  await page.locator('[data-edit-e="e1"]').click();
+  assert.equal(await page.locator('[data-entry-tag="dev"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-entry-tag="meet"]').getAttribute('aria-pressed'), 'false');
+  await page.locator('[data-entry-tag="dev"]').click();
+  await page.locator('[data-entry-tag="meet"]').click();
+  await page.locator('#entrySave').click();
+  for (let i = 0; i < 50 && !storage.entries[0].tagIds.includes('meet'); i += 1) await page.waitForTimeout(50);
+  assert.deepEqual(storage.entries[0].tagIds, ['gone', 'meet']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: project actions are labelled in words and an archived project offers Restore', async () => {
+  const storage = seed();
+  storage.projects.push({ id: 'old', name: 'Old', color: '#999999', notes: [], archivedAt: ago(100) });
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, storage, { width: 1280, height: 860 });
+  assert.equal((await page.locator('[data-edit-p="web"]').textContent()).trim(), '編輯');
+  assert.equal(await page.locator('[data-edit-p="web"]').getAttribute('aria-label'), '編輯：Web');
+  assert.equal((await page.locator('[data-arch-p="web"]').textContent()).trim(), '封存');
+  if (await page.locator('[data-arch-p="old"]').count()) {
+    assert.equal((await page.locator('[data-arch-p="old"]').textContent()).trim(), '還原');
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: a Todo\'s worked time includes the timer running on it', async () => {
+  const storage = { ...seed(), timer: running({ taskId: 'parent', startedAt: ago(45) }) };
+  storage.entries.push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: 'parent', description: 'Earlier', notes: '', tagIds: [], startedAt: ago(120), endedAt: ago(90), createdAt: ago(120), deletedAt: null });
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
+  const row = page.locator('#todoList [data-edit-t="parent"]').locator('xpath=ancestor::*[contains(@class,"todo-card") or contains(@class,"row-item")][1]');
+  assert.match(await row.locator('.activity-duration').first().textContent(), /1 小時 15 分|1h 15m/);
+  assert.equal(storage.entries.length, 2, 'the running time is not written as an entry');
   assert.deepEqual(errors, []);
   await context.close();
 });

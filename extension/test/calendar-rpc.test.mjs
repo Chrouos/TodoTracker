@@ -6,7 +6,7 @@ const event = () => ({ addListener() {} });
 globalThis.chrome = {
   runtime: { onInstalled: event(), onStartup: event(), onMessage: event(), onMessageExternal: { addListener(fn) { external = fn; } } },
   alarms: { onAlarm: event() }, idle: { onStateChanged: event() },
-  notifications: { onClicked: event() },
+  notifications: { onClicked: event(), onButtonClicked: event() },
   commands: { onCommand: event() },
   storage: { onChanged: event(), local: {
     async get(key) { return structuredClone({ [key]: storage[key] }); },
