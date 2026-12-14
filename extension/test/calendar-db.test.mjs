@@ -84,3 +84,35 @@ test('import removes dangling associations while preserving text and time', asyn
   assert.equal(storage.entries[0].description, 'Keep');
   assert.equal(storage.entries[0].startedAt, input.startedAt);
 });
+
+test('import puts projects with a missing parent or a parent cycle back at the top and drops dangling Todo links', async () => {
+  await db.importAll({
+    version: 1,
+    projects: [
+      { id: 'root', name: 'Root', parentId: null },
+      { id: 'child', name: 'Child', parentId: 'root' },
+      { id: 'orphan', name: 'Orphan', parentId: 'gone' },
+      { id: 'self', name: 'Self', parentId: 'self' },
+      { id: 'a', name: 'A', parentId: 'b' },
+      { id: 'b', name: 'B', parentId: 'a' },
+    ],
+    tasks: [
+      { id: 't1', title: 'Kept', projectId: 'child', parentId: null },
+      { id: 't2', title: 'Dangling', projectId: 'gone', parentId: 'gone' },
+      { id: 't3', title: 'Sub', projectId: 'root', parentId: 't1' },
+    ],
+    schedules: [{ id: 's', title: 'Weekly', projectId: 'gone', weekdays: [1] }],
+  });
+  const parents = Object.fromEntries(storage.projects.map((p) => [p.id, p.parentId]));
+  assert.equal(parents.child, 'root');
+  assert.equal(parents.orphan, null);
+  assert.equal(parents.self, null);
+  assert.ok(parents.a === null || parents.b === null, 'the cycle is broken');
+  const tasks = Object.fromEntries(storage.tasks.map((t) => [t.id, t]));
+  assert.equal(tasks.t1.projectId, 'child');
+  assert.equal(tasks.t2.projectId, null);
+  assert.equal(tasks.t2.parentId, null);
+  assert.equal(tasks.t2.title, 'Dangling');
+  assert.equal(tasks.t3.parentId, 't1');
+  assert.equal(storage.schedules[0].projectId, null);
+});

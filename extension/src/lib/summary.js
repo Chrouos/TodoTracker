@@ -3,7 +3,7 @@
  * 給「一鍵複製今日總結」用，貼到日報、Obsidian、Slack 都行。
  */
 
-import { fmtDate, durationOfEntry } from './time.js';
+import { fmtDate, durationOfEntry, splitEntryByDay } from './time.js';
 import { pathOf } from './tree.js';
 import { taskMetrics, leadLabel } from './tasks.js';
 import { formatDisplayTime, formatDuration, translate } from './i18n.js';
@@ -17,16 +17,18 @@ import { formatDisplayTime, formatDuration, translate } from './i18n.js';
  * @param {boolean} [o.includeTodos] 是否附上當天完成的 todo
  */
 export function buildSummary({ dates, entries, projects, tasks = [], includeTodos = true, locale = 'zh-TW' }) {
-  const done = entries.filter((e) => e.endedAt && !e.deletedAt);
+  // 跨午夜的紀錄切成兩天各自的片段，跟報表一樣，不會整段算在開始那天
+  const parts = entries.filter((e) => e.endedAt && !e.deletedAt).flatMap(splitEntryByDay);
   const out = [];
 
   for (const date of dates) {
-    const rows = done
+    const rows = parts
       .filter((e) => fmtDate(e.startedAt) === date)
       .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
 
+    // 完成日看 completedAt；完成後再改備註會動到 updatedAt，不能拿來判斷。舊資料沒有 completedAt 才退回
     const finishedTodos = includeTodos
-      ? tasks.filter((t) => t.status === 'done' && t.updatedAt && fmtDate(t.updatedAt) === date)
+      ? tasks.filter((t) => t.status === 'done' && fmtDate(t.completedAt || t.updatedAt || '') === date)
       : [];
 
     if (!rows.length && !finishedTodos.length) continue;

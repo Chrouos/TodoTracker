@@ -658,19 +658,35 @@ async function importAll(data) {
     taskId: taskIds.has(item.taskId) ? item.taskId : null,
     ...(planLink ? { planId: planIds.has(item.planId) ? item.planId : null } : {}),
   });
+  // 父專案不存在或掛成迴圈的就放回最上層；Todo、排程指到不存在的專案或父 Todo 就拿掉關聯
+  const parentOf = new Map((data.projects || []).map((item) => [item.id, projectIds.has(item.parentId) && item.parentId !== item.id ? item.parentId : null]));
+  for (const id of parentOf.keys()) {
+    const seen = new Set([id]);
+    for (let cur = parentOf.get(id); cur; cur = parentOf.get(cur)) {
+      if (seen.has(cur)) { parentOf.set(id, null); break; }
+      seen.add(cur);
+    }
+  }
+  const projects = (data.projects || []).map((item) => ({ ...item, parentId: parentOf.get(item.id) ?? null }));
+  const tasks = (data.tasks || []).map((item) => ({
+    ...item,
+    projectId: projectIds.has(item.projectId) ? item.projectId : null,
+    parentId: taskIds.has(item.parentId) && item.parentId !== item.id ? item.parentId : null,
+  }));
+  const schedules = (data.schedules || []).map((item) => ({ ...item, projectId: projectIds.has(item.projectId) ? item.projectId : null }));
   const timer = await getTimer();
   // 沒帶設定的備份（例如只匯出資料的檔案）不要把語言、主題、通知設定洗回預設
   const settings = data.settings && typeof data.settings === 'object'
     ? { ...DEFAULT_SETTINGS, ...data.settings }
     : await getSettings();
   await chrome.storage.local.set({
-    [K.projects]: data.projects || [],
+    [K.projects]: projects,
     [K.tags]: data.tags || [],
-    [K.tasks]: data.tasks || [],
+    [K.tasks]: tasks,
     [K.entries]: (data.entries || []).map((entry) => clean(entry, true)),
     [K.calendarPlans]: calendarPlans.map((plan) => clean(plan)),
     ...(timer ? { [K.timer]: clean(timer, true) } : {}),
-    [K.schedules]: data.schedules || [],
+    [K.schedules]: schedules,
     [K.settings]: settings,
   });
 }

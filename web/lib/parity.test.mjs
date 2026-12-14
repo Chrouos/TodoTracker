@@ -8,11 +8,13 @@ import * as extTime from '../../extension/src/lib/time.js';
 import * as extTree from '../../extension/src/lib/tree.js';
 import * as extTasks from '../../extension/src/lib/tasks.js';
 import * as extRelations from '../../extension/src/lib/entry-relations.js';
+import * as extSummary from '../../extension/src/lib/summary.js';
 import * as webTime from './time.ts';
 import * as webTree from './tree.ts';
 import * as webTasks from './tasks.ts';
 import * as webReport from './report.ts';
 import * as webRelations from './entryRelations.ts';
+import * as webSummary from './summary.ts';
 
 const SEED = Number(process.env.PARITY_SEED || 20261214);
 const RUNS = 400;
@@ -206,5 +208,21 @@ test('picking a Todo picks the same project', () => {
   const tasks = [{ id: 'a', projectId: 'p' }, { id: 'b', projectId: null }, { id: 'c', projectId: '' }];
   for (const taskId of ['a', 'b', 'c', 'missing']) {
     assert.equal(extRelations.projectIdForTask(taskId, tasks, 'cur'), webRelations.projectIdForTask(taskId, tasks, 'cur'));
+  }
+});
+
+test('daily summaries split overnight work and date a Todo by when it was completed', () => {
+  const overnight = { id: 'o', projectId: null, taskId: null, description: 'Late', notes: '', tagIds: [], deletedAt: null,
+    startedAt: new Date(2026, 7, 20, 23, 30).toISOString(), endedAt: new Date(2026, 7, 21, 1, 30).toISOString() };
+  const todo = { id: 't', title: 'Shipped', status: 'done', projectId: null, openedAt: new Date(2026, 7, 19, 9).toISOString(),
+    completedAt: new Date(2026, 7, 20, 18).toISOString(), updatedAt: new Date(2026, 7, 21, 9).toISOString(), dueDate: null };
+  const build = (impl, date) => impl.buildSummary({ dates: [date], entries: [overnight], projects: [], tasks: [todo], locale: 'en' });
+  for (const impl of [extSummary, webSummary]) {
+    const first = build(impl, '2026-08-20');
+    const second = build(impl, '2026-08-21');
+    assert.match(first, /23:30.00:00/, 'first day shows only its half hour');
+    assert.match(second, /00:00.01:30/, 'second day shows the rest');
+    assert.match(first, /Shipped/, 'Todo appears on its completion day');
+    assert.doesNotMatch(second, /Shipped/, 'a later edit does not move it');
   }
 });

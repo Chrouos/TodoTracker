@@ -1,4 +1,5 @@
 import { fmtHM, fmtClock, fmtDate, durationSec } from './time';
+import { clipEntryToRange } from './report';
 import { pathOf } from './tree';
 import { taskMetrics, leadLabel } from './tasks';
 import type { Entry, Project, Task } from './types';
@@ -20,12 +21,16 @@ export function buildSummary({
   const out: string[] = [];
 
   for (const date of dates) {
+    // 跨午夜的紀錄只取落在這一天的片段，跟報表與 extension 一致
+    const [y, m, d] = date.split('-').map(Number);
     const rows = done
-      .filter((e) => fmtDate(e.startedAt) === date)
+      .map((e) => clipEntryToRange(e, new Date(y, m - 1, d), new Date(y, m - 1, d + 1)))
+      .filter((e): e is Entry => e !== null)
       .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
 
+    // 完成日看 completedAt；完成後再改備註會動到 updatedAt。舊資料沒有 completedAt 才退回
     const finishedTodos = includeTodos
-      ? tasks.filter((t) => t.status === 'done' && t.updatedAt && fmtDate(t.updatedAt) === date)
+      ? tasks.filter((t) => t.status === 'done' && fmtDate(t.completedAt || t.updatedAt || '') === date)
       : [];
 
     if (!rows.length && !finishedTodos.length) continue;
