@@ -2609,7 +2609,7 @@ $('tagList').addEventListener('click', async (e) => {
 
 /* ---------------- 紀錄 ---------------- */
 /* 紀錄分頁的篩選狀態 */
-const enUI = { q: '', projectId: '', range: 'all', limit: 50, expanded: new Set(), allOpen: false, focusId: null };
+const enUI = { q: '', projectId: '', tagId: '', range: 'all', limit: 50, expanded: new Set(), allOpen: false, focusId: null };
 
 function entriesRangeBounds() {
   const customBounds = enUI.range === 'custom' ? localDateRange(customRange.from, customRange.to) : null;
@@ -2633,6 +2633,7 @@ function filteredEntries() {
     .filter((e) => e.endedAt && !e.deletedAt)
     .filter((e) => !from || entryOverlapsRange(e, from, to))
     .filter((e) => !scope || (e.projectId && scope.has(e.projectId)))
+    .filter((e) => !enUI.tagId || matchesReportFilter(e, { tagId: enUI.tagId }))
     .filter((e) => !kw || `${e.description} ${e.notes || ''}`.toLowerCase().includes(kw))
     .filter((e) => !enUI.focusId || e.id === enUI.focusId)
     .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
@@ -2646,6 +2647,15 @@ function renderEntries() {
     flattenTree(S.projects).map((p) =>
       `<option value="${p.id}">${esc(indentLabel(p.name, p.depth))}</option>`).join('');
   $('enFilter').value = keep;
+  // 選的標籤被刪掉了就回到全部
+  if (enUI.tagId && enUI.tagId !== NO_TAG && !S.tags.some((tag) => tag.id === enUI.tagId)) enUI.tagId = '';
+  $('enTag').innerHTML = [
+    `<option value="">${esc(translateText('report.allTags'))}</option>`,
+    ...S.tags.map((tag) => `<option value="${esc(tag.id)}">${esc(tag.name)}</option>`),
+    `<option value="${NO_TAG}">${esc(translateText('report.noTag'))}</option>`,
+  ].join('');
+  $('enTag').value = enUI.tagId;
+  $('enTag').hidden = !S.tags.length && enUI.tagId !== NO_TAG;
 
   const rows = filteredEntries();
   const { from, to } = entriesRangeBounds();
@@ -2720,6 +2730,10 @@ $('enSearch').addEventListener('input', (e) => {
 $('enFilter').addEventListener('change', (e) => {
   clearFocusedReportTarget();
   enUI.projectId = e.target.value; enUI.limit = 50; renderEntries();
+});
+$('enTag').addEventListener('change', (e) => {
+  clearFocusedReportTarget();
+  enUI.tagId = e.target.value; enUI.limit = 50; renderEntries();
 });
 $('enRange').addEventListener('click', (e) => {
   const r = e.target.dataset.erange;
@@ -2891,8 +2905,22 @@ function renderSettings() {
   renderBackupState();
 }
 
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+async function renderStorageUsage() {
+  const bytes = await Promise.resolve(chrome.storage.local.getBytesInUse?.(null)).catch(() => null);
+  $('stStorageUsage').textContent = typeof bytes === 'number'
+    ? translateText('settings.storageUsage', { size: formatBytes(bytes) })
+    : '';
+}
+
 function renderBackupState() {
   renderDriveBackup();
+  renderStorageUsage();
   const { lastBackupAt = null, snoozeUntil = null } = S.backup || {};
   $('stLastBackup').textContent = lastBackupAt
     ? translateText('settings.lastBackup', { date: fmtDate(lastBackupAt) })
@@ -3193,9 +3221,11 @@ function focusReportEntry(id) {
   todoFocusId = next.todoId;
   enUI.q = '';
   enUI.projectId = '';
+  enUI.tagId = '';
   enUI.range = 'all';
   $('enSearch').value = '';
   $('enFilter').value = '';
+  $('enTag').value = '';
   customRangeOpen = false;
   syncRangeControls();
   selectTab('entries', true);

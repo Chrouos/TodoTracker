@@ -89,7 +89,7 @@ async function open(url, storage, viewport = { width: 380, height: 600 }, { now 
     };
     window.chrome = {
       storage: {
-        local: { get: (key) => window.__get(key), set: (patch) => window.__set(patch), remove: (key) => window.__remove(key), clear: () => window.__clear() },
+        local: { get: (key) => window.__get(key), set: (patch) => window.__set(patch), remove: (key) => window.__remove(key), clear: () => window.__clear(), getBytesInUse: async () => 2.5 * 1024 * 1024 },
         onChanged: { addListener: (listener) => listeners.push(listener), removeListener() {} },
       },
       i18n: { getUILanguage: () => 'zh-TW' },
@@ -983,6 +983,30 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   await page.locator('#pjNotesBox [data-workspace-toggle]').click();
   assert.equal((await page.locator('#pjNotesBox [data-workspace-toggle]').textContent()).trim(), '▸ 展開');
   assert.equal(await page.locator('#pjNoteList').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: the entry list filters by tag, including entries without tags', async () => {
+  const storage = seed();
+  storage.tags = [{ id: 'dev', name: 'Dev', color: '#2f8f5b' }];
+  storage.entries[0].tagIds = ['dev'];
+  storage.entries.push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Untagged entry', notes: '', tagIds: [], startedAt: ago(30), endedAt: ago(20), createdAt: ago(30), deletedAt: null });
+  const { context, page, errors } = await open(`${OPTIONS}#entries`, storage, { width: 1280, height: 860 });
+  const rows = () => page.locator('#entryList .entry-row').evaluateAll((items) => items.map((item) => item.dataset.entryId));
+  assert.deepEqual(await rows(), ['e1', 'e2']);
+  await page.selectOption('#enTag', 'dev');
+  assert.deepEqual(await rows(), ['e1']);
+  await page.selectOption('#enTag', '__none');
+  assert.deepEqual(await rows(), ['e2']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: settings show how much local storage is used', async () => {
+  const { context, page, errors } = await open(`${OPTIONS}#settings`, seed(), { width: 1280, height: 860 });
+  await page.waitForFunction(() => document.getElementById('stStorageUsage').textContent);
+  assert.equal(await page.locator('#stStorageUsage').textContent(), '目前使用 2.5 MB 本機空間（圖片附件也算在內）');
   assert.deepEqual(errors, []);
   await context.close();
 });

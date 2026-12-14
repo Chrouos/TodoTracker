@@ -12,7 +12,8 @@
     "idle",
     "notifications",
     "sidePanel",
-    "identity"
+    "identity",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://www.googleapis.com/*",
