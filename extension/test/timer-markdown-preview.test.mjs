@@ -48,7 +48,7 @@ console.log('timer markdown preview contract passed');
 test('full-note previews remain uncollapsed when checkbox updates or resize remeasure them', () => {
   const renderSource = options.slice(options.indexOf('function renderMarkdownPreview('), options.indexOf('const markdownEditors'));
   const measureSource = options.slice(options.indexOf('function setMarkdownPreviewExpanded('), options.indexOf('function initializeMarkdownPreviews('));
-  const api = runInNewContext(`${renderSource}\n${measureSource}\n({ renderMarkdownPreview, measureMarkdownPreview })`, {
+  const api = runInNewContext(`${renderSource}\n${measureSource}\n({ renderMarkdownPreview, measureMarkdownPreviews })`, {
     renderMarkdown,
     shouldShowMarkdownToggle,
     getComputedStyle: () => ({ getPropertyValue: () => '180' }),
@@ -73,7 +73,7 @@ test('full-note previews remain uncollapsed when checkbox updates or resize reme
       insertAdjacentHTML: () => { expandControl = { setAttribute() {}, remove() { expandControl = null; } }; },
     };
     // Re-rendering and resize callers omit the original explicit expansion flag.
-    api.measureMarkdownPreview(preview, true);
+    api.measureMarkdownPreviews([preview], true);
     assert.equal(classes.has('is-collapsible'), !fullNote);
     assert.equal(Boolean(expandControl), !fullNote);
     rendered = api.renderMarkdownPreview(note.replace('[ ]', '[x]'), '', {

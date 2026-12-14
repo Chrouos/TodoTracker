@@ -100,7 +100,7 @@
 - [x] 側邊欄：與 popup 共用頁面，資料變動時自動更新；popup 按鈕或 Alt+Shift+L 開啟。
 - [x] Web 落後 extension：刪紀錄後顯示提示並可復原（新增 `restoreEntry` RPC）；計時中可改開始時間（`setTimerStart` RPC）；設定可改每日目標；匯入前先下載備份，檔案無效時不詢問。
 - [x] 沒有 CI：`.github/workflows/ci.yml` 跑 extension 單元測試、web typecheck／測試／build；瀏覽器測試另一個 job 自動安裝 Playwright（第一次穩定前 `continue-on-error`）。
-- [x] 沒有 `unlimitedStorage`，也沒有檢查用量：manifest 加上 `unlimitedStorage`（不會多出權限警告）；設定頁「資料」顯示目前用量。
+- [x] 沒有 `unlimitedStorage`，也沒有檢查用量：manifest 加上 `unlimitedStorage`（不會多出權限警告；實測 5 年合成資料的用量見十二）；設定頁「資料」顯示目前用量。
 - [x] 分頁沒有 `role="tab"` 與 `aria-selected`：popup 與管理頁分頁列加上 tablist／tab／tabpanel，可用方向鍵、Home、End 切換。
 - [ ] `options.js` 已超過 3000 行。
 - [x] 深色模式不能手動切換：設定頁可選跟隨系統、淺色、深色。

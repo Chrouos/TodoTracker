@@ -122,14 +122,19 @@ function setMarkdownPreviewExpanded(preview, expanded) {
   });
 }
 
-function measureMarkdownPreview(preview, preserveExpanded = false, alwaysExpanded = false) {
+/** 只讀版面：這則預覽是否長到需要收合。讀和寫分開，才不會每一則都逼瀏覽器重新排版 */
+function markdownPreviewIsLong(preview, alwaysExpanded = false) {
+  if (alwaysExpanded || preview.hasAttribute('data-markdown-preview-full')) return false;
   const content = preview.querySelector('[data-markdown-content]');
-  const wasExpanded = preview.classList.contains('is-expanded');
   const collapsedHeight = Number.parseFloat(
     getComputedStyle(preview).getPropertyValue('--markdown-preview-collapsed-height'),
   );
-  const isLong = !alwaysExpanded && !preview.hasAttribute('data-markdown-preview-full')
-    && shouldShowMarkdownToggle(content.textContent, content.scrollHeight, collapsedHeight);
+  return shouldShowMarkdownToggle(content.textContent, content.scrollHeight, collapsedHeight);
+}
+
+/** 只寫 DOM：依量好的結果加上或拿掉展開按鈕 */
+function applyMarkdownPreviewLength(preview, isLong, preserveExpanded = false) {
+  const wasExpanded = preview.classList.contains('is-expanded');
   preview.classList.toggle('is-collapsible', isLong);
   let button = preview.querySelector('[data-markdown-toggle]');
   if (isLong && !button) {
@@ -141,18 +146,30 @@ function measureMarkdownPreview(preview, preserveExpanded = false, alwaysExpande
   setMarkdownPreviewExpanded(preview, preserveExpanded && wasExpanded && isLong);
 }
 
-function initializeMarkdownPreviews(container, preserveExpanded = false, alwaysExpanded = false) {
-  container.querySelectorAll('[data-markdown-preview]').forEach((preview) =>
-    measureMarkdownPreview(preview, preserveExpanded, alwaysExpanded));
+/*
+ * 收起來的 <details> 裡高度是 0，量了也不準；資料多時它們又是 DOM 的大宗，量了會拖慢整頁。
+ * 先跳過，等展開時再量（見下面的 toggle 監聽）。
+ */
+function measureMarkdownPreviews(previews, preserveExpanded = false, alwaysExpanded = false) {
+  previews = previews.filter((preview) => !preview.closest?.('details:not([open])'));
+  const lengths = previews.map((preview) => markdownPreviewIsLong(preview, alwaysExpanded));
+  previews.forEach((preview, index) => applyMarkdownPreviewLength(preview, lengths[index], preserveExpanded));
 }
+
+function initializeMarkdownPreviews(container, preserveExpanded = false, alwaysExpanded = false) {
+  measureMarkdownPreviews([...container.querySelectorAll('[data-markdown-preview]')], preserveExpanded, alwaysExpanded);
+}
+
+// toggle 不會冒泡，要在捕獲階段聽
+document.addEventListener('toggle', (event) => {
+  if (event.target instanceof HTMLDetailsElement && event.target.open) initializeMarkdownPreviews(event.target, true);
+}, true);
 
 let markdownPreviewResizeTimer;
 window.addEventListener('resize', () => {
   clearTimeout(markdownPreviewResizeTimer);
   markdownPreviewResizeTimer = setTimeout(() => {
-    document.querySelectorAll('[data-markdown-preview]').forEach((preview) => {
-      if (preview.offsetParent !== null) measureMarkdownPreview(preview, true);
-    });
+    measureMarkdownPreviews([...document.querySelectorAll('[data-markdown-preview]')].filter((preview) => preview.offsetParent !== null), true);
     measureNoteBodies();
   }, 100);
 });
@@ -1893,7 +1910,7 @@ function workspaceTodoDepth(task, tasks) {
 }
 
 function renderWorkspaceTodoLog(task) {
-  const workEntries = entriesForTask(task, S.entries);
+  const workEntries = entriesForTask(task, taskSavedEntries(task));
   const total = workEntries.reduce((sum, entry) => sum + db.durationSec(entry), 0);
   return `<details class="workspace-todo-log">
     <summary><span>${translateText('project.workLog')}</span><span class="workspace-todo-log-stats">${fmtHM(total)} · ${translateText('report.entryCount', { count: workEntries.length })}</span></summary>
@@ -1903,7 +1920,7 @@ function renderWorkspaceTodoLog(task) {
 
 function renderWorkspaceTodo(task, project, allTasks) {
   const done = task.status === 'done';
-  const metrics = taskMetrics(task, workedEntries());
+  const metrics = taskMetrics(task, taskWorkedEntries(task));
   const due = task.dueDate
     ? `${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ''}`
     : translateText('todo.noDueDate');
@@ -1933,7 +1950,7 @@ function renderWorkspaceTodoGroup(label, items, status, allTasks) {
       return renderWorkspaceTodo(task, project, allTasks);
     }).join('') : `<div class="empty">${translateText('project.noItems')}</div>`;
   if (status === 'done') {
-    const total = items.reduce((sum, task) => sum + taskMetrics(task, workedEntries()).worked, 0);
+    const total = items.reduce((sum, task) => sum + taskMetrics(task, taskWorkedEntries(task)).worked, 0);
     return `<details class="workspace-todo-group${doneClass}" data-workspace-todo-group="done">
       <summary class="workspace-todo-group-head"><span>${label}</span><span class="badge">${items.length}</span><span class="workspace-todo-group-stats">${fmtHM(total)}</span></summary>
       <div class="workspace-history-toolbar"><input type="search" data-workspace-history-filter placeholder="${esc(translateText('project.historySearch'))}" aria-label="${esc(translateText('project.historySearch'))}"></div>
@@ -2183,6 +2200,32 @@ $('projList').addEventListener('click', async (e) => {
 /** 累積工時要含正在計時的時段，和 popup 顯示一致 */
 const workedEntries = () => withRunningEntry(S.entries, S.timer);
 
+/*
+ * 每個 Todo 的紀錄。原本每一列都把全部紀錄篩一遍（Todo 數 × 紀錄數），資料多時管理頁要好幾秒；
+ * 改成分組一次。S 每次載入都整個換掉，所以用 S.entries／S.timer 是否換過判斷；計時中的時段算到現在，每分鐘重算。
+ */
+let taskEntryIndex = null;
+function taskEntryGroups() {
+  const minute = Math.floor(Date.now() / 60000);
+  if (!taskEntryIndex || taskEntryIndex.entries !== S.entries || taskEntryIndex.timer !== S.timer || taskEntryIndex.minute !== minute) {
+    const group = (entries) => {
+      const map = new Map();
+      for (const entry of entries) {
+        if (!entry.taskId) continue;
+        if (!map.has(entry.taskId)) map.set(entry.taskId, []);
+        map.get(entry.taskId).push(entry);
+      }
+      return map;
+    };
+    taskEntryIndex = { entries: S.entries, timer: S.timer, minute, worked: group(workedEntries()), saved: group(S.entries) };
+  }
+  return taskEntryIndex;
+}
+/** 這張 Todo 的紀錄，含計時中的時段（算工時用） */
+const taskWorkedEntries = (task) => taskEntryGroups().worked.get(task.id) || [];
+/** 這張 Todo 已存的紀錄（列出工作紀錄用） */
+const taskSavedEntries = (task) => taskEntryGroups().saved.get(task.id) || [];
+
 function todoDurationHtml(task, metrics) {
   const worked = metrics.worked ? fmtHM(metrics.worked) : '—';
   const progress = estimateProgress(task.estimateMinutes, metrics.worked);
@@ -2272,8 +2315,8 @@ function renderTodos() {
         const previous = orderedTasks[index - 1];
         const showProject = (t.projectId || null) !== (previous?.projectId || null);
         const done = t.status === 'done';
-        const m = taskMetrics(t, workedEntries());
-        const workEntries = entriesForTask(t, S.entries);
+        const m = taskMetrics(t, taskWorkedEntries(t));
+        const workEntries = entriesForTask(t, taskSavedEntries(t));
         const dl = dueLabel(m, done, currentLocale);
         let taskDepth = 0;
         let parent = t.parentId ? S.tasks.find((item) => item.id === t.parentId) : null;
@@ -2421,7 +2464,7 @@ $('todoList').addEventListener('click', async (e) => {
     $('tdEstimate').value = estimateHoursInput(t.estimateMinutes);
     $('tdOpened').value = stampLabel(t.openedAt, currentLocale);
     $('tdDone').value = stampLabel(t.completedAt, currentLocale);
-    const m = taskMetrics(t, workedEntries());
+    const m = taskMetrics(t, taskWorkedEntries(t));
     $('tdWorked').value = m.worked ? fmtHM(m.worked) : '—';
     $('tdCancel').hidden = false;
     setTodoFormExpanded(true); // 會順便讓備註重算高度

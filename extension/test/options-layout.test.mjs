@@ -321,7 +321,7 @@ assert.match(options, /function renderWorkspaceLog/, 'Workspace work logs should
 assert.match(options, /data-workspace-log-task/, 'Workspace work log groups should expose their related Todo');
 assert.match(options, /entry\.uncategorized/, 'Workspace work logs should keep unlinked records in a separate group');
 assert.match(options, /workspace-todo-log/, 'Each workspace Todo should expose its related work log');
-assert.match(options, /entriesForTask\(task, S\.entries\)/, 'Workspace Todo cards should derive work logs from the Todo relation');
+assert.match(options, /entriesForTask\(task, taskSavedEntries\(task\)\)/, 'Workspace Todo cards should derive work logs from the Todo relation');
 assert.doesNotMatch(options, /<details class="workspace-todo-log" open>/, 'Workspace Todo work logs should remain collapsed by default');
 assert.match(options, /workspace-todo-unlinked/, 'Unlinked work should remain visible under the Todo workspace');
 assert.doesNotMatch(options, /data-workspace-section="work-log"/, 'Workspace should not render a separate work log section');

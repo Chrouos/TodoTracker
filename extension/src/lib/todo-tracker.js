@@ -94,14 +94,25 @@ function entryDetail(entry, windowStart, windowEnd, durationSec) {
   };
 }
 
+/** 依 taskId 分組一次；逐張 Todo 篩全部紀錄在資料多時是 Todo 數 × 紀錄數 */
+function groupByTask(entries) {
+  const map = new Map();
+  for (const entry of entries) {
+    if (!entry.taskId) continue;
+    if (!map.has(entry.taskId)) map.set(entry.taskId, []);
+    map.get(entry.taskId).push(entry);
+  }
+  return map;
+}
+
 function deriveDates(tasks, entries, now, durationSec) {
-  const validEntries = entries.filter((entry) => entry.taskId && entry.endedAt && !entry.deletedAt
-    && rawEntrySeconds(entry, durationSec) >= MIN_TRACKER_SECONDS);
+  const validByTask = groupByTask(entries.filter((entry) => entry.taskId && entry.endedAt && !entry.deletedAt
+    && rawEntrySeconds(entry, durationSec) >= MIN_TRACKER_SECONDS));
   let first = null;
   let last = null;
   for (const task of tasks) {
     if (task.status === 'archived') continue;
-    const taskEntries = validEntries.filter((entry) => entry.taskId === task.id);
+    const taskEntries = validByTask.get(task.id) || [];
     if (!taskEntries.length) continue;
     const firstEntryStart = taskEntries
       .map((entry) => new Date(entry.startedAt))
@@ -193,6 +204,7 @@ export function buildTodoTrackerData({
 
   const windowStart = localDayStart(safeDates[0]);
   const windowEnd = new Date(localDayStart(safeDates[safeDates.length - 1]).getTime() + 864e5);
+  const entriesByTask = groupByTask(entries);
   const items = tasks
     .filter((task) => task.status !== 'archived')
     .map((task) => {
@@ -201,8 +213,8 @@ export function buildTodoTrackerData({
       if (!isValidDate(openedAt) || !isValidDate(endedAt) || endedAt <= openedAt) return null;
       if (endedAt <= windowStart || openedAt >= windowEnd) return null;
 
-      const itemEntries = entries
-        .filter((entry) => entry.taskId === task.id && entry.endedAt && !entry.deletedAt)
+      const itemEntries = (entriesByTask.get(task.id) || [])
+        .filter((entry) => entry.endedAt && !entry.deletedAt)
         .map((entry) => entryDetail(entry, windowStart, windowEnd, durationSec))
         .filter((entry) => entry && entry.seconds >= MIN_TRACKER_SECONDS);
       if (!itemEntries.length) return null;

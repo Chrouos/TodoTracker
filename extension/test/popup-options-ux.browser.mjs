@@ -1006,7 +1006,20 @@ test('options: the entry list filters by tag, including entries without tags', a
 test('options: settings show how much local storage is used', async () => {
   const { context, page, errors } = await open(`${OPTIONS}#settings`, seed(), { width: 1280, height: 860 });
   await page.waitForFunction(() => document.getElementById('stStorageUsage').textContent);
-  assert.equal(await page.locator('#stStorageUsage').textContent(), '目前使用 2.5 MB 本機空間（圖片附件也算在內）');
+  assert.equal(await page.locator('#stStorageUsage').textContent(), '目前使用 2.5 MB 本機空間');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: a long note inside a folded Todo work log gets its expand control when opened', async () => {
+  const storage = seed();
+  storage.entries[0].taskId = 'parent';
+  storage.entries[0].notes = Array.from({ length: 60 }, (_, i) => `- line ${i}`).join('\n');
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
+  const log = page.locator('details.todo-worklog').first();
+  assert.equal(await log.locator('[data-markdown-toggle]').count(), 0, 'not measured while folded');
+  await log.locator('summary').click();
+  await log.locator('[data-markdown-toggle]').first().waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });
