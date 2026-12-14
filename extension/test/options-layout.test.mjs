@@ -206,7 +206,7 @@ assert.match(options, /if \(!preserveFocus\) \{[\s\S]{0,220}clearFocusedReportTa
   'Tab changes should clear report focus unless navigation explicitly preserves it');
 assert.match(options, /const hadFocusedTarget = hasReportFocus\(\{ entryId: enUI\.focusId, todoId: todoFocusId \}\)/,
   'Tab changes should detect whether a focused list needs to be refreshed');
-assert.match(options, /if \(hadFocusedTarget\) \{ renderEntries\(\); todosView\.render\(\); \}/,
+assert.match(options, /if \(hadFocusedTarget\) \{ entriesView\.render\(\); todosView\.render\(\); \}/,
   'Tab changes should refresh lists after clearing a focused target');
 assert.match(options, /selectTab\('entries', true\)/,
   'Entry report navigation should preserve focus while switching tabs');
