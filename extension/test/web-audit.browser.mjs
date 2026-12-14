@@ -1,5 +1,7 @@
 // 網頁版巡檢：載入真實 extension，網頁開在 localhost:3000（先 `npm run dev`，或設 WEB_URL），
 // 打開每一頁收集錯誤、跑 axe，並實際走一次「刪除紀錄 → 復原」與「改計時開始時間」。
+// 測試載入的是未封裝的 extension（ID lpjffffopipgkkodjjljkhnfdpppbgml），不是商店版，網頁要用這個 ID 建置：
+//   cd web && NEXT_PUBLIC_EXTENSION_ID=lpjffffopipgkkodjjljkhnfdpppbgml npm run build && npm run start
 // Run with: AXE_PATH=/path/to/axe.min.js node --test extension/test/web-audit.browser.mjs
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -52,7 +54,7 @@ async function open(route) {
   page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console: ${msg.text()}`); });
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
   await page.goto(WEB + route);
-  await page.waitForFunction(() => !document.body.innerText.includes('未連線') && document.querySelector('h1'), null, { timeout: 15000 });
+  await page.waitForFunction(() => document.body.innerText.includes('已連線擴充'), null, { timeout: 15000 });
   await page.waitForTimeout(500);
   return { page, problems };
 }
@@ -111,6 +113,7 @@ test('web: the running timer start time can be corrected and a future time is re
 
 test('web: the orphan project is listed', async () => {
   const { page } = await open('/projects');
-  await page.getByText('孤兒專案').first().waitFor({ state: 'visible' });
+  // 下拉選單的 <option> 永遠不算可見，要在專案列表的連結裡找
+  await page.getByRole('link', { name: '孤兒專案' }).waitFor({ state: 'visible' });
   await page.close();
 });

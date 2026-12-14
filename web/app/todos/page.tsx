@@ -140,7 +140,7 @@ export default function TodosPage() {
       </form>
 
       <div className="row" style={{ marginTop: 24 }}>
-        <select value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 260 }}>
+        <select aria-label="依專案篩選" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 260 }}>
           <option value="">— 全部專案 —</option>
           {tree.map((p) => <option key={p.id} value={p.id}>{indentLabel(p.name, p.depth)}</option>)}
         </select>

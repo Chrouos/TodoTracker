@@ -257,15 +257,15 @@ export default function ReportsPage() {
 
       <div className="report-filters">
         <input value={query} placeholder="搜尋描述或 notes" onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
-        <select value={filters.projectId ?? ''} onChange={(event) => updateFilter('projectId', event.target.value)}>
+        <select aria-label="依專案篩選" value={filters.projectId ?? ''} onChange={(event) => updateFilter('projectId', event.target.value)}>
           <option value="">全部專案</option>
           {flattenTree(projects).map((project) => <option key={project.id} value={project.id}>{'　'.repeat(project.depth)}{project.name}</option>)}
         </select>
-        <select value={filters.taskId ?? ''} onChange={(event) => updateFilter('taskId', event.target.value)}>
+        <select aria-label="依 Todo 篩選" value={filters.taskId ?? ''} onChange={(event) => updateFilter('taskId', event.target.value)}>
           <option value="">全部 Todo</option>
           {tasks.filter((task) => task.status !== 'archived').map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
         </select>
-        <select value={filters.tagId ?? ''} onChange={(event) => updateFilter('tagId', event.target.value)}>
+        <select aria-label="依標籤篩選" value={filters.tagId ?? ''} onChange={(event) => updateFilter('tagId', event.target.value)}>
           <option value="">全部 Tag</option>
           {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
         </select>

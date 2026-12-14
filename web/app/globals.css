@@ -15,10 +15,14 @@
   --text-ink: #201d1d;
   --text-body: #424245;
   --text-mute: #646262;
-  --text-ash: #9a9898;
+  /* 跟 extension tokens.css 一致：最淡的文字色也要達到 WCAG AA 4.5:1 */
+  --text-ash: #6e6c6b;
 
   --accent: #007aff;
   --danger: #ff3b30;
+  /* 小字用；--accent／--danger 在淺底只有 3–4:1，留給底色、邊框、圖示 */
+  --accent-text: #0056b3;
+  --danger-text: #d70015;
   --warning: #ff9f0a;
   --success: #30d158;
 
@@ -265,7 +269,7 @@ button:hover, .btn:hover { background: var(--surface-soft); }
 }
 .btn-primary:hover, .btn-primary:active { background: var(--ink-deep); border-color: var(--ink-deep); }
 
-.btn-danger { color: var(--danger); border-color: var(--hairline); }
+.btn-danger { color: var(--danger-text); border-color: var(--hairline); }
 .btn-danger:hover { background: var(--surface-soft); }
 
 .btn-ghost { border-color: transparent; background: transparent; padding: 0 var(--sm); }
@@ -354,7 +358,7 @@ main.page { padding: var(--xxl) 0 var(--section); }
   border-left: 2px solid var(--hairline);
   font-size: 12px; color: var(--text-body); white-space: pre-wrap;
 }
-.badge.overdue { color: var(--danger); border-color: var(--danger); }
+.badge.overdue { color: var(--danger-text); border-color: var(--danger); }
 .badge.ok { color: var(--success); border-color: var(--success); }
 
 /* 星期選擇器 */
@@ -530,7 +534,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 
 .report-filters input { flex: 1 1 220px; }
 .report-scope-label { margin-top: 10px; color: var(--text-mute); font-size: 12px; }
-.report-error { color: var(--danger); font-size: 12px; }
+.report-error { color: var(--danger-text); font-size: 12px; }
 .report-comparison small { display: block; margin-top: 4px; color: var(--text-mute); font-size: 11px; }
 
 .report-quality-grid {
@@ -549,7 +553,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 .report-quality-grid > div:last-child { border-right: 0; }
 .report-quality-grid strong { display: block; margin-top: 8px; font-size: 22px; }
 .report-warning strong,
-.report-warning-text { color: var(--danger); }
+.report-warning-text { color: var(--danger-text); }
 
 .report-table-wrap { overflow-x: auto; }
 .report-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -559,7 +563,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 .report-heatmap-wrap { margin-top: 20px; overflow-x: auto; }
 .report-heatmap { min-width: 560px; width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 11px; }
 .report-heatmap th { padding: 6px; color: var(--text-mute); font-weight: 500; text-align: left; white-space: nowrap; }
-.report-heatmap td { padding: 8px 6px; min-width: 54px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 100%), var(--surface-soft)); color: var(--text-ink); text-align: center; font-variant-numeric: tabular-nums; }
+.report-heatmap td { padding: 8px 6px; min-width: 54px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 85%), var(--surface-soft)); color: var(--text-ink); /* 最深 85%，深色字才有 4.5:1 */ text-align: center; font-variant-numeric: tabular-nums; }
 .report-pagination { justify-content: center; margin-top: 16px; color: var(--text-mute); font-size: 12px; }
 
 
@@ -580,7 +584,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
   max-width: min(640px, calc(100vw - 32px));
   padding: 10px 14px;
   border: 1px solid var(--danger); border-radius: 4px;
-  background: var(--canvas); color: var(--danger);
+  background: var(--canvas); color: var(--danger-text);
   box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
   z-index: 100;
 }

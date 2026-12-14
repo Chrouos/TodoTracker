@@ -144,13 +144,13 @@ export default function TimerPanel() {
           onChange={(e) => patch({ description: e.target.value })}
         />
         <div className="grid2">
-          <select value={live.projectId} onChange={(e) => patch({ projectId: e.target.value })}>
+          <select aria-label="專案" value={live.projectId} onChange={(e) => patch({ projectId: e.target.value })}>
             <option value="">— 未分類 —</option>
             {flattenTree(projects, { includeArchived: false }).map((p) => (
               <option key={p.id} value={p.id}>{indentLabel(p.name, p.depth)}</option>
             ))}
           </select>
-          <select value={live.taskId} onChange={(e) => patch({ taskId: e.target.value })}>
+          <select aria-label="Todo" value={live.taskId} onChange={(e) => patch({ taskId: e.target.value })}>
             <option value="">— 不綁 todo —</option>
             {openTasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
           </select>
