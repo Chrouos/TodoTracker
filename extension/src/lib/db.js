@@ -231,7 +231,8 @@ async function upsertTask(t) {
     // 被重新打開過幾次 —— 一直回來的事情值得注意
     reopenCount: (prev?.reopenCount || 0) + (wasDone && !isDone ? 1 : 0),
 
-    sortOrder: t.sortOrder ?? Date.now(),
+    // 沒帶 sortOrder 的更新保留原本的順序，不要被排到最後
+    sortOrder: t.sortOrder ?? prev?.sortOrder ?? Date.now(),
     createdAt: t.createdAt || prev?.createdAt || nowISO(),
     updatedAt: nowISO(),
   };
