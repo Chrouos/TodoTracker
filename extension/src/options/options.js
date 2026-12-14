@@ -4,6 +4,8 @@ import * as db from '../lib/db.js';
 import { applyTheme, normalizeTheme } from '../lib/theme.js';
 import { createCalendarController } from './calendar.js';
 import { createSchedulesController } from './schedules.js';
+import { createTagsController } from './tags.js';
+import { createSettingsController } from './settings.js';
 import {
   applyTranslations,
   formatDisplayDate,
@@ -401,7 +403,7 @@ function renderAll() {
   renderTimerTabState();
   calendarController?.update(S);
   renderTimer(); renderReport(); renderProjects(); renderTodos(); schedules.render();
-  renderTags(); renderEntries(); renderSettings();
+  tagsView.render(); renderEntries(); settingsView.render();
 }
 
 function timerClock(totalSeconds) {
@@ -2487,25 +2489,10 @@ const schedules = createSchedulesController({
   getState: () => S, getLocale: () => currentLocale, load, syncMarkdownEditor,
 });
 
-/* ---------------- 標籤 ---------------- */
-function renderTags() {
-  $('tagList').innerHTML = S.tags.length
-    ? S.tags.map((t) => `<div class="row-item">
-        <span class="swatch" style="background:${t.color}"></span>
-        <div class="main">${esc(t.name)}</div>
-        <div class="act"><button class="btn-sm btn-danger" data-del-t="${t.id}" title="${esc(translateText('common.delete'))}" aria-label="${esc(translateText('common.delete'))}">[x]</button></div>
-      </div>`).join('')
-    : `<div class="empty">${translateText('tag.noTags')}</div>`;
-}
-$('tagForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  await db.upsertTag({ name: $('tgName').value, color: $('tgColor').value });
-  $('tgName').value = '';
-  await load();
-});
-$('tagList').addEventListener('click', async (e) => {
-  const id = e.target.dataset.delT;
-  if (id) { await db.deleteTag(id); await load(); }
+/* ---------------- 標籤：見 tags.js ---------------- */
+
+const tagsView = createTagsController({
+  getState: () => S, getLocale: () => currentLocale, load,
 });
 
 /* ---------------- 紀錄 ---------------- */
@@ -2702,7 +2689,7 @@ document.addEventListener('click', (e) => {
   if (button.dataset.export === 'today') copySummary(button, [fmtDate(new Date().toISOString())], isReport ? S.entries.filter(reportMatches) : S.entries);
   if (button.dataset.export === 'range') copySummary(button, [...new Set(rows.map((x) => fmtDate(x.startedAt)))].sort(), rows);
   if (button.dataset.export === 'csv') {
-    exportCsvOf(rows, isReport ? range : 'filtered');
+    settingsView.exportCsv(rows, isReport ? range : 'filtered');
     menu.open = false;
   }
 });
@@ -2790,296 +2777,10 @@ $('entryForm').addEventListener('submit', async (ev) => {
   await load();
 });
 
-/* ---------------- 設定 ---------------- */
-function renderSettings() {
-  $('stIdle').value = S.settings.idleThresholdMin;
-  $('stRound').value = String(S.settings.roundToMin);
-  $('stGoal').value = S.settings.dailyGoalHours;
-  $('stDigest').value = S.settings.dailyDigestTime || '';
-  $('stLongTimer').value = S.settings.longTimerHours;
-  renderNotificationStatus();
-  $('stNotesEditor').value = normalizeMarkdownEditorMode(S.settings.notesEditor);
-  $('stLanguage').value = normalizeLanguagePreference(S.settings.language);
-  $('stTheme').value = normalizeTheme(S.settings.theme);
-  initializeMarkdownEditors(S.settings.notesEditor);
-  renderShortcuts();
-  renderBackupState();
-}
+/* ---------------- 設定、通知、匯出入：見 settings.js ---------------- */
 
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-async function renderStorageUsage() {
-  const bytes = await Promise.resolve(chrome.storage.local.getBytesInUse?.(null)).catch(() => null);
-  $('stStorageUsage').textContent = typeof bytes === 'number'
-    ? translateText('settings.storageUsage', { size: formatBytes(bytes) })
-    : '';
-}
-
-function renderBackupState() {
-  renderDriveBackup();
-  renderStorageUsage();
-  const { lastBackupAt = null, snoozeUntil = null } = S.backup || {};
-  $('stLastBackup').textContent = lastBackupAt
-    ? translateText('settings.lastBackup', { date: fmtDate(lastBackupAt) })
-    : translateText('settings.neverBackedUp');
-  const oldestEntryAt = S.entries.reduce((oldest, entry) => (!oldest || entry.startedAt < oldest ? entry.startedAt : oldest), null);
-  const reminder = backupReminder({ lastBackupAt, snoozeUntil, oldestEntryAt });
-  $('backupBanner').hidden = !reminder;
-  if (reminder) {
-    $('backupBannerText').textContent = reminder.days === null
-      ? translateText('backup.reminderNever')
-      : translateText('backup.reminder', { days: reminder.days });
-  }
-}
-
-async function renderShortcuts() {
-  const commands = await chrome.commands?.getAll?.();
-  $('stShortcutsRow').hidden = !commands;
-  if (!commands) return;
-  const label = { 'toggle-timer': 'settings.shortcutToggle', _execute_action: 'settings.shortcutPopup', 'open-side-panel': 'settings.shortcutPanel' };
-  $('stShortcuts').textContent = commands
-    .filter((command) => label[command.name])
-    .map((command) => `${translateText(label[command.name])} ${command.shortcut || translateText('settings.shortcutUnset')}`)
-    .join(' · ');
-}
-$('stShortcutsEdit').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
-$('saveSettings').addEventListener('click', async () => {
-  await db.saveSettings({
-    idleThresholdMin: Math.max(1, Number($('stIdle').value) || 15),
-    roundToMin: Number($('stRound').value) || 0,
-    dailyGoalHours: Math.max(0, Number($('stGoal').value) || 0),
-    dailyDigestTime: $('stDigest').value || '',
-    longTimerHours: Math.min(24, Math.max(0, Number($('stLongTimer').value) || 0)),
-    notesEditor: normalizeMarkdownEditorMode($('stNotesEditor').value),
-    language: normalizeLanguagePreference($('stLanguage').value),
-    theme: normalizeTheme($('stTheme').value),
-  });
-  await load();
-  showToast(translate(currentLocale, 'settings.saved'));
-});
-
-/* ---------------- 通知 ---------------- */
-/** 系統關掉 Chrome 通知時提醒不會出現，先在設定頁講清楚 */
-function renderNotificationStatus(message = '') {
-  const status = $('stNotificationStatus');
-  if (!chrome.notifications?.getPermissionLevel) {
-    status.textContent = message || translateText('settings.notificationsUnavailable');
-    status.classList.toggle('is-warning', !message);
-    $('stTestNotification').disabled = true;
-    return;
-  }
-  chrome.notifications.getPermissionLevel((level) => {
-    const denied = level === 'denied';
-    status.textContent = denied ? translateText('settings.notificationsDenied') : message;
-    status.classList.toggle('is-warning', denied);
-  });
-}
-$('stTestNotification').addEventListener('click', () => {
-  if (!chrome.notifications?.create) return;
-  chrome.notifications.create(`ts-test-${Date.now()}`, {
-    type: 'basic',
-    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
-    title: translateText('notification.testTitle'),
-    message: translateText('notification.testBody'),
-    priority: 1,
-  }, () => renderNotificationStatus(translateText('settings.notificationSent')));
-});
-
-/* ---------------- 匯出 / 匯入 ---------------- */
-function download(name, content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
-  URL.revokeObjectURL(url);
-}
-
-function exportCsvOf(rows, tag) {
-  const head = ['date', 'start', 'end', 'seconds', 'hours', 'project', 'task', 'description', 'notes', 'tags'];
-  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = rows.map((e) => {
-    const p = S.projects.find((x) => x.id === e.projectId);
-    const t = S.tasks.find((x) => x.id === e.taskId);
-    const sec = db.durationSec(e);
-    return [
-      fmtDate(e.startedAt), fmtClock(e.startedAt), fmtClock(e.endedAt),
-      sec, (sec / 3600).toFixed(2),
-      p ? pathOf(S.projects, p.id).join(' / ') : '', t?.title || '',
-      e.description || '', e.notes || '',
-      (e.tagIds || []).map((id) => S.tags.find((x) => x.id === id)?.name).filter(Boolean).join('|'),
-    ].map(q).join(',');
-  });
-  // BOM 讓 Excel 正確辨識 UTF-8
-  download(`todotracker-${tag}-${fmtDate(new Date().toISOString())}.csv`,
-    '﻿' + [head.join(','), ...lines].join('\n'), 'text/csv;charset=utf-8');
-}
-
-async function downloadBackup(tag = 'backup', snapshot) {
-  const data = snapshot ?? await db.exportAll();
-  download(`todotracker-${tag}-${fmtDate(new Date().toISOString())}.json`,
-    JSON.stringify(data, null, 2), 'application/json');
-  await db.markBackedUp();
-  S.backup = await db.getBackupState();
-  renderBackupState();
-}
-
-// 匯入和清空都無法復原，有資料就先留一份
-async function backupBeforeOverwrite(tag) {
-  const data = await db.exportAll();
-  await downloadBackup(tag, data);
-}
-
-$('backup').addEventListener('click', () => downloadBackup());
-$('backupBannerNow').addEventListener('click', () => downloadBackup());
-$('backupBannerLater').addEventListener('click', async () => {
-  await db.snoozeBackupReminder(backupSnoozeUntil());
-  S.backup = await db.getBackupState();
-  renderBackupState();
-});
-
-async function restoreBackup(data) {
-  db.assertBackup(data);
-  if (!confirm(`${translateText('settings.importConfirm')}\n${translateText('settings.autoBackupNote')}`)) return;
-  await backupBeforeOverwrite('before-import');
-  await db.importAll(data);
-  await load();
-  showToast(translateText('settings.imported'));
-}
-
-let driveBackupState = {};
-let driveBackupBusy = false;
-const driveBackupButtons = ['Connect', 'Disconnect', 'Now', 'List', 'Restore'];
-const driveBackupNode = (suffix) => $('driveBackup' + suffix);
-
-async function driveBackupRequest(action, id) {
-  const response = await chrome.runtime.sendMessage({ type: 'drive-backup', action, id });
-  if (!response?.ok) throw new Error(response?.error || 'backupFailed');
-  return response.value;
-}
-
-function renderDriveBackup() {
-  const { configured, enabled, lastBackupAt, error } = driveBackupState;
-  driveBackupNode('Connect').hidden = !configured || (enabled && error !== 'authorizationRequired');
-  for (const suffix of ['Disconnect', 'Now', 'List']) driveBackupNode(suffix).hidden = !enabled;
-  for (const suffix of driveBackupButtons) driveBackupNode(suffix).disabled = driveBackupBusy;
-  const messages = [];
-  if (!configured) messages.push(translateText('driveBackup.setupRequired'));
-  else if (!enabled) messages.push(translateText('driveBackup.disconnected'));
-  else {
-    messages.push(translateText('driveBackup.connected', { account: driveBackupState.email || 'Google Drive' }));
-    messages.push(lastBackupAt
-      ? translateText('settings.lastBackup', { date: new Date(lastBackupAt).toLocaleString(currentLocale) })
-      : translateText('settings.neverBackedUp'));
-    if (error) messages.push(translateText(`driveBackup.${error}`));
-  }
-  driveBackupNode('Status').textContent = messages.join(' ');
-}
-
-async function refreshDriveBackup() {
-  try {
-    driveBackupState = await driveBackupRequest('status');
-    renderDriveBackup();
-  } catch {
-    driveBackupNode('Status').textContent = translateText('driveBackup.backupFailed');
-  }
-}
-
-function driveBackupAction(suffix, action) {
-  driveBackupNode(suffix).addEventListener('click', async () => {
-    driveBackupBusy = true;
-    driveBackupNode('Feedback').textContent = '';
-    renderDriveBackup();
-    try {
-      await action();
-    } catch (error) {
-      const code = ['authorizationRequired', 'invalidBackup', 'setupRequired'].includes(error.message)
-        ? error.message : 'backupFailed';
-      driveBackupNode('Feedback').textContent = translateText(`driveBackup.${code}`);
-      if (code === 'authorizationRequired') {
-        driveBackupNode('RestoreControls').hidden = true;
-        await refreshDriveBackup();
-        driveBackupState.error = code;
-      }
-    } finally {
-      driveBackupBusy = false;
-      renderDriveBackup();
-    }
-  });
-}
-
-function clearDriveBackupHistory() {
-  driveBackupNode('RestoreControls').hidden = true;
-  driveBackupNode('Version').replaceChildren();
-}
-
-driveBackupAction('Connect', async () => {
-  await driveBackupRequest('connect');
-  clearDriveBackupHistory();
-  await refreshDriveBackup();
-});
-driveBackupAction('Disconnect', async () => {
-  await driveBackupRequest('disconnect');
-  clearDriveBackupHistory();
-  await refreshDriveBackup();
-});
-driveBackupAction('Now', async () => {
-  await driveBackupRequest('backup');
-  clearDriveBackupHistory();
-  await refreshDriveBackup();
-  driveBackupNode('Feedback').textContent = translateText('driveBackup.upToDate');
-  S.backup = await db.getBackupState();
-  renderBackupState();
-});
-driveBackupAction('List', async () => {
-  clearDriveBackupHistory();
-  const files = await driveBackupRequest('list');
-  if (!files.length) {
-    driveBackupNode('Feedback').textContent = translateText('driveBackup.empty');
-    return;
-  }
-  driveBackupNode('Version').replaceChildren(...files.map(({ id, createdTime }) =>
-    new Option(new Date(createdTime).toLocaleString(currentLocale), id)));
-  driveBackupNode('RestoreControls').hidden = false;
-});
-driveBackupAction('Restore', async () => {
-  const id = driveBackupNode('Version').value;
-  if (!id) return;
-  const data = await driveBackupRequest('download', id);
-  try {
-    await restoreBackup(data);
-  } catch (error) {
-    alert(`${translateText('settings.importFailed')}: ${error.message}`);
-  }
-});
-
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !changes.driveBackupState) return;
-  if (!changes.driveBackupState.newValue?.enabled) clearDriveBackupHistory();
-  refreshDriveBackup();
-});
-refreshDriveBackup();
-
-$('restoreBtn').addEventListener('click', () => $('restoreFile').click());
-$('restoreFile').addEventListener('change', async (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  try {
-    await restoreBackup(JSON.parse(await f.text()));
-  } catch (err) {
-    alert(`${translateText('settings.importFailed')}: ${err.message}`);
-  } finally {
-    e.target.value = '';   // 同一個檔案才能再選一次
-  }
-});
-
-$('wipe').addEventListener('click', async () => {
-  if (!confirm(`${translateText('settings.wipeConfirm')}\n${translateText('settings.autoBackupNote')}`)) return;
-  await backupBeforeOverwrite('before-wipe');
-  await chrome.storage.local.clear();
-  await load();
+const settingsView = createSettingsController({
+  getState: () => S, getLocale: () => currentLocale, load, showToast, initializeMarkdownEditors,
 });
 
 /* ---------------- 分頁 / 區間 ---------------- */
@@ -3264,7 +2965,7 @@ function isEditingRenderedList() {
 }
 
 function renderDataLists() {
-  renderReport(); renderProjects(); renderTodos(); schedules.render(); renderTags(); renderEntries();
+  renderReport(); renderProjects(); renderTodos(); schedules.render(); tagsView.render(); renderEntries();
 }
 
 // popup、web 或其他分頁改了資料時同步畫面；自己的寫入已由 load() 畫過，比對後不會重畫

@@ -1051,3 +1051,34 @@ test('options: schedules can be created, paused, edited and deleted', async () =
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('options: tags, JSON backup and CSV export work from their split modules', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(`${OPTIONS}#settings`, storage, { width: 1280, height: 860 });
+  // 標籤：新增、刪除
+  if (!(await page.locator('#tgName').isVisible())) await page.locator('[data-collapse="set-tags"]').click();
+  await page.locator('#tgName').fill('會議');
+  await page.locator('#tagForm button[type="submit"]').click();
+  await page.locator('#tagList', { hasText: '會議' }).waitFor();
+  assert.deepEqual(storage.tags.map((tag) => tag.name), ['會議']);
+  await page.locator(`[data-del-t="${storage.tags[0].id}"]`).click();
+  await page.locator('#tagList .empty').waitFor();
+  assert.equal(storage.tags.length, 0);
+  // 備份 JSON：內容是完整資料，並記下備份時間
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#backup').click()]);
+  const data = JSON.parse(await (await import('node:fs/promises')).readFile(await backup.path(), 'utf8'));
+  assert.equal(data.version, 1);
+  assert.deepEqual(data.entries.map((entry) => entry.id), ['e1']);
+  for (let i = 0; i < 40 && !storage.backupState?.lastBackupAt; i += 1) await page.waitForTimeout(50);
+  assert.ok(storage.backupState?.lastBackupAt);
+  await page.locator('#stLastBackup', { hasText: /\d/ }).waitFor();
+  // CSV：紀錄分頁的匯出選單
+  await page.locator('#tab-btn-entries').click();
+  await page.locator('[data-export-scope="entries"] summary').click();
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.locator('[data-export-scope="entries"] [data-export="csv"]').click()]);
+  const text = await (await import('node:fs/promises')).readFile(await csv.path(), 'utf8');
+  assert.match(text, /^﻿date,start,end,seconds,hours,project,task,description,notes,tags/);
+  assert.match(text, /"Web",""?,?"First entry"/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
