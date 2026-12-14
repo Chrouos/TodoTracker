@@ -369,7 +369,8 @@ for (const colorScheme of ['light', 'dark']) test(`KPI changes stay readable and
 
 test('chart text keeps its size in a narrow window and redraws when resized', async () => {
   const { context, page, errors } = await open(seed(), 640);
-  await pickRange(page, 'week');
+  // 「本週」在週一只有今天，種子資料不在裡面；用「全部」確保圖一定畫得出來
+  await pickRange(page, 'all');
   const fontSize = () => page.locator('.project-trend-svg .axis-label').first().evaluate((label) => {
     const svg = label.ownerSVGElement;
     return parseFloat(getComputedStyle(label).fontSize) * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;

@@ -26,6 +26,8 @@ Run the extension tests from the repository root with Node’s built-in runner:
 node --test extension/src/lib/*.test.js extension/test/*.test.mjs
 ```
 
+Browser tests (`extension/test/*.browser.mjs`) need Playwright; point `PLAYWRIGHT_MODULE` at an installed copy if it is not resolvable. GitHub Actions (`.github/workflows/ci.yml`) runs the unit tests, the web checks and build, and the browser tests.
+
 Load `extension/` through `chrome://extensions` to manually verify popup and options changes.
 
 ## Coding Style & Naming Conventions

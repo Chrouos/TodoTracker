@@ -98,9 +98,9 @@
 - [x] 同時寫入會遺失資料：`db.js` 的寫入操作跨頁面排隊（Web Locks）。
 - [x] 本機任何服務都能呼叫橋接 API：只接受 `localhost` 與 `127.0.0.1` 的 3000 埠。
 - [x] 側邊欄：與 popup 共用頁面，資料變動時自動更新；popup 按鈕或 Alt+Shift+L 開啟。
-- [ ] Web 落後 extension：刪紀錄不確認也不能復原，沒有改開始時間、自動備份與每日目標設定。
-- [ ] 沒有 CI，瀏覽器測試要手動指定 Playwright。
-- [ ] 沒有 `unlimitedStorage`，也沒有檢查用量。
+- [x] Web 落後 extension：刪紀錄後顯示提示並可復原（新增 `restoreEntry` RPC）；計時中可改開始時間（`setTimerStart` RPC）；設定可改每日目標；匯入前先下載備份，檔案無效時不詢問。
+- [x] 沒有 CI：`.github/workflows/ci.yml` 跑 extension 單元測試、web typecheck／測試／build；瀏覽器測試另一個 job 自動安裝 Playwright（第一次穩定前 `continue-on-error`）。
+- [x] 沒有 `unlimitedStorage`，也沒有檢查用量：manifest 加上 `unlimitedStorage`（不會多出權限警告）；設定頁「資料」顯示目前用量。
 - [x] 分頁沒有 `role="tab"` 與 `aria-selected`：popup 與管理頁分頁列加上 tablist／tab／tabpanel，可用方向鍵、Home、End 切換。
 - [ ] `options.js` 已超過 3000 行。
 - [x] 深色模式不能手動切換：設定頁可選跟隨系統、淺色、深色。
@@ -108,7 +108,7 @@
 ### 待處理
 
 - [x] 管理頁 Todo 沒有搜尋：可搜尋標題與備註，多個關鍵字需同時符合。
-- [ ] 紀錄對話框不能改標籤，也沒有依標籤篩選。
+- [x] 紀錄對話框不能改標籤，也沒有依標籤篩選：對話框可改標籤（見十）；紀錄分頁加標籤篩選，含「沒有標籤」。
 - [x] popup 停止時不能同時完成 Todo：補寫紀錄時可勾選完成綁定的 Todo。
 - [x] 點通知會開在報表頁，不是 Todo；管理頁不記住分頁：Todo 通知直接開到該 Todo，計時與閒置通知開到計時分頁；管理頁記住上次分頁，網址 hash 也可指定分頁。
 - [ ] 第一次使用沒有引導。
@@ -119,8 +119,8 @@
 
 - [x] popup 停止時完成 Todo、通知導向、Todo 搜尋、分頁無障礙（見上方各項）。
 - [x] `store-assets/screenshots/` 仍是 9 個分頁的舊版畫面：以 `extension/scripts/store-screenshots.mjs` 用示範資料重拍中英文各 5 張，移除舊截圖與概念圖；商店文案在 `extension/STORE_LISTING.md`。
-- [ ] `popup-options-ux.browser.mjs` 的「importing downloads the current data first」在 HEAD 就會逾時，等不到「資料已匯入」toast。
-- [ ] `extension-real.browser.mjs` 在 macOS 上快捷鍵顯示為 `⌥⇧L`，測試寫死 `Alt+Shift+L`。
+- [x] `popup-options-ux.browser.mjs` 的「importing downloads the current data first」在 HEAD 就會逾時：改讀備份 blob，不等 headless Chrome 不會完成的下載。
+- [x] `extension-real.browser.mjs` 在 macOS 上快捷鍵顯示為 `⌥⇧L`：兩種寫法都接受。
 
 ### 報表
 
@@ -131,7 +131,7 @@
 ### 需要改資料模型
 
 - [x] Todo 預估工時：`estimateMinutes`（正整數分鐘，上限 1000 小時）。管理頁與 web 的 Todo 表單以小時輸入；列表顯示累積／預估與進度，超出標紅；popup 計時中顯示已用／預估；報表「預估與實際」。`db.upsertTask` 沒帶這個欄位時保留原值；supabase 新增 `estimate_minutes` 欄位與 migration。
-- [ ] web `lib/*.test.ts` 用 node 直接跑會因 import 沒有副檔名而失敗，需要 TS 測試執行方式。
+- [x] web `lib/*.test.ts` 用 node 直接跑會因 import 沒有副檔名而失敗：`npm test` 透過 `scripts/ts-resolve.mjs` 解析。
 
 ## 十、全面檢查（2026-12-10）
 
@@ -155,3 +155,7 @@
 - [x] 管理頁 Todo 列表與報表的累積工時不含計時中的時間：Todo 列表、專案工作區、Todo 表單與報表的預估比較都改為含計時中的時段（畫面重新整理時的數字）。
 - [x] 專案列表的操作只有 ✎ ▣ 圖示：改成「編輯」「封存」文字按鈕；封存的專案原本誤顯示「已還原」，改成「還原」。
 - [x] 補登／編輯紀錄對話框不能改標籤：已加標籤選擇；已刪除標籤的 id 會原樣保留。
+
+## 十一、測試修正（2026-12-14）
+
+- [x] `report-charts.browser.mjs` 的「chart text keeps its size」在週一會失敗（本週只有今天，種子資料不在範圍內）：改用「全部」區間。
