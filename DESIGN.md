@@ -27,13 +27,15 @@
 --text-body:      #424245;
 --text-mute:      #646262;
 --text-stone:     #6e6e73;
---text-ash:       #9a9898;
+--text-ash:       #6e6c6b;  /* 原 #9a9898 只有 2.8:1；調到在 canvas／soft／card 都過 WCAG AA 4.5:1 的最淺值 */
 
 /* Semantic (Apple HIG ramp) */
 --accent:  #007aff;  --accent-hover:  #0056b3;  --accent-active:  #004085;
 --danger:  #ff3b30;  --danger-hover:  #d70015;  --danger-active:  #a50011;
 --warning: #ff9f0a;  --warning-hover: #cc7f08;  --warning-active: #995f06;
 --success: #30d158;
+/* 小字用：--accent／--danger 在淺底只有 3–4:1，文字改用這兩個（深色模式各自換成淺色版） */
+--accent-text: #0056b3;  --danger-text: #d70015;
 ```
 
 ## Typography

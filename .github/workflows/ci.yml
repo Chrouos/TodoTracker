@@ -52,6 +52,7 @@ jobs:
     env:
       TZ: Asia/Taipei
       PLAYWRIGHT_MODULE: ${{ github.workspace }}/.playwright/node_modules/playwright
+      AXE_PATH: ${{ github.workspace }}/.playwright/node_modules/axe-core/axe.min.js
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,7 +60,7 @@ jobs:
           node-version: 22
       - name: Install Playwright outside the repo's packages
         run: |
-          npm install --prefix .playwright playwright
+          npm install --prefix .playwright playwright axe-core@4
           npx --prefix .playwright playwright install --with-deps chromium
           sudo apt-get install -y fonts-noto-cjk
       # 這些測試自己起靜態伺服器；calendar-web 要先開 Next，留給手動跑
@@ -72,3 +73,4 @@ jobs:
           extension/test/calendar.browser.mjs
           extension/test/calendar-mv3.browser.mjs
           extension/test/extension-real.browser.mjs
+          extension/test/audit.browser.mjs

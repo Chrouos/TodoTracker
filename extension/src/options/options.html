@@ -340,15 +340,15 @@
 
     <div class="toolbar">
       <input id="tdSearch" type="search" placeholder="搜尋 Todo 標題與備註…" data-i18n-placeholder="todo.searchPlaceholder" aria-label="搜尋 Todo 標題與備註…" data-i18n-aria-label="todo.searchPlaceholder" autocomplete="off" style="width:220px" />
-      <select id="tdFilter" style="width:220px"></select>
-      <select id="tdStatusFilter" style="width:150px">
+      <select id="tdFilter" style="width:220px" aria-label="依專案篩選" data-i18n-aria-label="report.filterProject"></select>
+      <select id="tdStatusFilter" style="width:150px" aria-label="狀態" data-i18n-aria-label="todo.status">
         <option value="active" data-i18n="todo.status.active">未完成</option>
         <option value="doing" data-i18n="todo.status.doing">進行中</option>
         <option value="todo" data-i18n="todo.status.todo">待辦</option>
         <option value="done" data-i18n="todo.status.done">已完成</option>
         <option value="all" data-i18n="todo.status.all">全部</option>
       </select>
-      <select id="tdPriorityFilter" style="width:150px"></select>
+      <select id="tdPriorityFilter" style="width:150px" aria-label="優先級" data-i18n-aria-label="todo.priority"></select>
       <div class="grow"></div>
       <span class="cap" id="tdCount"></span>
     </div>
@@ -359,7 +359,7 @@
   <section id="p-entries" role="tabpanel" aria-labelledby="tab-btn-entries" hidden>
     <div class="toolbar">
       <input id="enSearch" placeholder="搜尋描述與工作紀錄…" data-i18n-placeholder="entry.searchPlaceholder" style="width:260px" />
-      <select id="enFilter" style="width:240px"></select>
+      <select id="enFilter" style="width:240px" aria-label="依專案篩選" data-i18n-aria-label="report.filterProject"></select>
       <select id="enTag" style="width:180px" aria-label="標籤" data-i18n-aria-label="report.filterTag"></select>
       <div class="seg" id="enRange">
         <button class="seg-btn range-quick active" data-erange="all" data-i18n="common.all">全部</button>

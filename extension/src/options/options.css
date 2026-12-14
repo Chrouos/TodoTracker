@@ -391,7 +391,7 @@ section[hidden] { display: none; }
 .range-step button:disabled { opacity: .35; cursor: default; }
 .timer-start-field { margin-top: var(--md); max-width: 260px; }
 .settings-notifications { margin-top: var(--md); }
-#stNotificationStatus.is-warning { color: var(--danger); }
+#stNotificationStatus.is-warning { color: var(--danger-text); }
 .shortcut-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sm); margin-top: var(--md); padding-top: var(--md); border-top: 1px solid var(--hairline); }
 .entry-todo-note { margin-top: var(--xs); }
 .entry-todo-note > summary { cursor: pointer; color: var(--text-mute); font-size: 12px; }
@@ -468,7 +468,7 @@ section[hidden] { display: none; }
   font-size: 12px; font-weight: 400; line-height: 2; color: var(--text-mute);
 }
 .note-action:hover, .note-action:focus-visible { background: transparent; color: var(--text-ink); }
-.note-action.is-danger:hover, .note-action.is-danger:focus-visible { color: var(--danger); }
+.note-action.is-danger:hover, .note-action.is-danger:focus-visible { color: var(--danger-text); }
 .note-action:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 .note-body { margin-top: var(--xs); color: var(--text-body); font-size: 13px; }
 .note-body [data-markdown-content] > :last-child { margin-bottom: 0; }
@@ -489,8 +489,8 @@ section[hidden] { display: none; }
 }
 .day-head .mute { font-weight: 400; }
 .row-item.done .main > div:first-child { color: var(--text-ash); text-decoration: line-through; }
-.badge.overdue { color: var(--danger); border-color: var(--danger); }
-.badge.priority-urgent { color: var(--danger); border-color: var(--danger); font-weight: 700; }
+.badge.overdue { color: var(--danger-text); border-color: var(--danger); }
+.badge.priority-urgent { color: var(--danger-text); border-color: var(--danger); font-weight: 700; }
 .badge.priority-high { color: var(--warning); border-color: var(--warning); }
 .badge.priority-low { color: var(--text-mute); border-color: var(--hairline); }
 .row-item .act { display: flex; gap: var(--xs); opacity: 0; }
@@ -1413,7 +1413,7 @@ dialog .field { margin-bottom: var(--md); }
 .report-status-label { display: block; margin-top: 4px; font-size: 20px; }
 .report-status-success { color: var(--success); }
 .report-status-warning { color: var(--warning); }
-.report-status-danger { color: var(--danger); }
+.report-status-danger { color: var(--danger-text); }
 .report-status-overview { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .report-status-rate { display: flex; flex-direction: column; flex: 0 0 auto; }
 .report-status-rate strong { color: var(--text-ink); font-family: var(--font-mono); font-size: 30px; line-height: 1.1; }
@@ -1429,7 +1429,7 @@ dialog .field { margin-bottom: var(--md); }
 .report-status-metrics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .report-status-metric { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 7px; border: 1px solid var(--hairline); border-radius: var(--r-full); background: var(--surface-soft); color: var(--text-mute); font-size: 11px; white-space: nowrap; }
 .report-status-metric strong { color: var(--text-body); font-size: 12px; }
-.report-status-metric-danger strong { color: var(--danger); }
+.report-status-metric-danger strong { color: var(--danger-text); }
 .report-attention,
 .report-projects { padding: 16px 18px; }
 .report-attention { border-bottom: 1px solid var(--hairline); }
@@ -1462,7 +1462,7 @@ dialog .field { margin-bottom: var(--md); }
 .report-due-alert-meta { display: flex; align-items: center; flex-direction: row-reverse; gap: 8px; flex: 0 0 auto; color: var(--text-body); font-size: 12px; }
 .report-due-alert-date { color: var(--text-mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .report-due-alert-badge { border-color: transparent; background: var(--canvas); font-size: 11px; }
-.report-due-alert-overdue .report-due-alert-badge { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--canvas)); }
+.report-due-alert-overdue .report-due-alert-badge { color: var(--danger-text); background: color-mix(in srgb, var(--danger) 10%, var(--canvas)); }
 .report-due-alert-today .report-due-alert-badge { color: var(--warning-text); background: color-mix(in srgb, var(--warning) 16%, var(--canvas)); }
 .report-due-alert-upcoming .report-due-alert-badge { color: var(--text-body); background: var(--canvas); }
 .report-action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; }
@@ -1501,7 +1501,7 @@ dialog .field { margin-bottom: var(--md); }
 .report-action-detail:hover,
 .report-action-detail:focus-visible { color: var(--ink); text-decoration: underline; }
 .report-focus { border-color: var(--ink) !important; box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 18%, transparent); }
-.report-action-danger strong { color: var(--danger); }
+.report-action-danger strong { color: var(--danger-text); }
 .report-action-warning strong { color: var(--warning); }
 .report-action-success strong { color: var(--success); }
 .report-project-list { display: grid; }
@@ -1518,7 +1518,7 @@ dialog .field { margin-bottom: var(--md); }
 .report-project-color { flex: 0 0 4px; width: 4px; height: 20px; border-radius: var(--r-full); background: var(--project-color); }
 .report-project-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .report-project-status { white-space: nowrap; font-size: 11px; }
-.report-project-status-danger { color: var(--danger); }
+.report-project-status-danger { color: var(--danger-text); }
 .report-project-status-warning { color: var(--warning); }
 .report-project-status-success { color: var(--success); }
 .report-project-progress { position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; outline: 0; }
@@ -1596,9 +1596,9 @@ dialog .field { margin-bottom: var(--md); }
 .todo-estimate-note { font-size: 11px; font-weight: 400; color: var(--text-mute); }
 .todo-estimate-bar { display: block; width: 88px; height: 4px; background: var(--hairline); border-radius: 2px; overflow: hidden; }
 .todo-estimate-bar > span { display: block; width: var(--bar-width); height: 100%; background: var(--ink); }
-.todo-estimate.is-over .todo-estimate-note { color: var(--danger); }
+.todo-estimate.is-over .todo-estimate-note { color: var(--danger-text); }
 .todo-estimate.is-over .todo-estimate-bar > span { background: var(--danger); }
 
 .report-estimates { padding: 16px 18px; border-bottom: 1px solid var(--hairline); }
 .report-estimate-line { margin: var(--xs) 0; font-size: 13px; color: var(--text-ink); }
-.report-estimate-line.is-over { color: var(--danger); }
+.report-estimate-line.is-over { color: var(--danger-text); }
