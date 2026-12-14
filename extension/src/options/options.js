@@ -7,6 +7,7 @@ import { createSchedulesController } from './schedules.js';
 import { createTagsController } from './tags.js';
 import { createSettingsController } from './settings.js';
 import { createProjectsController } from './projects.js';
+import { createTodosController } from './todos.js';
 import {
   applyTranslations,
   formatDisplayDate,
@@ -251,6 +252,7 @@ let reportFilter = { projectId: '', tagId: '' };
 const GAPS_HIDDEN_KEY = 'todotracker.gapsHiddenDay';
 const customRange = { from: '', to: '' };
 let customRangeOpen = false;
+let todoFocusId = null;   // 從報表點進某個 Todo 時要捲到、標示的那一張
 const customReturnRange = { report: 'week', entries: 'all' };
 let timerTicker = null;
 let timerNotesSaveTimer = null;
@@ -415,7 +417,7 @@ $('idleBannerDrop').addEventListener('click', async () => {
 function renderAll() {
   renderTimerTabState();
   calendarController?.update(S);
-  renderTimer(); renderReport(); projectsView.render(); renderTodos(); schedules.render();
+  renderTimer(); renderReport(); projectsView.render(); todosView.render(); schedules.render();
   tagsView.render(); renderEntries(); settingsView.render();
 }
 
@@ -904,7 +906,6 @@ let todoTrackerRefreshTimer = null;
 let todoTrackerHoveredTarget = null;
 let todoTrackerCollapsedIds = new Set();
 let todoTrackerKnownIds = new Set();
-let todoFocusId = null;
 
 function sameTrendProject(left, right) {
   return (left || null) === (right || null);
@@ -1018,7 +1019,7 @@ function todoStatusLabel(status) {
 
 /** 預估與實際：區間內結案的預估 Todo 準不準，以及還沒做完就已經超出預估的 Todo */
 function reportEstimateMarkup(tasks, from, to) {
-  const summary = estimateSummary(tasks, workedEntries(), { from, to });
+  const summary = estimateSummary(tasks, todosView.workedEntries(), { from, to });
   if (!summary.estimatedCount) return '';
   const done = summary.done.count
     ? translateText('report.estimateDone', {
@@ -1678,294 +1679,15 @@ window.addEventListener('scroll', repositionTodoTrackerTooltip, true);
 
 const projectsView = createProjectsController({
   getState: () => S, getLocale: () => currentLocale, load, showToast, fmtHM, renderMarkdownPreview, markdownEditors, syncMarkdownEditor, initializeMarkdownPreviews,
-  // 這兩個定義在後面的 Todo 區（const，還不能直接取用），先包一層
-  taskWorkedEntries: (task) => taskWorkedEntries(task), taskSavedEntries: (task) => taskSavedEntries(task), descendantSet,
+  // todosView 在下面才建立，先包一層，用到時才去拿
+  taskWorkedEntries: (task) => todosView.taskWorkedEntries(task), taskSavedEntries: (task) => todosView.taskSavedEntries(task), descendantSet,
 });
 
-/* ---------------- Todo ---------------- */
+/* ---------------- Todo：見 todos.js ---------------- */
 
-/** Todo 列右側的累積工時；有預估時加上預估與進度條，超出就標紅 */
-/** 累積工時要含正在計時的時段，和 popup 顯示一致 */
-const workedEntries = () => withRunningEntry(S.entries, S.timer);
-
-/*
- * 每個 Todo 的紀錄。原本每一列都把全部紀錄篩一遍（Todo 數 × 紀錄數），資料多時管理頁要好幾秒；
- * 改成分組一次。S 每次載入都整個換掉，所以用 S.entries／S.timer 是否換過判斷；計時中的時段算到現在，每分鐘重算。
- */
-let taskEntryIndex = null;
-function taskEntryGroups() {
-  const minute = Math.floor(Date.now() / 60000);
-  if (!taskEntryIndex || taskEntryIndex.entries !== S.entries || taskEntryIndex.timer !== S.timer || taskEntryIndex.minute !== minute) {
-    const group = (entries) => {
-      const map = new Map();
-      for (const entry of entries) {
-        if (!entry.taskId) continue;
-        if (!map.has(entry.taskId)) map.set(entry.taskId, []);
-        map.get(entry.taskId).push(entry);
-      }
-      return map;
-    };
-    taskEntryIndex = { entries: S.entries, timer: S.timer, minute, worked: group(workedEntries()), saved: group(S.entries) };
-  }
-  return taskEntryIndex;
-}
-/** 這張 Todo 的紀錄，含計時中的時段（算工時用） */
-const taskWorkedEntries = (task) => taskEntryGroups().worked.get(task.id) || [];
-/** 這張 Todo 已存的紀錄（列出工作紀錄用） */
-const taskSavedEntries = (task) => taskEntryGroups().saved.get(task.id) || [];
-
-function todoDurationHtml(task, metrics) {
-  const worked = metrics.worked ? fmtHM(metrics.worked) : '—';
-  const progress = estimateProgress(task.estimateMinutes, metrics.worked);
-  if (!progress) return `<span class="num activity-duration" title="${esc(translateText('entry.duration'))}">${worked}</span>`;
-  const title = translateText('todo.estimateTitle', {
-    worked: fmtHM(progress.workedSeconds), estimate: fmtHM(progress.estimateSeconds), percent: progress.percent,
-  });
-  const note = progress.over
-    ? translateText('todo.estimateOver', { duration: fmtHM(progress.overSeconds) })
-    : translateText('todo.estimateOf', { duration: fmtHM(progress.estimateSeconds) });
-  return `<span class="num activity-duration todo-estimate${progress.over ? ' is-over' : ''}" title="${esc(title)}">
-    <span>${worked}</span>
-    <span class="todo-estimate-note">${esc(note)}</span>
-    <span class="todo-estimate-bar" role="img" aria-label="${esc(title)}"><span style="--bar-width:${Math.min(100, progress.percent)}%"></span></span>
-  </span>`;
-}
-
-function renderTodos() {
-  const noTodosLabel = translate(currentLocale, 'todo.noTodos');
-  const tree = flattenTree(S.projects);
-  const opts = (blank) => `<option value="">${blank}</option>` +
-    tree.map((p) => `<option value="${p.id}">${esc(indentLabel(p.name, p.depth))}</option>`).join('');
-  const priorityOpts = (blank = null) => (blank === null ? '' : `<option value="">${blank}</option>`) +
-    TODO_PRIORITIES.map((p) => `<option value="${p.value}">${priorityLabel(p.value, currentLocale)}</option>`).join('');
-  const statusOpts = TODO_STATUSES
-    .map((item) => `<option value="${item.value}">${statusLabel(item.value, currentLocale)}</option>`).join('');
-
-  const keepP = $('tdProject').value;
-  $('tdProject').innerHTML = opts(translateText('common.uncategorizedOption'));
-  $('tdProject').value = keepP;
-
-  const keepParent = $('tdParent').value;
-  const editingId = $('tdId').value;
-  const descendants = new Set();
-  const collectDescendants = (id) => S.tasks.forEach((task) => {
-    if (task.parentId === id && !descendants.has(task.id)) {
-      descendants.add(task.id);
-      collectDescendants(task.id);
-    }
-  });
-  if (editingId) collectDescendants(editingId);
-  $('tdParent').innerHTML = `<option value="">${esc(translateText('common.topLevelTask'))}</option>` + S.tasks
-    .filter((task) => task.status !== 'archived' && task.id !== editingId && !descendants.has(task.id))
-    .sort((a, b) => a.title.localeCompare(b.title))
-    .map((task) => `<option value="${task.id}">${esc(task.title)}</option>`).join('');
-  $('tdParent').value = keepParent;
-
-  const keepF = $('tdFilter').value;
-  $('tdFilter').innerHTML = opts(translateText('common.projectOption'));
-  $('tdFilter').value = keepF;
-
-  const keepPriority = normalizePriority($('tdPriority').value);
-  $('tdPriority').innerHTML = priorityOpts();
-  $('tdPriority').value = keepPriority;
-
-  const keepPriorityFilter = $('tdPriorityFilter').value;
-  $('tdPriorityFilter').innerHTML = priorityOpts(translateText('todo.allPriorities'));
-  $('tdPriorityFilter').value = keepPriorityFilter;
-  const statusFilter = normalizeStatus($('tdStatusFilter').value);
-  $('tdStatusFilter').innerHTML = statusOpts;
-  $('tdStatusFilter').value = statusFilter;
-
-  // 選了父專案時，子專案的 todo 也一起列出來
-  const scope = keepF ? new Set([keepF, ...descendantSet(keepF)]) : null;
-
-  const list = filterTasks(S.tasks, {
-    projectScope: scope,
-    priority: keepPriorityFilter,
-    status: statusFilter,
-    query: todoFocusId ? '' : $('tdSearch').value,
-  })
-    .filter((task) => !todoFocusId || task.id === todoFocusId)
-    .sort(compareTodoTasks);
-
-  const visibleTaskIds = new Set(list.map((task) => task.id));
-  const orderedTasks = tree.flatMap((project) =>
-    flattenTodoTree(S.tasks.filter((task) => task.projectId === project.id))
-      .filter((task) => visibleTaskIds.has(task.id))
-  ).concat(flattenTodoTree(S.tasks.filter((task) => !task.projectId))
-    .filter((task) => visibleTaskIds.has(task.id)));
-
-  $('tdCount').textContent = taskCountLabel(list, statusFilter === 'all', statusFilter, currentLocale);
-
-  $('todoList').innerHTML = list.length
-    ? orderedTasks.map((t, index) => {
-        const p = S.projects.find((x) => x.id === t.projectId);
-        const previous = orderedTasks[index - 1];
-        const showProject = (t.projectId || null) !== (previous?.projectId || null);
-        const done = t.status === 'done';
-        const m = taskMetrics(t, taskWorkedEntries(t));
-        const workEntries = entriesForTask(t, taskSavedEntries(t));
-        const dl = dueLabel(m, done, currentLocale);
-        let taskDepth = 0;
-        let parent = t.parentId ? S.tasks.find((item) => item.id === t.parentId) : null;
-        const seenParents = new Set();
-        while (parent && !seenParents.has(parent.id)) {
-          seenParents.add(parent.id);
-          taskDepth += 1;
-          parent = parent.parentId ? S.tasks.find((item) => item.id === parent.parentId) : null;
-        }
-
-        // 標題旁只留需要注意的：緊急／高優先、逾期或今天到期；其他都放灰字 meta 列
-        const priority = normalizePriority(t.priority);
-        const urgentDue = dl && !done && m.dueDelta !== null && m.dueDelta <= 0;
-        const meta = [
-          t.status === 'doing' ? translateText('todo.status.doing') : '',
-          t.scheduleId ? `<span title="${translateText('todo.generatedBySchedule')}">${translateText('todo.schedule')}</span>` : '',
-          dl && !urgentDue ? dl : '',
-          `${translateText('todo.openedAt')} ${stampLabel(t.openedAt, currentLocale)}`,
-          t.dueDate ? `${translateText('todo.dueDate')} ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ''}` : '',
-          t.completedAt ? `${translateText('todo.completedAt')} ${stampLabel(t.completedAt, currentLocale)}` : '',
-          m.leadMs !== null ? translateText('summary.lead', { duration: leadLabel(m.leadMs, currentLocale) }) : '',
-          t.reopenCount ? translateText('todo.reopened', { count: t.reopenCount }) : '',
-        ].filter(Boolean).map((item) => `<span class="todo-meta-item">${item}</span>`).join(' · ');
-
-        return `${showProject ? `<div class="task-project-heading"><span class="swatch" style="background:${p ? p.color : '#9a9898'}"></span>${p ? esc(pathOf(S.projects, p.id).join(' / ')) : translateText('todo.unclassified')}</div>` : ''}
-        <div class="row-item todo-card task-item activity-row priority-${t.priority || 'normal'}${done ? ' done' : ''}" data-todo-id="${esc(t.id)}" style="--task-depth:${t.depth}">
-          ${t.depth ? '<span class="task-branch" aria-hidden="true">↳</span>' : ''}
-          <button class="todo-check activity-status${done ? ' is-done' : ''}" data-check="${t.id}" role="checkbox" aria-checked="${done}"
-            title="${done ? translateText('todo.reopen') : translateText('todo.markDone')}" aria-label="${done ? translateText('todo.reopen') : translateText('todo.markDone')}"><span aria-hidden="true">${done ? '✓' : ''}</span></button>
-          <span class="swatch activity-swatch" style="background:${p ? p.color : '#9a9898'}"></span>
-          <div class="main">
-            <div class="ellipsis">${esc(t.title)}
-              ${priority === 'urgent' || priority === 'high' ? `<span class="badge priority-${priority}">${priorityLabel(priority, currentLocale)}</span>` : ''}
-              ${urgentDue ? `<span class="badge${m.isLate ? ' overdue' : ' due-today'}">${dl}</span>` : ''}
-            </div>
-            <div class="sub todo-meta">${meta}</div>
-            ${t.notes ? renderMarkdownPreview(t.notes, 'notes') : ''}
-            ${workEntries.length ? `<details class="todo-worklog"><summary>${translateText('todo.workLog', { count: workEntries.length, duration: fmtHM(m.worked) })}</summary>
-              <div class="todo-worklog-list">${workEntries.map((entry) => `<div class="todo-worklog-row">
-                <span class="num mute">${fmtDate(entry.startedAt)}<br />${fmtClock(entry.startedAt)}–${fmtClock(entry.endedAt)}</span>
-                <span class="grow">${esc(entry.description || translateText('common.noDescription'))}${entry.notes ? renderMarkdownPreview(entry.notes) : ''}</span>
-                <span class="num">${fmtHM(db.durationSec(entry))}</span>
-              </div>`).join('')}</div></details>` : ''}
-          </div>
-          ${todoDurationHtml(t, m)}
-          <div class="act">
-            ${done ? '' : `<button class="btn-sm" data-run="${t.id}" title="${translateText('todo.start')}">[&gt;]</button>`}
-            <button class="btn-sm" data-add-subtask="${t.id}" title="${translateText('todo.addSubtask')}">＋${translateText('todo.addSubtask')}</button>
-            <button class="btn-sm" data-edit-t="${t.id}">${translateText('project.edit')}</button>
-            <button class="btn-sm btn-danger" data-del-t="${t.id}" title="${esc(translateText('common.delete'))}" aria-label="${esc(translateText('common.delete'))}">[x]</button>
-          </div>
-        </div>`;
-      }).join('')
-    : `<div class="empty">${esc($('tdSearch').value.trim()
-      ? translateText('todo.noSearchResults', { query: $('tdSearch').value.trim() })
-      : translateText('todo.noMatching'))}</div>`;
-  initializeMarkdownPreviews($('todoList'));
-}
-
-function resetTodoForm() {
-  $('tdId').value = ''; $('tdTitle').value = ''; $('tdNotes').value = '';
-  syncMarkdownEditor($('tdNotes'));
-  $('tdParent').value = '';
-  $('tdStatus').value = 'todo'; $('tdPriority').value = 'normal'; $('tdDue').value = ''; $('tdDueTime').value = ''; $('tdEstimate').value = '';
-  $('tdOpened').value = translateText('todo.openedAuto');
-  $('tdDone').value = '—';
-  $('tdWorked').value = '—';
-  $('tdCancel').hidden = true;
-  setTodoFormExpanded(false);
-}
-
-function setTodoFormExpanded(expanded) {
-  $('todoForm').classList.toggle('is-compact', !expanded);
-  $('tdMore').setAttribute('aria-expanded', String(expanded));
-  $('tdMore').dataset.i18n = expanded ? 'todo.fewerFields' : 'todo.moreFields'; // 切換語言時才會翻對
-  $('tdMore').textContent = translateText($('tdMore').dataset.i18n);
-  if (expanded) $('tdNotes').dispatchEvent(new Event('input')); // 隱藏時量不到高度，展開後重算
-}
-
-$('todoForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!$('tdTitle').value.trim()) return;
-  const old = S.tasks.find((t) => t.id === $('tdId').value);
-  const savedTask = await db.upsertTask({
-    ...(old || {}),
-    id: $('tdId').value || undefined,
-    title: $('tdTitle').value,
-    projectId: $('tdProject').value || null,
-    parentId: $('tdParent').value || null,
-    status: $('tdStatus').value,
-    priority: $('tdPriority').value,
-    dueDate: $('tdDue').value || null,   // 開單／結案時間由 db.js 自己維護
-    dueTime: $('tdDueTime').value || null,
-    estimateMinutes: estimateMinutesFromHours($('tdEstimate').value),
-    notes: $('tdNotes').value,
-  });
-  showToast(translateText(old ? 'toast.todoUpdated' : 'toast.todoCreated', { title: savedTask.title }));
-  resetTodoForm();
-  await load();
-});
-
-$('tdCancel').addEventListener('click', resetTodoForm);
-$('tdMore').addEventListener('click', () => setTodoFormExpanded($('todoForm').classList.contains('is-compact')));
-$('tdProject').addEventListener('change', renderTodos);
-$('tdFilter').addEventListener('change', () => { clearFocusedReportTarget(); renderTodos(); });
-$('tdSearch').addEventListener('input', () => { clearFocusedReportTarget(); renderTodos(); });
-$('tdStatusFilter').addEventListener('change', () => { clearFocusedReportTarget(); renderTodos(); });
-$('tdPriorityFilter').addEventListener('change', () => { clearFocusedReportTarget(); renderTodos(); });
-
-$('todoList').addEventListener('click', async (e) => {
-  const check = e.target.closest('[data-check]')?.dataset.check;
-  const run = e.target.closest('[data-run]')?.dataset.run;
-  const addSubtask = e.target.closest('[data-add-subtask]')?.dataset.addSubtask;
-  const ed = e.target.closest('[data-edit-t]')?.dataset.editT;
-  const del = e.target.closest('[data-del-t]')?.dataset.delT;
-
-  if (check) {
-    const t = S.tasks.find((x) => x.id === check);
-    await db.upsertTask({ ...t, status: t.status === 'done' ? 'todo' : 'done' });
-    showToast(translateText(t.status === 'done' ? 'toast.todoReopened' : 'toast.todoCompleted', { title: t.title }));
-  } else if (run) {
-    const t = S.tasks.find((x) => x.id === run);
-    await db.startTimer({ projectId: t.projectId, taskId: t.id, description: t.title });
-  } else if (addSubtask) {
-    const parent = S.tasks.find((x) => x.id === addSubtask);
-    if (!parent) return;
-    resetTodoForm();
-    $('tdProject').value = parent.projectId || '';
-    $('tdParent').value = parent.id;
-    $('tdPriority').value = parent.priority || 'normal';
-    $('tdCancel').hidden = false;
-    setTodoFormExpanded(true);
-    $('tdTitle').focus();
-    return;
-  } else if (ed) {
-    const t = S.tasks.find((x) => x.id === ed);
-    $('tdId').value = t.id; $('tdTitle').value = t.title;
-    $('tdProject').value = t.projectId || '';
-    $('tdParent').value = t.parentId || '';
-    $('tdStatus').value = t.status; $('tdNotes').value = t.notes || '';
-    syncMarkdownEditor($('tdNotes'));
-    $('tdPriority').value = normalizePriority(t.priority);
-    $('tdDue').value = t.dueDate || '';
-    $('tdDueTime').value = t.dueTime || '';
-    $('tdEstimate').value = estimateHoursInput(t.estimateMinutes);
-    $('tdOpened').value = stampLabel(t.openedAt, currentLocale);
-    $('tdDone').value = stampLabel(t.completedAt, currentLocale);
-    const m = taskMetrics(t, taskWorkedEntries(t));
-    $('tdWorked').value = m.worked ? fmtHM(m.worked) : '—';
-    $('tdCancel').hidden = false;
-    setTodoFormExpanded(true); // 會順便讓備註重算高度
-    $('tdTitle').focus();
-    return;
-  } else if (del) {
-    const t = S.tasks.find((x) => x.id === del);
-    if (!confirm(translateText('todo.deleteConfirm'))) return;
-    await db.deleteTask(del);
-    showToast(translateText('toast.todoDeleted', { title: t?.title || '' }));
-  } else return;
-
-  await load();
+const todosView = createTodosController({
+  getState: () => S, getLocale: () => currentLocale, load, showToast, fmtHM, renderMarkdownPreview, syncMarkdownEditor, initializeMarkdownPreviews, descendantSet, clearFocusedReportTarget,
+  getTodoFocusId: () => todoFocusId,
 });
 
 /* ---------------- 排程：見 schedules.js ---------------- */
@@ -2280,7 +2002,7 @@ function selectTab(name, preserveFocus = false) {
   if (!preserveFocus) {
     const hadFocusedTarget = hasReportFocus({ entryId: enUI.focusId, todoId: todoFocusId });
     clearFocusedReportTarget();
-    if (hadFocusedTarget) { renderEntries(); renderTodos(); }
+    if (hadFocusedTarget) { renderEntries(); todosView.render(); }
   }
   syncTabs($('tabs'), name);
   // 窄寬度時分頁列會橫向捲動，把目前分頁捲到看得見的位置
@@ -2336,7 +2058,7 @@ function focusReportTodo(id) {
   $('tdStatusFilter').value = task.status === 'done' ? 'all' : 'active';
   $('tdPriorityFilter').value = '';
   selectTab('todos', true);
-  renderTodos();
+  todosView.render();
   requestAnimationFrame(() => {
     const row = [...document.querySelectorAll('#todoList [data-todo-id]')]
       .find((item) => item.dataset.todoId === id);
@@ -2402,7 +2124,7 @@ range = 'week';
 document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.range === 'week'));
 initCollapse();
 syncRangeControls();
-resetTodoForm();
+todosView.reset();
 schedules.reset();
 calendarController = createCalendarController({
   root: $('p-calendar'), getSnapshot: () => S, getLocale: () => currentLocale,
@@ -2450,7 +2172,7 @@ function isEditingRenderedList() {
 }
 
 function renderDataLists() {
-  renderReport(); projectsView.render(); renderTodos(); schedules.render(); tagsView.render(); renderEntries();
+  renderReport(); projectsView.render(); todosView.render(); schedules.render(); tagsView.render(); renderEntries();
 }
 
 // popup、web 或其他分頁改了資料時同步畫面；自己的寫入已由 load() 畫過，比對後不會重畫

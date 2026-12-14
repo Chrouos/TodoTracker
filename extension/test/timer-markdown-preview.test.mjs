@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readOptionsSource } from './options-source.mjs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { renderMarkdown, shouldShowMarkdownToggle } from '../src/lib/markdown.js';
 
 const html = await readFile(new URL('../src/options/options.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/options/options.css', import.meta.url), 'utf8');
-const options = await readFile(new URL('../src/options/options.js', import.meta.url), 'utf8');
+const options = await readOptionsSource();
 
 assert.match(html, /id="mgTimerNotesEditToggle"[^>]*type="button"/,
   'Timer notes should expose an edit mode button');
