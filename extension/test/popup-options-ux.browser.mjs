@@ -1023,3 +1023,30 @@ test('options: a long note inside a folded Todo work log gets its expand control
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('options: schedules can be created, paused, edited and deleted', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
+  page.on('dialog', (dialog) => dialog.accept());
+  const heading = page.locator('[data-collapse="todo-schedules"]');
+  if (!(await page.locator('#scTitle').isVisible())) await heading.click();
+  await page.locator('#scTitle').fill('週會');
+  await page.locator('#scDow [data-dow="1"]').click(); // 取消週一
+  await page.locator('#schForm button[type="submit"]').click();
+  await page.locator('#schList', { hasText: '週會' }).waitFor();
+  assert.deepEqual(storage.schedules[0].weekdays.sort(), [2, 3, 4, 5]);
+  await page.locator(`[data-sc-toggle="${storage.schedules[0].id}"]`).click();
+  for (let i = 0; i < 40 && storage.schedules[0].enabled; i += 1) await page.waitForTimeout(50);
+  assert.equal(storage.schedules[0].enabled, false);
+  await page.locator(`[data-sc-edit="${storage.schedules[0].id}"]`).click();
+  assert.equal(await page.locator('#scTitle').inputValue(), '週會');
+  await page.locator('#scTitle').fill('站會');
+  await page.locator('#schForm button[type="submit"]').click();
+  await page.locator('#schList', { hasText: '站會' }).waitFor();
+  assert.equal(storage.schedules.length, 1);
+  await page.locator(`[data-sc-del="${storage.schedules[0].id}"]`).click();
+  for (let i = 0; i < 40 && storage.schedules.length; i += 1) await page.waitForTimeout(50);
+  assert.equal(storage.schedules.length, 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

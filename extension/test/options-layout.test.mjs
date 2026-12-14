@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../src/options/options.html', import.meta.url), 'utf8');
+const schedulesModule = await readFile(new URL('../src/options/schedules.js', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/options/options.css', import.meta.url), 'utf8');
 const collapse = await readFile(new URL('../src/lib/collapse.js', import.meta.url), 'utf8');
 
@@ -60,7 +61,8 @@ assert.match(options, /statusLabel/, 'Options should use the shared status label
 for (const key of [
   'report.completed', 'todo.noTodos', 'schedule.noSchedules', 'entry.noEntries', 'common.confirmDelete',
 ]) {
-  assert.match(options, new RegExp(`translate\\(currentLocale, ['"]${key}['"]`), `Options should translate ${key}`);
+  // 拆出去的分頁模組（例如 schedules.js）用 getLocale() 取得目前語言
+  assert.match(options + schedulesModule, new RegExp(`translate\\((currentLocale|getLocale\\(\\)), ['"]${key}['"]`), `Options should translate ${key}`);
 }
 for (const key of ['nav.report', 'nav.projects', 'nav.todos', 'nav.settings', 'common.save']) {
   assert.match(html, new RegExp(`data-i18n="${key}"`), `Options markup should mark ${key}`);
