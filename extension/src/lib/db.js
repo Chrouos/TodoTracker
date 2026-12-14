@@ -148,6 +148,15 @@ async function deleteProjectNote(projectId, noteId) {
   return withProject(projectId, (notes) => notes.filter((n) => n.id !== noteId));
 }
 
+/** 置頂不是內容修改，不動 updatedAt；取消置頂就拿掉欄位 */
+async function setProjectNotePinned(projectId, noteId, pinned) {
+  return withProject(projectId, (notes) => notes.map((n) => {
+    if (n.id !== noteId) return n;
+    const { pinned: _, ...rest } = n;
+    return pinned ? { ...rest, pinned: true } : rest;
+  }));
+}
+
 /* ---------------- tags ---------------- */
 
 export async function listTags() {
@@ -687,6 +696,7 @@ const locked_deleteProject = locked(deleteProject);
 const locked_addProjectNote = locked(addProjectNote);
 const locked_updateProjectNote = locked(updateProjectNote);
 const locked_deleteProjectNote = locked(deleteProjectNote);
+const locked_setProjectNotePinned = locked(setProjectNotePinned);
 const locked_upsertTag = locked(upsertTag);
 const locked_deleteTag = locked(deleteTag);
 const locked_upsertTask = locked(upsertTask);
@@ -720,6 +730,7 @@ export {
   locked_addProjectNote as addProjectNote,
   locked_updateProjectNote as updateProjectNote,
   locked_deleteProjectNote as deleteProjectNote,
+  locked_setProjectNotePinned as setProjectNotePinned,
   locked_upsertTag as upsertTag,
   locked_deleteTag as deleteTag,
   locked_upsertTask as upsertTask,
