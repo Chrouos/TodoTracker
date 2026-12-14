@@ -159,3 +159,33 @@
 ## 十一、測試修正（2026-12-14）
 
 - [x] `report-charts.browser.mjs` 的「chart text keeps its size」在週一會失敗（本週只有今天，種子資料不在範圍內）：改用「全部」區間。
+
+## 十二、依證據的全面檢查（2026-12-14）
+
+不從清單出發，改從原始證據找問題：git 熱點、隨機輸入的一致性測試、多時區、CPU profile、axe、真實 extension 巡檢。
+
+### 找到並修正
+
+- [x] 午夜切換夏令時間的地區（智利）跨日紀錄多算 1 小時：`setDate` 把 01:00 帶到隔天；改用 `addDays`（extension 與 web）。
+- [x] `fmtHM` 在 59.5 分以上顯示「60m」「1h 60m」。
+- [x] 父專案不存在或互相掛成迴圈的專案從專案樹消失，時數也看不到（實測修正前專案分頁看不到）。
+- [x] 匯入時專案父層、Todo 的專案／父 Todo、排程的專案指到不存在的資料：改成最上層或拿掉關聯。
+- [x] 每日摘要把跨午夜紀錄整段算在開始那天；完成的 Todo 用 `updatedAt` 判斷日期，完成後改備註就跑到別天。
+- [x] `http://` 連結不會轉成連結（只允許 https）；`javascript:`／`data:` 仍擋下。
+- [x] WCAG AA：`--text-ash` 2.8:1、紅藍小字 3–4:1、多個下拉選單沒有名稱、popup 沒有 `<title>`；新增 `--accent-text`／`--danger-text`。
+- [x] 效能：10 年 43,800 筆時 Todo 分頁 11.1s → 1.7s、報表 7.8s → 1.8s（逐則量預覽造成反覆排版、收合中的預覽也量、每列 Todo 掃全部紀錄）。收合中的長筆記展開後原本不會出現展開按鈕，一併修正。
+- [x] 測試寫死 `+08:00`，在台北以外會失敗；CI 改在台北、紐約、聖地牙哥、基里巴斯四個時區跑。
+
+### 證據
+
+- `web/lib/parity.test.mjs`：同一批隨機輸入餵給 extension 與 web，輸出逐筆相同；7 個時區（UTC−11 到 UTC+14）、多個種子全過。
+- `extension/test/audit.browser.mjs`：真實 extension、淺色／深色、每個畫面含收合面板，零 console error、零 serious／critical axe 問題。
+- `extension/test/db-core.test.mjs`：計時、進位、閒置扣除、刪除關聯、匯出再匯入結果相同；`db.js` 覆蓋率 41.6% → 69.7%（單獨跑；Node 22 合併多個測試程序的覆蓋率時會少算）。
+- 容量：5 年 10 筆／天 = 8.6 MB，接近沒有 `unlimitedStorage` 時的 10 MB 上限。
+
+### 實驗後的建議（未做，需要決定）
+
+- [ ] 紀錄改成按月分 key 存：實測 4.4 萬筆時單次寫入從讀寫全部（約 0.9s）降到只寫當月（約 5ms），但打開頁面仍要讀全部（337ms 對 400ms）。只改善寫入，且需要遷移既有資料；建議等使用者資料超過 3–5 年再做，並先做可回復的遷移。
+- [ ] `options.js` 拆分：各分頁只依賴檔案開頭的共用狀態，已用排程試拆（`schedules.js`，改兩個呼叫點）。建議依耦合由低到高：標籤 → 設定／通知 → 匯出入 → 紀錄 → Todo → 專案筆記 → 報表／趨勢。
+- [ ] Next.js 16.4.3 有已知漏洞，新版會拒絕 build（CI 的 web build 也會失敗）；`npm audit fix` 會升到範圍內的修正版。`extension/test/web-audit.browser.mjs` 等升級後在 localhost:3000 跑。
+- [ ] 真實備份的來回比對：需要一份實際匯出的 JSON。
