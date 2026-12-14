@@ -41,6 +41,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # 管理頁各模組有沒有漏帶名稱（需要這裡裝好的 typescript）
+      - run: node --test ../extension/test/options-names.test.mjs
       - run: npx next build
         env:
           NEXT_TELEMETRY_DISABLED: 1
