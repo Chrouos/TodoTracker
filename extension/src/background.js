@@ -307,11 +307,13 @@ const RPC = {
   runSchedulesNow: () => db.runDueSchedules(),
   upsertEntry: (e) => db.upsertEntry(e),
   deleteEntry: ({ id }) => db.deleteEntry(id),
+  restoreEntry: ({ id }) => db.restoreEntry(id),
 
   startTimer: (p) => db.startTimer(p || {}),
   patchTimer: ({ expectedEntryId, noteOwnerEntryId, ...patch }) => noteOwnerEntryId !== undefined
     ? db.saveTimerNotes({ entryId: noteOwnerEntryId, notes: patch.notes })
     : db.patchTimer(patch, { expectedEntryId }),
+  setTimerStart: ({ startedAt }) => db.setTimerStart(startedAt),
   stopTimer: (p) => db.stopTimer(p?.endedAt ?? null, p?.discardSeconds ?? 0),
 
   saveSettings: (s) => db.saveSettings(s),

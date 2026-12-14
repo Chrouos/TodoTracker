@@ -45,3 +45,19 @@ test('RPC forwards timer note guards without storing transport metadata', async 
   assert.equal(storage.timer.notes, 'Saved');
   assert.equal('noteOwnerEntryId' in storage.timer, false);
 });
+
+test('RPC lets the web restore a deleted entry and correct a running timer start', async () => {
+  const entry = (await call('upsertEntry', { description: 'Undo me', startedAt: '2026-01-01T09:00:00.000Z', endedAt: '2026-01-01T10:00:00.000Z' })).data;
+  await call('deleteEntry', { id: entry.id });
+  assert.ok(storage.entries.find((e) => e.id === entry.id).deletedAt);
+  assert.equal((await call('restoreEntry', { id: entry.id })).ok, true);
+  assert.equal(storage.entries.find((e) => e.id === entry.id).deletedAt, null);
+
+  await call('startTimer', {});
+  const earlier = new Date(Date.now() - 3600000).toISOString();
+  assert.equal((await call('setTimerStart', { startedAt: earlier })).data.startedAt, earlier);
+  const future = new Date(Date.now() + 3600000).toISOString();
+  assert.equal((await call('setTimerStart', { startedAt: future })).data, null);
+  assert.equal(storage.timer.startedAt, earlier);
+  await call('stopTimer');
+});

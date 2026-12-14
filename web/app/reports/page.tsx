@@ -86,7 +86,7 @@ function percentLabel(value: number | null): string {
 }
 
 export default function ReportsPage() {
-  const { status, data, act } = useStore();
+  const { status, data, act, removeEntry } = useStore();
   const { entries, projects, tags, tasks, settings } = data;
   const [range, setRange] = useState<Range>('week');
   const [customFrom, setCustomFrom] = useState('');
@@ -309,7 +309,7 @@ export default function ReportsPage() {
         {shownRows.map((entry) => {
           const project = projects.find((item) => item.id === entry.projectId);
           const task = tasks.find((item) => item.id === entry.taskId);
-          return <div className="item" key={entry.id}><span className="swatch" style={{ background: project?.color ?? '#9a9898' }} /><div className="grow"><div className="ellipsis">{entry.description || task?.title || '未命名工作'} {entry.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter(Boolean).map((tag) => <span className="badge" key={tag!.id}>{tag!.name}</span>)}</div><div className="sub">{project ? pathOf(projects, project.id).join(' / ') : '未分類'} · {fmtDate(entry.startedAt)} {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}</div></div><span className="num">{fmtHM(secondsInRange(entry, bounds.from, bounds.to))}</span><div className="act"><button className="btn-sm" onClick={() => setEditing({ id: entry.id, description: entry.description, notes: entry.notes ?? '', projectId: entry.projectId ?? '', taskId: entry.taskId ?? '', startedAt: entry.startedAt, endedAt: entry.endedAt! })}>編輯</button><button className="btn-sm btn-danger" onClick={() => act('deleteEntry', { id: entry.id })}>刪除</button></div></div>;
+          return <div className="item" key={entry.id}><span className="swatch" style={{ background: project?.color ?? '#9a9898' }} /><div className="grow"><div className="ellipsis">{entry.description || task?.title || '未命名工作'} {entry.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter(Boolean).map((tag) => <span className="badge" key={tag!.id}>{tag!.name}</span>)}</div><div className="sub">{project ? pathOf(projects, project.id).join(' / ') : '未分類'} · {fmtDate(entry.startedAt)} {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}</div></div><span className="num">{fmtHM(secondsInRange(entry, bounds.from, bounds.to))}</span><div className="act"><button className="btn-sm" onClick={() => setEditing({ id: entry.id, description: entry.description, notes: entry.notes ?? '', projectId: entry.projectId ?? '', taskId: entry.taskId ?? '', startedAt: entry.startedAt, endedAt: entry.endedAt! })}>編輯</button><button className="btn-sm btn-danger" onClick={() => removeEntry(entry.id)}>刪除</button></div></div>;
         })}
         {!shownRows.length && <div className="empty">目前範圍沒有工作紀錄</div>}
         {rows.length > PAGE_SIZE && <div className="report-pagination"><button className="btn-sm" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>上一頁</button><span>第 {page} / {pageCount} 頁</span><button className="btn-sm" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>下一頁</button></div>}

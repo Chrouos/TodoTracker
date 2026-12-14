@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@/lib/store';
-import { fmtHMS, fmtClock } from '@/lib/time';
+import { fmtHMS, fmtClock, toLocalInput, fromLocalInput } from '@/lib/time';
 import { flattenTree, indentLabel } from '@/lib/tree';
 import MarkdownBlockEditor, { type MarkdownEditorHandle } from '@/components/MarkdownBlockEditor';
 import { timestampInsertionText } from '@/lib/markdown-editor';
@@ -10,7 +10,7 @@ import { timestampInsertionText } from '@/lib/markdown-editor';
 type Draft = { projectId: string; taskId: string; description: string };
 
 export default function TimerPanel() {
-  const { data, act } = useStore();
+  const { data, act, notify } = useStore();
   const { timer, projects, tasks } = data;
   const sourcePlan = data.calendarPlans.find((plan) => plan.id === timer?.planId);
   const [draft, setDraft] = useState<Draft>({ projectId: '', taskId: '', description: '' });
@@ -118,6 +118,15 @@ export default function TimerPanel() {
     }
   };
 
+  // 補救忘記按開始；擴充會拒絕晚於現在的時間（回傳 null）
+  const changeStart = async (value: string) => {
+    if (!timer || !value) return;
+    const startedAt = fromLocalInput(value);
+    if (+new Date(startedAt) >= Date.now()) { notify('開始時間必須早於現在'); return; }
+    const saved = await act('setTimerStart', { startedAt });
+    if (saved === null) notify('開始時間必須早於現在');
+  };
+
   const openTasks = tasks.filter(
     (t) => t.status !== 'done' && t.status !== 'archived' &&
       (!live.projectId || t.projectId === live.projectId),
@@ -146,6 +155,15 @@ export default function TimerPanel() {
             {openTasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
           </select>
         </div>
+
+        {timer && (
+          <label className="field">
+            <span>開始時間</span>
+            <input type="datetime-local" value={toLocalInput(timer.startedAt)}
+              max={toLocalInput(new Date().toISOString())}
+              onChange={(e) => changeStart(e.target.value)} />
+          </label>
+        )}
 
         {timer && (
           <div className="livelog">
