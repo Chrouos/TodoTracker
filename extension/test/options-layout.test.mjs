@@ -38,7 +38,7 @@ for (const id of ['mgTimerNotes', 'tdNotes', 'enNotes', 'pjNoteDraft', 'scNotes'
   assert.match(html, new RegExp(`id="${id}"[^>]*data-markdown-editor-input`), `${id} should use the shared Markdown editor`);
 }
 // 管理頁的程式拆在 options.js 和幾個分頁模組，原始碼檢查要一起看
-const OPTIONS_MODULES = ['options.js', 'schedules.js', 'tags.js', 'settings.js'];
+const OPTIONS_MODULES = ['options.js', 'schedules.js', 'tags.js', 'settings.js', 'projects.js'];
 const options = (await Promise.all(OPTIONS_MODULES.map((name) => readFile(new URL(`../src/options/${name}`, import.meta.url), 'utf8')))).join('\n');
 const db = await readFile(new URL('../src/lib/db.js', import.meta.url), 'utf8');
 const editor = await readFile(new URL('../src/lib/markdown-editor.js', import.meta.url), 'utf8');
