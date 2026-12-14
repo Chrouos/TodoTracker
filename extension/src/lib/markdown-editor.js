@@ -461,9 +461,19 @@ function mountSimpleMarkdownEditor(textarea, onChange, onEmptyParagraphEnter, op
     textarea.value = toggleTaskSource(textarea.value, path.split('.').map(Number));
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   };
+  // 吃掉這次 Esc，外層（例如筆記編輯框）看到 defaultPrevented 就不會跟著關
+  const closeMoreOnEscape = (event) => {
+    if (event.key !== 'Escape' || !more.open) return false;
+    event.preventDefault();
+    more.open = false;
+    return true;
+  };
+  const onToolbarKeyDown = (event) => {
+    if (closeMoreOnEscape(event)) textarea.focus();
+  };
   const onKeyDown = (event) => {
     if (composing || event.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Escape' && more.open) { more.open = false; return; }
+    if (closeMoreOnEscape(event)) return;
     if (isPreviewShortcut(event)) {
       event.preventDefault();
       requestPreview();
@@ -503,6 +513,7 @@ function mountSimpleMarkdownEditor(textarea, onChange, onEmptyParagraphEnter, op
   preview.addEventListener('keydown', onPreviewKeyDown);
   toolbar.addEventListener('mousedown', onMouseDown);
   toolbar.addEventListener('click', onClick);
+  toolbar.addEventListener('keydown', onToolbarKeyDown);
   preview.addEventListener('click', onPreviewClick);
   preview.addEventListener('change', onPreviewChange);
   textarea.addEventListener('input', onInput);
@@ -521,6 +532,7 @@ function mountSimpleMarkdownEditor(textarea, onChange, onEmptyParagraphEnter, op
       preview.removeEventListener('keydown', onPreviewKeyDown);
       toolbar.removeEventListener('mousedown', onMouseDown);
       toolbar.removeEventListener('click', onClick);
+      toolbar.removeEventListener('keydown', onToolbarKeyDown);
       preview.removeEventListener('click', onPreviewClick);
       preview.removeEventListener('change', onPreviewChange);
       fit.destroy();

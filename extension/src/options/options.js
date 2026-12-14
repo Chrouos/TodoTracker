@@ -1829,7 +1829,7 @@ $('pjNoteCancel').addEventListener('click', () => setNoteComposerOpen(false));
 // 關掉只是收起來，草稿留著下次接著寫
 $('pjNoteComposer').addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); addDraftNote(); }
-  else if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); setNoteComposerOpen(false); }
+  else if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); setNoteComposerOpen(false); }
 });
 
 $('pjNoteSearch').addEventListener('input', (e) => {

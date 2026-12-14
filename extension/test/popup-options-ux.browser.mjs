@@ -914,6 +914,20 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   assert.equal(await page.locator('#pjNoteComposer').isVisible(), false);
   await page.locator('.notes-head [data-note-compose]').click();
   assert.equal(await page.locator('#pjNoteDraft').inputValue(), 'Decided on weekly releases', 'closing keeps the draft');
+
+  const more = page.locator('#pjNoteComposer .markdown-editor-more');
+  const moreOpen = () => more.evaluate((details) => details.open);
+  await more.locator('summary').click();
+  assert.equal(await moreOpen(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await moreOpen(), false, 'Esc on the menu closes the menu');
+  assert.equal(await page.locator('#pjNoteComposer').isVisible(), true, 'the same Esc leaves the composer open');
+  await more.locator('summary').click();
+  await page.locator('#pjNoteDraft').focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await moreOpen(), false, 'Esc in the textarea closes the menu');
+  assert.equal(await page.locator('#pjNoteComposer').isVisible(), true, 'and leaves the composer open');
+  await page.locator('#pjNoteDraft').focus();
   await page.keyboard.press('Control+Enter');
   await page.waitForFunction(() => document.getElementById('pjNoteComposer').hidden);
   assert.equal(storage.projects[0].notes.length, 5);
