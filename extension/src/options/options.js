@@ -15,7 +15,7 @@ import {
   translate,
 } from '../lib/i18n.js';
 import {
-  fmtDate, fmtClock, startOfDay, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
+  addDays, fmtDate, fmtClock, startOfDay, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
   runningSecondsSince, toLocalInput, fromLocalInput,
   clipEntryToRange, durationInRange, entryOverlapsRange, splitEntryByDay,
 } from '../lib/time.js';
@@ -1331,8 +1331,7 @@ function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
   if (todoTrackerViewStart === null) todoTrackerViewStart = todoTrackerDefaultStart(data.dates, visibleDays);
   todoTrackerViewStart = Math.max(0, Math.min(data.dates.length - visibleDays, todoTrackerViewStart));
   const visibleDates = data.dates.slice(todoTrackerViewStart, todoTrackerViewStart + visibleDays);
-  const viewEnd = new Date(`${visibleDates[visibleDates.length - 1]}T00:00:00`);
-  viewEnd.setDate(viewEnd.getDate() + 1);
+  const viewEnd = addDays(new Date(`${visibleDates[visibleDates.length - 1]}T00:00:00`), 1);
   const visibleDateIndex = new Map(visibleDates.map((date, index) => [date, index]));
   const visibleItems = todoTrackerFilterItems(data.items, visibleDateIndex);
   if (todoTrackerSelectedId && !visibleItems.some((item) => item.id === todoTrackerSelectedId)) {
@@ -1355,8 +1354,7 @@ function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
     const lifecycleEnd = item.endedAt ? new Date(item.endedAt) : new Date();
     const lifecycleDates = visibleDates.map((date, day) => {
       const dayStart = new Date(`${date}T00:00:00`);
-      const dayEnd = new Date(dayStart);
-      dayEnd.setDate(dayEnd.getDate() + 1);
+      const dayEnd = addDays(dayStart, 1);
       return lifecycleStart < dayEnd && lifecycleEnd > dayStart ? { date, day } : null;
     }).filter(Boolean);
     const lifecycleCells = lifecycleDates.map(({ date, day }) => `<span class="todo-tracker-lifecycle" style="--todo-day:${day}" title="${translateText('report.opened')} ${todoTrackerDateTime(item.openedAt)} · ${translateText('report.closed')} ${todoTrackerDateTime(item.endedAt)}"></span>`).join('');

@@ -10,23 +10,32 @@ export type TreeNode = Project & { depth: number; path: string[] };
 
 export function childrenOf(projects: Project[], parentId: string | null = null): Project[] {
   return projects
-    .filter((p) => (p.parentId ?? null) === parentId)
+    .filter((p) => (p.parentId || null) === parentId)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** 父專案不存在或互相掛成迴圈的專案當成最上層顯示，不然會從畫面上消失 */
 export function flattenTree(
   projects: Project[],
   { includeArchived = true, root = null as string | null } = {},
 ): TreeNode[] {
   const out: TreeNode[] = [];
-  const walk = (parentId: string | null, depth: number, path: string[]) => {
-    for (const p of childrenOf(projects, parentId)) {
-      if (!includeArchived && p.archivedAt) continue; // 整棵子樹一起跳過
-      out.push({ ...p, depth, path });
-      walk(p.id, depth + 1, [...path, p.name]);
-    }
+  const seen = new Set<string>();
+  const ids = new Set(projects.map((p) => p.id));
+  const visit = (p: Project, depth: number, path: string[]) => {
+    if (seen.has(p.id)) return;
+    seen.add(p.id);
+    if (!includeArchived && p.archivedAt) return; // 整棵子樹一起跳過
+    out.push({ ...p, depth, path });
+    for (const c of childrenOf(projects, p.id)) visit(c, depth + 1, [...path, p.name]);
   };
-  walk(root, 0, []);
+  if (root !== null) {
+    for (const c of childrenOf(projects, root)) visit(c, 0, []);
+    return out;
+  }
+  const byName = (a: Project, b: Project) => a.name.localeCompare(b.name);
+  projects.filter((p) => !p.parentId || !ids.has(p.parentId)).sort(byName).forEach((p) => visit(p, 0, []));
+  projects.filter((p) => !seen.has(p.id)).sort(byName).forEach((p) => visit(p, 0, []));
   return out;
 }
 
@@ -34,7 +43,7 @@ export function descendantIds(projects: Project[], id: string): Set<string> {
   const set = new Set<string>();
   const walk = (pid: string) => {
     for (const c of projects) {
-      if ((c.parentId ?? null) === pid && !set.has(c.id)) {
+      if ((c.parentId || null) === pid && !set.has(c.id)) {
         set.add(c.id);
         walk(c.id);
       }
@@ -94,7 +103,7 @@ export function rollup(
     memo.set(id, 0); // 先佔位，資料若有迴圈也不會無限遞迴
     let sum = ownSec.get(id) ?? 0;
     for (const c of projects) {
-      if ((c.parentId ?? null) === id) sum += totalOf(c.id);
+      if ((c.parentId || null) === id) sum += totalOf(c.id);
     }
     memo.set(id, sum);
     return sum;

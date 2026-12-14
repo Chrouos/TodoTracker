@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activeRange,
+  addDays,
+  fmtDate,
+  fmtHM,
+  splitEntryByDay,
+  startOfDay,
   clipEntryToRange,
   currentWeekDateRange,
   runningSecondsSince,
@@ -13,8 +18,8 @@ import {
 
 test('range helpers include and clip overnight work by the selected local window', () => {
   const overnight = {
-    startedAt: '2026-08-10T23:30:00+08:00',
-    endedAt: '2026-08-11T01:30:00+08:00',
+    startedAt: wall('2026-08-10T23:30:00'),
+    endedAt: wall('2026-08-11T01:30:00'),
   };
   const dayAfter = new Date(2026, 7, 11);
   const nextDay = new Date(2026, 7, 12);
@@ -68,6 +73,9 @@ test('localDateRange rejects incomplete and reversed ranges', () => {
 
 import { idleDetectionSeconds, idleStartedAt } from './time.js';
 
+// 測試寫的是本機牆上時間，換算成 ISO 才能在任何時區跑（CI 也會用其他 TZ 跑）
+const wall = (local) => new Date(local).toISOString();
+
 test('idle time starts when activity stopped, not when Chrome noticed', () => {
   const now = new Date('2026-12-10T08:30:00Z');
   assert.equal(idleStartedAt('idle', now, 900), '2026-12-10T08:15:00.000Z');
@@ -79,4 +87,28 @@ test('idle detection uses the configured minutes with Chrome\'s 15 second minimu
   assert.equal(idleDetectionSeconds(15), 900);
   assert.equal(idleDetectionSeconds(0), 15);
   assert.equal(idleDetectionSeconds(undefined), 15);
+});
+
+test('day boundaries stay at local midnight where DST starts at midnight (Chile)', () => {
+  const previous = process.env.TZ;
+  process.env.TZ = 'America/Santiago';
+  try {
+    // 2026-09-06 的 00:00 不存在，那天從 01:00 開始；隔天要回到 00:00，不能沿用 01:00
+    const skipDay = startOfDay(new Date(2026, 8, 6, 12));
+    assert.equal(addDays(skipDay, 1).getHours(), 0);
+    const start = new Date(2026, 8, 6, 1);
+    const entry = { startedAt: start.toISOString(), endedAt: new Date(start.getTime() + 25 * 3600e3).toISOString() };
+    const parts = splitEntryByDay(entry);
+    assert.deepEqual(parts.map((part) => part.seconds), [23 * 3600, 2 * 3600]);
+    assert.deepEqual(parts.map((part) => fmtDate(part.startedAt)), ['2026-09-06', '2026-09-07']);
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
+test('fmtHM carries 59.5 minutes or more into the hour', () => {
+  assert.equal(fmtHM(3570), '1h 00m');
+  assert.equal(fmtHM(7199), '2h 00m');
+  assert.equal(fmtHM(3569), '59m');
 });

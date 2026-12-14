@@ -8,6 +8,12 @@ on:
 jobs:
   extension:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 時間邏輯都用本機時區：台北、有夏令時間的紐約、午夜切換夏令時間的智利、極端的 UTC+14
+        tz: [Asia/Taipei, America/New_York, America/Santiago, Pacific/Kiritimati]
+    env:
+      TZ: ${{ matrix.tz }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,6 +23,11 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        tz: [Asia/Taipei, America/New_York, America/Santiago, Pacific/Kiritimati]
+    env:
+      TZ: ${{ matrix.tz }}
     defaults:
       run:
         working-directory: web

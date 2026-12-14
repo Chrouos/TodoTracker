@@ -16,10 +16,9 @@ function localDayStart(value: DateLike): Date {
   return new Date(year, month - 1, day);
 }
 
+// 不用 setDate：午夜切換夏令時間的那天從 01:00 開始，setDate 會把 01:00 帶到隔天
 function nextDay(date: Date): Date {
-  const next = new Date(date);
-  next.setDate(next.getDate() + 1);
-  return next;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
 }
 
 function validEntry(entry: Pick<Entry, 'startedAt' | 'endedAt' | 'deletedAt'>): { start: Date; end: Date } | null {

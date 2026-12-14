@@ -87,7 +87,8 @@ assert.match(dueLabel({ dueDelta: 0 }, false, 'ja'), /期限/);
 assert.match(stampLabel('2026-08-01T09:00:00.000Z', 'en'), /2026/);
 assert.match(buildSummary({
   dates: ['2026-08-01'],
-  entries: [{ startedAt: '2026-08-01T09:00:00.000Z', endedAt: '2026-08-01T10:00:00.000Z', description: 'Plan' }],
+  // 摘要依本機日期分組，用本機時間建資料
+  entries: [{ startedAt: new Date(2026, 7, 1, 9).toISOString(), endedAt: new Date(2026, 7, 1, 10).toISOString(), description: 'Plan' }],
   projects: [],
   locale: 'en',
 }), /Work summary/);

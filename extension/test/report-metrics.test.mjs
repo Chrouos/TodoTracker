@@ -17,8 +17,8 @@ const entry = (overrides = {}) => ({
   tagIds: [],
   description: '',
   notes: '',
-  startedAt: '2026-08-20T23:30:00+08:00',
-  endedAt: '2026-08-21T01:30:00+08:00',
+  startedAt: wall('2026-08-20T23:30:00'),
+  endedAt: wall('2026-08-21T01:30:00'),
   deletedAt: null,
   ...overrides,
 });
@@ -31,14 +31,14 @@ test('overlapSeconds splits an overnight entry at local day boundaries', () => {
 
 test('buildReportQuality counts unclassified work and overdue Todos', () => {
   const entries = [
-    entry({ id: 'unclassified', endedAt: '2026-08-20T23:45:00+08:00' }),
+    entry({ id: 'unclassified', endedAt: wall('2026-08-20T23:45:00') }),
     entry({
       id: 'linked', projectId: 'p1', taskId: 't1', notes: 'done',
-      startedAt: '2026-08-21T09:00:00+08:00', endedAt: '2026-08-21T11:00:00+08:00',
+      startedAt: wall('2026-08-21T09:00:00'), endedAt: wall('2026-08-21T11:00:00'),
     }),
     entry({
       id: 'no-notes', projectId: 'p1',
-      startedAt: '2026-08-21T13:00:00+08:00', endedAt: '2026-08-21T14:00:00+08:00',
+      startedAt: wall('2026-08-21T13:00:00'), endedAt: wall('2026-08-21T14:00:00'),
     }),
   ];
   const tasks = [
@@ -56,13 +56,13 @@ test('buildReportQuality counts unclassified work and overdue Todos', () => {
 
 test('buildProjectTaskMetrics reports completion, work, and overdue state by project', () => {
   const tasks = [
-    { id: 't1', projectId: 'p1', status: 'done', openedAt: '2026-08-18T09:00:00+08:00', completedAt: '2026-08-20T09:00:00+08:00', dueDate: '2026-08-21' },
-    { id: 't2', projectId: 'p1', status: 'todo', openedAt: '2026-08-19T09:00:00+08:00', completedAt: null, dueDate: '2026-08-20' },
+    { id: 't1', projectId: 'p1', status: 'done', openedAt: wall('2026-08-18T09:00:00'), completedAt: wall('2026-08-20T09:00:00'), dueDate: '2026-08-21' },
+    { id: 't2', projectId: 'p1', status: 'todo', openedAt: wall('2026-08-19T09:00:00'), completedAt: null, dueDate: '2026-08-20' },
   ];
   const entries = [
-    entry({ id: 'work-1', projectId: 'p1', taskId: 't1', startedAt: '2026-08-20T10:00:00+08:00', endedAt: '2026-08-20T12:00:00+08:00' }),
-    entry({ id: 'work-2', projectId: 'p1', taskId: 't2', startedAt: '2026-08-21T10:00:00+08:00', endedAt: '2026-08-21T11:00:00+08:00' }),
-    entry({ id: 'work-direct', projectId: 'p1', startedAt: '2026-08-21T11:00:00+08:00', endedAt: '2026-08-21T12:00:00+08:00' }),
+    entry({ id: 'work-1', projectId: 'p1', taskId: 't1', startedAt: wall('2026-08-20T10:00:00'), endedAt: wall('2026-08-20T12:00:00') }),
+    entry({ id: 'work-2', projectId: 'p1', taskId: 't2', startedAt: wall('2026-08-21T10:00:00'), endedAt: wall('2026-08-21T11:00:00') }),
+    entry({ id: 'work-direct', projectId: 'p1', startedAt: wall('2026-08-21T11:00:00'), endedAt: wall('2026-08-21T12:00:00') }),
   ];
 
   assert.deepEqual(buildProjectTaskMetrics(tasks, entries, '2026-08-21'), [{
@@ -149,6 +149,9 @@ test('dailyGoalProgress is off when no goal is set', () => {
 });
 
 import { buildTagShare, findUntrackedGaps, matchesReportFilter, NO_TAG } from '../src/lib/report-metrics.js';
+
+// 測試寫的是本機牆上時間，換算成 ISO 才能在任何時區跑（CI 也會用其他 TZ 跑）
+const wall = (local) => new Date(local).toISOString();
 
 test('report filter matches project scope and tags', () => {
   const scope = new Set(['web', 'web-child']);

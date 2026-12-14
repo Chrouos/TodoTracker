@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { dailySeries, durationOfEntry, fmtDate } from '../src/lib/time.js';
 import { comparisonBounds, deltaPercent, reportRangeBounds, shiftRangeAnchor, trendDateBounds } from '../src/lib/report-range.js';
 
+// 測試寫的是本機牆上時間，換算成 ISO 才能在任何時區跑（CI 也會用其他 TZ 跑）
+const wall = (local) => new Date(local).toISOString();
+
 const formatBounds = ({ from, to }) => ({ from: fmtDate(from), to: fmtDate(to) });
 
 test('report quick ranges have exclusive end boundaries', () => {
@@ -35,8 +38,8 @@ test('week trend bounds stop at today instead of showing future dates', () => {
 test('dailySeries splits overnight entries across the local dates they touch', () => {
   const result = dailySeries([
     {
-      startedAt: '2026-08-20T23:30:00+08:00',
-      endedAt: '2026-08-21T01:30:00+08:00',
+      startedAt: wall('2026-08-20T23:30:00'),
+      endedAt: wall('2026-08-21T01:30:00'),
     },
   ], new Date(2026, 7, 20), new Date(2026, 7, 21), durationOfEntry);
 

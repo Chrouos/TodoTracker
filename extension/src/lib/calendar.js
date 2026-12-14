@@ -1,4 +1,4 @@
-import { fmtDate, startOfWeek, daysBetween } from './time.js';
+import { addDays, fmtDate, startOfWeek, daysBetween } from './time.js';
 
 export class CalendarValidationError extends Error {
   constructor(code, field) {
@@ -61,14 +61,13 @@ export function calendarRange(view, date, weekStartsOn = 1) {
     next.setMonth(next.getMonth() + 1);
     from = startOfWeek(from, weekStartsOn);
     to = startOfWeek(next, weekStartsOn);
-    if (+to !== +next) to.setDate(to.getDate() + 7);
+    if (+to !== +next) to = addDays(to, 7);
   } else {
     if (view === 'week') from = startOfWeek(from, weekStartsOn);
-    to = new Date(from);
-    to.setDate(to.getDate() + (view === 'day' ? 1 : 7));
+    to = addDays(from, view === 'day' ? 1 : 7);
   }
   const dates = [];
-  for (const cursor = new Date(from); cursor < to; cursor.setDate(cursor.getDate() + 1)) dates.push(fmtDate(cursor));
+  for (let cursor = from; cursor < to; cursor = addDays(cursor, 1)) dates.push(fmtDate(cursor));
   return { from, to, dates };
 }
 

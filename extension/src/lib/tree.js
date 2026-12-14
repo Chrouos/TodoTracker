@@ -12,17 +12,29 @@ export function childrenOf(projects, parentId = null) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** 深度優先攤平成清單，每筆帶 depth 與 path（祖先名稱陣列） */
+/**
+ * 深度優先攤平成清單，每筆帶 depth 與 path（祖先名稱陣列）。
+ * 父專案不存在（舊備份、手動改過的資料）或互相掛成迴圈的專案當成最上層顯示，
+ * 不然它和記在上面的時數會從畫面上消失。
+ */
 export function flattenTree(projects, { includeArchived = true, root = null } = {}) {
   const out = [];
-  const walk = (parentId, depth, path) => {
-    for (const p of childrenOf(projects, parentId)) {
-      if (!includeArchived && p.archivedAt) continue; // 整棵子樹一起跳過
-      out.push({ ...p, depth, path });
-      walk(p.id, depth + 1, [...path, p.name]);
-    }
+  const seen = new Set();
+  const ids = new Set(projects.map((p) => p.id));
+  const visit = (p, depth, path) => {
+    if (seen.has(p.id)) return;
+    seen.add(p.id);
+    if (!includeArchived && p.archivedAt) return; // 整棵子樹一起跳過
+    out.push({ ...p, depth, path });
+    for (const c of childrenOf(projects, p.id)) visit(c, depth + 1, [...path, p.name]);
   };
-  walk(root, 0, []);
+  if (root !== null) {
+    for (const c of childrenOf(projects, root)) visit(c, 0, []);
+    return out;
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  projects.filter((p) => !p.parentId || !ids.has(p.parentId)).sort(byName).forEach((p) => visit(p, 0, []));
+  projects.filter((p) => !seen.has(p.id)).sort(byName).forEach((p) => visit(p, 0, []));
   return out;
 }
 
