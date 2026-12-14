@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setup, eventually } from './calendar-browser-harness.mjs';
+import { storedEntries } from './storage-fake.mjs';
 
 test('web note drafts stay with their owner when another interface starts a timer', async t => {
   const { page, context, storage } = await setup(t);
@@ -36,7 +37,7 @@ test('web note drafts stay with their owner when another interface starts a time
   assert.notEqual(storage.timer.notes, 'A late notes extra');
   await web.locator('.timer-panel > button').click();
   await eventually(() => !storage.timer);
-  assert.notEqual(storage.entries.find(entry => entry.id === secondId).notes, 'A late notes extra');
-  assert.match(storage.entries.find(entry => entry.id === firstId).notes, /^A late notes/);
+  assert.notEqual(storedEntries(storage).find(entry => entry.id === secondId).notes, 'A late notes extra');
+  assert.match(storedEntries(storage).find(entry => entry.id === firstId).notes, /^A late notes/);
   assert.deepEqual(errors, []);
 });

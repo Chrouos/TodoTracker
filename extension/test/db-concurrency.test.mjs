@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { pick, drop, storedEntries } from './storage-fake.mjs';
 
 // Every read and write yields, so unlocked read-modify-write cycles would overlap.
 const storage = {};
@@ -7,9 +8,9 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 globalThis.chrome = {
   storage: {
     local: {
-      async get(key) { await tick(); return { [key]: structuredClone(storage[key]) }; },
+      async get(key) { await tick(); return structuredClone(pick(storage, key)); },
       async set(patch) { await tick(); Object.assign(storage, structuredClone(patch)); },
-      async remove(key) { await tick(); delete storage[key]; },
+      async remove(key) { await tick(); drop(storage, key); },
     },
   },
 };

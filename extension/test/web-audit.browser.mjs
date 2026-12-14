@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { storedEntries } from './storage-fake.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -81,9 +82,14 @@ test('web: a deleted entry comes back with Undo', async () => {
   const row = page.locator('.item', { hasText: '早上' }).first();
   await row.getByRole('button', { name: '刪除' }).click();
   await page.locator('.app-toast').getByRole('button', { name: '復原' }).click();
-  await page.waitForFunction(async () => true);
-  const { entries } = await worker.evaluate(() => chrome.storage.local.get('entries'));
-  assert.equal(entries.find((e) => e.id === '早上').deletedAt, null);
+  // 復原是另一個 RPC，要等它寫完；等不到就是真的沒復原
+  let restored;
+  for (let i = 0; i < 50; i += 1) {
+    restored = storedEntries(await worker.evaluate(() => chrome.storage.local.get(null))).find((e) => e.id === '早上');
+    if (restored.deletedAt === null) break;
+    await page.waitForTimeout(100);
+  }
+  assert.equal(restored.deletedAt, null);
   assert.deepEqual(problems, []);
   await page.close();
 });

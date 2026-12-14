@@ -69,6 +69,7 @@ async function ensureSchedAlarm() {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
+  await db.migrateEntryStorage(); // 舊版單一 entries key 搬到按月存
   await ensureSchedAlarm();
   await sync();
 });

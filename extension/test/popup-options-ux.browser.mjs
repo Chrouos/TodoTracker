@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { storedEntries, seedEntries } from './storage-fake.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -78,7 +79,7 @@ async function open(url, storage, viewport = { width: 380, height: 600 }, { now 
     return structuredClone(Object.fromEntries(keys.map((name) => [name, storage[name]])));
   });
   await context.exposeBinding('__set', (_, patch) => { Object.assign(storage, patch); });
-  await context.exposeBinding('__remove', (_, key) => { delete storage[key]; });
+  await context.exposeBinding('__remove', (_, key) => { for (const k of [].concat(key)) delete storage[k]; });
   await context.exposeBinding('__clear', () => { Object.keys(storage).forEach((key) => delete storage[key]); });
   await context.addInitScript(() => {
     const listeners = [];
@@ -162,7 +163,7 @@ test('popup: text written after stopping survives closing the popup', async () =
 
   await page.locator('#logSave').click();
   await page.waitForFunction(() => document.getElementById('logBox').hidden);
-  assert.equal(storage.entries.find((entry) => entry.id === 'run').notes, 'written after stop');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'run').notes, 'written after stop');
   assert.equal(storage.logDraft, undefined);
   await context.close();
 });
@@ -175,7 +176,7 @@ test('popup: skipping a written log discards the draft', async () => {
   await page.locator('#logSkip').click();
   await page.waitForFunction(() => document.getElementById('logBox').hidden);
   assert.equal(storage.logDraft, undefined);
-  assert.equal(storage.entries.find((entry) => entry.id === 'run').notes, '');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'run').notes, '');
   await context.close();
 });
 
@@ -187,7 +188,7 @@ test('popup: logging another entry saves the unfinished draft first', async () =
   await page.locator('#recent .item[data-entry="e1"]').hover();
   await page.locator('[data-log="e1"]').click();
   await page.waitForFunction(() => document.getElementById('logText').value === '');
-  assert.equal(storage.entries.find((entry) => entry.id === 'run').notes, 'kept for run');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'run').notes, 'kept for run');
   assert.equal(storage.logDraft, undefined);
   await context.close();
 });
@@ -248,7 +249,7 @@ test('options: changes made elsewhere reach every list without touching forms', 
   await page.locator('#tdTitle').fill('half typed');
 
   storage.tasks.push({ id: 'new', title: 'From popup', projectId: 'web', status: 'todo', priority: 'normal', openedAt: ago(1), createdAt: ago(1), sortOrder: 9 });
-  storage.entries.push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Stopped in popup', notes: '', tagIds: [], startedAt: ago(70), endedAt: ago(10), createdAt: ago(70), deletedAt: null });
+  storedEntries(storage).push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Stopped in popup', notes: '', tagIds: [], startedAt: ago(70), endedAt: ago(10), createdAt: ago(70), deletedAt: null });
   await page.evaluate(() => window.__storageChanged(['tasks', 'entries']));
 
   await page.locator('#todoList', { hasText: 'From popup' }).waitFor();
@@ -286,12 +287,12 @@ test('options: a deleted entry can be restored from the toast', async () => {
   await page.locator('[data-tab="entries"]').click();
   await page.locator('[data-del-e="e1"]').click({ force: true });
   await page.locator('#appToast .app-toast-action').waitFor();
-  assert.ok(storage.entries.find((entry) => entry.id === 'e1').deletedAt);
+  assert.ok(storedEntries(storage).find((entry) => entry.id === 'e1').deletedAt);
   assert.doesNotMatch(await page.locator('#entryList').textContent(), /First entry/);
 
   await page.locator('#appToast .app-toast-action').click();
   await page.locator('#entryList', { hasText: 'First entry' }).waitFor();
-  assert.equal(storage.entries.find((entry) => entry.id === 'e1').deletedAt, null);
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'e1').deletedAt, null);
   await context.close();
 });
 
@@ -359,7 +360,7 @@ test('options: the report steps through past periods', async () => {
   lastWeekDay.setHours(9, 0, 0, 0);
   const iso = (date) => date.toISOString();
   const storage = seed();
-  storage.entries.push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: null, description: 'Last week work', notes: '', tagIds: [], startedAt: iso(lastWeekDay), endedAt: iso(new Date(lastWeekDay.getTime() + 3600000)), createdAt: iso(lastWeekDay), deletedAt: null });
+  storedEntries(storage).push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: null, description: 'Last week work', notes: '', tagIds: [], startedAt: iso(lastWeekDay), endedAt: iso(new Date(lastWeekDay.getTime() + 3600000)), createdAt: iso(lastWeekDay), deletedAt: null });
   const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
   assert.equal(await page.locator('#rangeNext').isDisabled(), true);
   const current = await page.locator('#rangeStepLabel').textContent();
@@ -537,7 +538,7 @@ test('options: clearing all data downloads a backup, and declining keeps everyth
 
 test('options: reminds about old unbacked data until backed up or snoozed', async () => {
   const storage = seed();
-  storage.entries[0].startedAt = ago(30 * 24 * 60);
+  storedEntries(storage)[0].startedAt = ago(30 * 24 * 60);
   const { context, page } = await open(OPTIONS, storage, { width: 1280, height: 860 });
   await page.locator('#backupBanner').waitFor();
   await page.locator('#backupBannerLater').click();
@@ -614,7 +615,7 @@ test('options: notes typed before starting are kept, later edits saved, and stop
   await page.locator('#mgTimerToggle').click();
   await page.waitForFunction(() => !document.getElementById('managementTimer').classList.contains('is-running'));
   assert.equal(await notes.inputValue(), '');
-  assert.equal(storage.entries.find((entry) => entry.id === entryId).notes, 'before start after');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === entryId).notes, 'before start after');
 
   await page.locator('#mgTimerToggle').click();
   await page.waitForFunction(() => document.getElementById('managementTimer').classList.contains('is-running'));
@@ -697,10 +698,10 @@ const reportSeed = () => {
   const at = (h, m = 0) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m).toISOString();
   storage.projects.push({ id: 'ops', name: 'Ops', color: '#c25b3c', notes: [] });
   storage.tags = [{ id: 'meet', name: 'Meeting', color: '#8a5cc2' }, { id: 'dev', name: 'Dev', color: '#3c8a5c' }];
-  storage.entries = [
+  seedEntries(storage, [
     { id: 'a', clientEntryId: 'a', projectId: 'web', taskId: null, description: 'Build', notes: '', tagIds: ['dev'], startedAt: at(0, 10), endedAt: at(1, 10), createdAt: at(1, 10), deletedAt: null },
     { id: 'b', clientEntryId: 'b', projectId: 'ops', taskId: null, description: 'Standup', notes: '', tagIds: ['meet'], startedAt: at(2, 10), endedAt: at(2, 40), createdAt: at(2, 40), deletedAt: null },
-  ];
+  ]);
   return storage;
 };
 
@@ -739,7 +740,7 @@ test('options: untracked gaps today open a prefilled entry and can be hidden', a
 
 test('options: a Todo estimate is saved in minutes, shown on the row and kept by other edits', async () => {
   const storage = seed();
-  storage.entries.push({ id: 'w1', clientEntryId: 'w1', projectId: 'web', taskId: 'parent', description: 'Work', notes: '', tagIds: [], startedAt: ago(200), endedAt: ago(110), createdAt: ago(110), deletedAt: null });
+  storedEntries(storage).push({ id: 'w1', clientEntryId: 'w1', projectId: 'web', taskId: 'parent', description: 'Work', notes: '', tagIds: [], startedAt: ago(200), endedAt: ago(110), createdAt: ago(110), deletedAt: null });
   const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
   await page.locator('[data-tab="todos"]').click();
   await page.locator('#todoList [data-edit-t="parent"]').click();
@@ -769,7 +770,7 @@ test('popup: a running Todo with an estimate shows time used against it', async 
   const storage = { ...seed(), timer: running({ taskId: 'parent', startedAt: ago(30) }) };
   storage.tasks[0].estimateMinutes = 120;
   // 很久以前的紀錄也要算進已用時間，不能只看 popup 載入的本週紀錄
-  storage.entries.push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: 'parent', description: 'Old', notes: '', tagIds: [], startedAt: ago(60 * 24 * 30 + 60), endedAt: ago(60 * 24 * 30), createdAt: ago(60 * 24 * 30), deletedAt: null });
+  storedEntries(storage).push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: 'parent', description: 'Old', notes: '', tagIds: [], startedAt: ago(60 * 24 * 30 + 60), endedAt: ago(60 * 24 * 30), createdAt: ago(60 * 24 * 30), deletedAt: null });
   const { context, page, errors } = await open(POPUP, storage);
   assert.equal(await page.locator('#estimateLine').isVisible(), true);
   assert.match(await page.locator('#estimateText').textContent(), /已用 1 小時 30 分／預估 2 小時 00 分/);
@@ -816,7 +817,7 @@ test('options: notification settings save, and the test button reports a blocked
 test('options: editing an entry can change its tags and keeps tags it does not show', async () => {
   const storage = seed();
   storage.tags = [{ id: 'dev', name: 'Dev', color: '#2f8f5b' }, { id: 'meet', name: 'Meeting', color: '#7a5bd6' }];
-  storage.entries[0].tagIds = ['dev', 'gone'];
+  storedEntries(storage)[0].tagIds = ['dev', 'gone'];
   const { context, page, errors } = await open(`${OPTIONS}#entries`, storage, { width: 1280, height: 860 });
   await page.locator('[data-edit-e="e1"]').click();
   assert.equal(await page.locator('[data-entry-tag="dev"]').getAttribute('aria-pressed'), 'true');
@@ -824,8 +825,8 @@ test('options: editing an entry can change its tags and keeps tags it does not s
   await page.locator('[data-entry-tag="dev"]').click();
   await page.locator('[data-entry-tag="meet"]').click();
   await page.locator('#entrySave').click();
-  for (let i = 0; i < 50 && !storage.entries[0].tagIds.includes('meet'); i += 1) await page.waitForTimeout(50);
-  assert.deepEqual(storage.entries[0].tagIds, ['gone', 'meet']);
+  for (let i = 0; i < 50 && !storedEntries(storage)[0].tagIds.includes('meet'); i += 1) await page.waitForTimeout(50);
+  assert.deepEqual(storedEntries(storage)[0].tagIds, ['gone', 'meet']);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -846,11 +847,11 @@ test('options: project actions are labelled in words and an archived project off
 
 test('options: a Todo\'s worked time includes the timer running on it', async () => {
   const storage = { ...seed(), timer: running({ taskId: 'parent', startedAt: ago(45) }) };
-  storage.entries.push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: 'parent', description: 'Earlier', notes: '', tagIds: [], startedAt: ago(120), endedAt: ago(90), createdAt: ago(120), deletedAt: null });
+  storedEntries(storage).push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: 'parent', description: 'Earlier', notes: '', tagIds: [], startedAt: ago(120), endedAt: ago(90), createdAt: ago(120), deletedAt: null });
   const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
   const row = page.locator('#todoList [data-edit-t="parent"]').locator('xpath=ancestor::*[contains(@class,"todo-card") or contains(@class,"row-item")][1]');
   assert.match(await row.locator('.activity-duration').first().textContent(), /1 小時 15 分|1h 15m/);
-  assert.equal(storage.entries.length, 2, 'the running time is not written as an entry');
+  assert.equal(storedEntries(storage).length, 2, 'the running time is not written as an entry');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -859,7 +860,7 @@ test('popup: an entry across midnight counts only its part today', async () => {
   const storage = seed();
   const now = new Date(); now.setHours(15, 0, 0, 0);
   const at = (dayOffset, h, m) => { const d = new Date(now); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
-  storage.entries = [{ id: 'night', clientEntryId: 'night', projectId: 'web', taskId: null, description: 'Night', notes: '', tagIds: [], startedAt: at(-1, 23, 30), endedAt: at(0, 0, 30), createdAt: at(0, 0, 30), deletedAt: null }];
+  seedEntries(storage, [{ id: 'night', clientEntryId: 'night', projectId: 'web', taskId: null, description: 'Night', notes: '', tagIds: [], startedAt: at(-1, 23, 30), endedAt: at(0, 0, 30), createdAt: at(0, 0, 30), deletedAt: null }]);
   const { context, page, errors } = await open(POPUP, storage, undefined, { now });
   assert.equal(await page.locator('#stToday').textContent(), '0 小時 30 分');
   assert.equal(await page.locator('#stCount').textContent(), '1');
@@ -990,8 +991,8 @@ test('options: project notes open a composer on demand, pin, search and fold lon
 test('options: the entry list filters by tag, including entries without tags', async () => {
   const storage = seed();
   storage.tags = [{ id: 'dev', name: 'Dev', color: '#2f8f5b' }];
-  storage.entries[0].tagIds = ['dev'];
-  storage.entries.push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Untagged entry', notes: '', tagIds: [], startedAt: ago(30), endedAt: ago(20), createdAt: ago(30), deletedAt: null });
+  storedEntries(storage)[0].tagIds = ['dev'];
+  storedEntries(storage).push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Untagged entry', notes: '', tagIds: [], startedAt: ago(30), endedAt: ago(20), createdAt: ago(30), deletedAt: null });
   const { context, page, errors } = await open(`${OPTIONS}#entries`, storage, { width: 1280, height: 860 });
   const rows = () => page.locator('#entryList .entry-row').evaluateAll((items) => items.map((item) => item.dataset.entryId));
   assert.deepEqual(await rows(), ['e1', 'e2']);
@@ -1013,8 +1014,8 @@ test('options: settings show how much local storage is used', async () => {
 
 test('options: a long note inside a folded Todo work log gets its expand control when opened', async () => {
   const storage = seed();
-  storage.entries[0].taskId = 'parent';
-  storage.entries[0].notes = Array.from({ length: 60 }, (_, i) => `- line ${i}`).join('\n');
+  storedEntries(storage)[0].taskId = 'parent';
+  storedEntries(storage)[0].notes = Array.from({ length: 60 }, (_, i) => `- line ${i}`).join('\n');
   const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
   const log = page.locator('details.todo-worklog').first();
   assert.equal(await log.locator('[data-markdown-toggle]').count(), 0, 'not measured while folded');

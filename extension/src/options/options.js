@@ -3298,7 +3298,7 @@ function scheduleDataRefresh() {
   }, 60);
 }
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ['calendarPlans', 'projects', 'tags', 'tasks', 'entries', 'schedules', 'timer', 'settings'].some(key => key in changes)) scheduleDataRefresh();
+  if (area === 'local' && Object.keys(changes).some((key) => db.isEntryStorageKey(key) || ['calendarPlans', 'projects', 'tags', 'tasks', 'schedules', 'timer', 'settings'].includes(key))) scheduleDataRefresh();
 });
 window.addEventListener('focus', scheduleDataRefresh);
 document.addEventListener('focusout', () => { if (listRefreshDeferred) scheduleDataRefresh(); });

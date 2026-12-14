@@ -8,10 +8,11 @@ export function removeProjectData(id, { projects, tasks, entries }) {
         ? { ...project, parentId: target?.parentId || null }
         : project),
     tasks: tasks.filter((task) => task.projectId !== id),
-    entries: entries.map((entry) => ({
+    // 沒受影響的紀錄沿用原物件，按月存時那些月份就不用重寫
+    entries: entries.map((entry) => entry.projectId === id || deletedTaskIds.has(entry.taskId) ? {
       ...entry,
       projectId: entry.projectId === id ? null : entry.projectId,
       taskId: deletedTaskIds.has(entry.taskId) ? null : entry.taskId,
-    })),
+    } : entry),
   };
 }

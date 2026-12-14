@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { storedEntries } from './storage-fake.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -60,7 +61,7 @@ async function open(storage) {
     return structuredClone(Object.fromEntries(keys.map((name) => [name, storage[name]])));
   });
   await context.exposeBinding('__set', (_, patch) => { Object.assign(storage, patch); });
-  await context.exposeBinding('__remove', (_, key) => { delete storage[key]; });
+  await context.exposeBinding('__remove', (_, key) => { for (const k of [].concat(key)) delete storage[k]; });
   await context.addInitScript(() => {
     const event = { addListener() {}, removeListener() {} };
     window.chrome = {
@@ -232,10 +233,10 @@ test('entry actions stay visible with long notes in preview and edit mode', asyn
   await save.click();
   await page.locator('#entryDlg').waitFor({ state: 'hidden' });
   // The dialog closes before the save reaches storage.
-  for (let attempt = 0; attempt < 100 && storage.entries.find((item) => item.id === 'long').notes !== expectedNotes; attempt += 1) {
+  for (let attempt = 0; attempt < 100 && storedEntries(storage).find((item) => item.id === 'long').notes !== expectedNotes; attempt += 1) {
     await page.waitForTimeout(50);
   }
-  assert.equal(storage.entries.find((item) => item.id === 'long').notes, expectedNotes);
+  assert.equal(storedEntries(storage).find((item) => item.id === 'long').notes, expectedNotes);
 
   await page.locator('[data-edit-e="other"]').click();
   await notes.waitFor();
@@ -294,7 +295,7 @@ test('stopping a running timer saves the notes and leaves no empty preview', asy
   await page.waitForFunction(() => document.getElementById('mgTimerNotes').value === '');
   await notes.waitFor();
   assert.equal(await preview.isVisible(), false);
-  assert.ok(storage.entries.some((item) => item.notes === '**running** notes'));
+  assert.ok(storedEntries(storage).some((item) => item.notes === '**running** notes'));
   assert.deepEqual(errors, []);
   await context.close();
 });

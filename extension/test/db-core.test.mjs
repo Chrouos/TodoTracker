@@ -1,6 +1,7 @@
 // db.js 的核心寫入流程：計時、進位、閒置扣除、刪除時的關聯處理。
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
+import { storedEntries } from './storage-fake.mjs';
 
 let storage;
 globalThis.chrome = { storage: { local: {
@@ -26,14 +27,14 @@ test('stopping a timer saves one entry with its notes and clears the timer', asy
   assert.deepEqual(entry.tagIds, ['t']);
   assert.ok(Math.abs(db.durationSec(entry) - 1800) <= 2);
   assert.equal(await db.getTimer(), null);
-  assert.equal(storage.entries.length, 1);
+  assert.equal(storedEntries(storage).length, 1);
 });
 
 test('starting a timer while one runs saves the running one first', async () => {
   await db.startTimer({ description: 'First' });
   await db.patchTimer({ startedAt: minutesAgo(10) });
   await db.startTimer({ description: 'Second' });
-  assert.deepEqual(storage.entries.map((e) => e.description), ['First']);
+  assert.deepEqual(storedEntries(storage).map((e) => e.description), ['First']);
   assert.equal((await db.getTimer()).description, 'Second');
 });
 
@@ -82,8 +83,8 @@ test('deleting a Todo keeps its tracked time and detaches the running timer', as
   await db.startTimer({ taskId: task.id });
   await db.deleteTask(task.id);
   assert.equal(storage.tasks.length, 0);
-  assert.equal(storage.entries[0].taskId, null);
-  assert.ok(storage.entries[0].endedAt, 'the entry is kept');
+  assert.equal(storedEntries(storage)[0].taskId, null);
+  assert.ok(storedEntries(storage)[0].endedAt, 'the entry is kept');
   assert.equal((await db.getTimer()).taskId, null);
 });
 
@@ -94,8 +95,8 @@ test('deleting a project moves its children up and keeps entries as unclassified
   await db.upsertEntry({ projectId: mid.id, startedAt: minutesAgo(60), endedAt: minutesAgo(30) });
   await db.deleteProject(mid.id);
   assert.equal(storage.projects.find((p) => p.id === leaf.id).parentId, root.id);
-  assert.equal(storage.entries[0].projectId, null);
-  assert.equal(storage.entries.length, 1);
+  assert.equal(storedEntries(storage)[0].projectId, null);
+  assert.equal(storedEntries(storage).length, 1);
 });
 
 test('a project cannot be moved under its own descendant', async () => {
@@ -109,7 +110,7 @@ test('deleting a tag removes it from entries', async () => {
   const tag = await db.upsertTag({ name: 'Meeting' });
   await db.upsertEntry({ tagIds: [tag.id, 'other'], startedAt: minutesAgo(60), endedAt: minutesAgo(30) });
   await db.deleteTag(tag.id);
-  assert.deepEqual(storage.entries[0].tagIds, ['other']);
+  assert.deepEqual(storedEntries(storage)[0].tagIds, ['other']);
 });
 
 test('Todo dates: opened once, completed when done, cleared and counted when reopened', async () => {

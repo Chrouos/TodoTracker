@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { pick, drop, storedEntries } from './storage-fake.mjs';
 
 const storage = {};
 const delay = () => new Promise((resolve) => setTimeout(resolve, 1));
@@ -7,9 +8,9 @@ globalThis.chrome = {
   storage: {
     local: {
       // 真的 chrome.storage 是非同步的；延遲 1 毫秒，讓同時進行的讀寫會交錯
-      async get(key) { await delay(); return structuredClone({ [key]: storage[key] }); },
+      async get(key) { await delay(); return structuredClone(pick(storage, key)); },
       async set(patch) { await delay(); Object.assign(storage, structuredClone(patch)); },
-      async remove(key) { delete storage[key]; },
+      async remove(key) { drop(storage, key); },
     },
   },
 };

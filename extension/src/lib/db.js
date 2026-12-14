@@ -47,6 +47,79 @@ async function write(key, value) {
   await chrome.storage.local.set({ [key]: value });
 }
 
+/* ---------------- 時間紀錄按月分開存 ----------------
+ * 紀錄是唯一會一直長大的資料。全部放在一個 key 時，改一筆就要寫回整份
+ * （10 年約 20 MB、將近 1 秒）；按 startedAt 的 UTC 月份分到 entries:YYYY-MM，
+ * 改一筆只寫那個月。entryMonths 是月份索引；沒有索引代表還是舊版的單一 entries key，
+ * 第一次寫入時（一定在鎖裡）才搬過去並刪掉舊 key，讀取永遠不寫入。
+ * 兩種都在時（搬到一半中斷，或降版後又升回來、舊版把新紀錄寫在舊 key）以按月的為準，
+ * 舊 key 裡 id 還沒出現過的紀錄併進來，下次寫入時一起存好。
+ */
+const ENTRY_INDEX = 'entryMonths';
+const ENTRY_PREFIX = 'entries:';
+export const isEntryStorageKey = (key) => key === K.entries || key === ENTRY_INDEX || key.startsWith(ENTRY_PREFIX);
+
+export function entryMonth(entry) {
+  const time = Date.parse(entry?.startedAt);
+  return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 7) : 'none';
+}
+
+// 最近一次讀到的每月陣列；寫入時元素全部是同一批物件的月份就不用重寫
+let entryShardCache = new Map();
+
+async function readEntries() {
+  const stored = await chrome.storage.local.get([ENTRY_INDEX, K.entries]);
+  const months = stored[ENTRY_INDEX];
+  if (!Array.isArray(months)) {
+    entryShardCache = new Map();
+    return Array.isArray(stored[K.entries]) ? [...stored[K.entries]] : [];
+  }
+  const shards = months.length ? await chrome.storage.local.get(months.map((month) => ENTRY_PREFIX + month)) : {};
+  entryShardCache = new Map(months.map((month) => [month, shards[ENTRY_PREFIX + month] || []]));
+  const entries = [...entryShardCache.values()].flat();
+  if (Array.isArray(stored[K.entries]) && stored[K.entries].length) {
+    const ids = new Set(entries.map((entry) => entry.id));
+    entries.push(...stored[K.entries].filter((entry) => !ids.has(entry.id)));
+  }
+  return entries;
+}
+
+function sameShard(next, previous) {
+  return previous && previous.length === next.length && next.every((entry, index) => entry === previous[index]);
+}
+
+/** 只在鎖裡呼叫，而且呼叫前要先 readEntries()，快取才代表目前存的內容 */
+async function writeEntries(entries, extra = {}) {
+  const grouped = new Map();
+  for (const entry of entries) {
+    const month = entryMonth(entry);
+    if (!grouped.has(month)) grouped.set(month, []);
+    grouped.get(month).push(entry);
+  }
+  const stored = await chrome.storage.local.get([ENTRY_INDEX, K.entries]);
+  const previousMonths = new Set([...(Array.isArray(stored[ENTRY_INDEX]) ? stored[ENTRY_INDEX] : []), ...entryShardCache.keys()]);
+  const months = [...grouped.keys()].sort();
+  const patch = { ...extra };
+  for (const month of months) {
+    if (!sameShard(grouped.get(month), entryShardCache.get(month))) patch[ENTRY_PREFIX + month] = grouped.get(month);
+  }
+  if (!Array.isArray(stored[ENTRY_INDEX]) || stored[ENTRY_INDEX].join() !== months.join()) patch[ENTRY_INDEX] = months;
+  // 一次 set：索引和它指到的月份一起寫進去，不會出現索引指到還沒寫的月份
+  await chrome.storage.local.set(patch);
+  const stale = [...previousMonths].filter((month) => !grouped.has(month)).map((month) => ENTRY_PREFIX + month);
+  if (stored[K.entries] !== undefined) stale.push(K.entries);
+  if (stale.length) await chrome.storage.local.remove(stale);
+  entryShardCache = grouped;
+}
+
+/** 舊 entries key 還在就搬進按月存；background 安裝／更新時呼叫，沒呼叫的話第一次寫入也會搬 */
+async function migrateEntryStorage() {
+  const stored = await chrome.storage.local.get([ENTRY_INDEX, K.entries]);
+  if (stored[K.entries] === undefined) return false;
+  await writeEntries(await readEntries());
+  return true;
+}
+
 /* ---------------- settings ---------------- */
 
 export async function getSettings() {
@@ -99,11 +172,11 @@ async function upsertProject(p) {
 async function deleteProject(id) {
   const all = await read(K.projects, []);
   const tasks = await read(K.tasks, []);
-  const entries = await read(K.entries, []);
+  const entries = await readEntries();
   const next = removeProjectData(id, { projects: all, tasks, entries });
   await write(K.projects, next.projects);
   await write(K.tasks, next.tasks);
-  await write(K.entries, next.entries);
+  await writeEntries(next.entries);
   const deletedTasks = new Set(tasks.filter((task) => task.projectId === id).map((task) => task.id));
   await write(K.calendarPlans, (await listCalendarPlans()).map((plan) => ({
     ...plan, projectId: plan.projectId === id ? null : plan.projectId,
@@ -172,15 +245,16 @@ async function upsertTag(t) {
 }
 async function deleteTag(id) {
   await write(K.tags, (await read(K.tags, [])).filter((t) => t.id !== id));
-  const entries = await read(K.entries, []);
-  await write(K.entries, entries.map((e) => ({ ...e, tagIds: (e.tagIds || []).filter((x) => x !== id) })));
+  const entries = await readEntries();
+  // 沒帶這個標籤的紀錄維持原物件，對應的月份就不用重寫
+  await writeEntries(entries.map((e) => ((e.tagIds || []).includes(id) ? { ...e, tagIds: e.tagIds.filter((x) => x !== id) } : e)));
 }
 
 /* ---------------- tasks (todo) ---------------- */
 
 export async function listTasks({ projectId = null, includeDone = true } = {}) {
   let all = await read(K.tasks, []);
-  const entries = await read(K.entries, []);
+  const entries = await readEntries();
   const promoted = promoteTodoTasksWithEntries(all, entries);
   if (promoted.some((task, index) => task.status !== all[index].status)) {
     // 寫入要在鎖裡重新讀過再寫，否則會用這份舊資料蓋掉同時間其他頁面的寫入
@@ -243,8 +317,8 @@ async function upsertTask(t) {
 
 async function deleteTask(id) {
   await write(K.tasks, (await read(K.tasks, [])).filter((t) => t.id !== id));
-  const entries = await read(K.entries, []);
-  await write(K.entries, entries.map((e) => (e.taskId === id ? { ...e, taskId: null } : e)));
+  const entries = await readEntries();
+  await writeEntries(entries.map((e) => (e.taskId === id ? { ...e, taskId: null } : e)));
   await write(K.calendarPlans, (await listCalendarPlans()).map((plan) => plan.taskId === id ? { ...plan, taskId: null } : plan));
   const timer = await getTimer();
   if (timer?.taskId === id) await write(K.timer, { ...timer, taskId: null });
@@ -274,10 +348,9 @@ async function upsertCalendarPlan(input) {
 }
 
 async function deleteCalendarPlan(id) {
-  const [plans, entries, timer] = await Promise.all([listCalendarPlans(), read(K.entries, []), getTimer()]);
-  await chrome.storage.local.set({
+  const [plans, entries, timer] = await Promise.all([listCalendarPlans(), readEntries(), getTimer()]);
+  await writeEntries(entries.map((entry) => entry.planId === id ? { ...entry, planId: null } : entry), {
     [K.calendarPlans]: plans.filter((plan) => plan.id !== id),
-    [K.entries]: entries.map((entry) => entry.planId === id ? { ...entry, planId: null } : entry),
     ...(timer?.planId === id ? { [K.timer]: { ...timer, planId: null } } : {}),
   });
 }
@@ -382,7 +455,7 @@ export async function pendingReminders(now = new Date()) {
 /** 有工作紀錄的 Todo 從「待辦」升為「進行中」；在鎖裡讀寫，回傳最新的 Todo 清單 */
 async function promoteRecordedTasks() {
   const all = await read(K.tasks, []);
-  const promoted = promoteTodoTasksWithEntries(all, await read(K.entries, []));
+  const promoted = promoteTodoTasksWithEntries(all, await readEntries());
   if (promoted.some((task, index) => task.status !== all[index].status)) await write(K.tasks, promoted);
   return promoted;
 }
@@ -430,7 +503,7 @@ function fmtDateLocal(d) {
 /* ---------------- entries ---------------- */
 
 export async function listEntries({ from = null, to = null, limit = null } = {}) {
-  let all = (await read(K.entries, [])).filter((e) => !e.deletedAt);
+  let all = (await readEntries()).filter((e) => !e.deletedAt);
   if (from) all = all.filter((e) => e.startedAt >= from);
   if (to) all = all.filter((e) => e.startedAt <= to);
   all.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
@@ -438,7 +511,7 @@ export async function listEntries({ from = null, to = null, limit = null } = {})
 }
 
 async function upsertEntry(e) {
-  const all = await read(K.entries, []);
+  const all = await readEntries();
   const i = all.findIndex((x) => x.id === e.id);
   const row = {
     id: e.id || uid(),
@@ -458,7 +531,7 @@ async function upsertEntry(e) {
     synced: false,          // 之後接雲端時的離線佇列旗標
   };
   if (i >= 0) all[i] = { ...all[i], ...row }; else all.push(row);
-  await write(K.entries, all);
+  await writeEntries(all);
   if (row.taskId && !row.deletedAt) {
     const tasks = await read(K.tasks, []);
     const task = tasks.find((item) => item.id === row.taskId);
@@ -468,13 +541,13 @@ async function upsertEntry(e) {
 }
 
 async function deleteEntry(id) {
-  const all = await read(K.entries, []);
-  await write(K.entries, all.map((e) => (e.id === id ? { ...e, deletedAt: nowISO() } : e)));
+  const all = await readEntries();
+  await writeEntries(all.map((e) => (e.id === id ? { ...e, deletedAt: nowISO() } : e)));
 }
 
 async function restoreEntry(id) {
-  const all = await read(K.entries, []);
-  await write(K.entries, all.map((e) => (e.id === id ? { ...e, deletedAt: null } : e)));
+  const all = await readEntries();
+  await writeEntries(all.map((e) => (e.id === id ? { ...e, deletedAt: null } : e)));
 }
 
 /* ---------------- timer ---------------- */
@@ -625,7 +698,7 @@ export function secondsByProject(entries) {
 async function exportAll() {
   const [projects, tags, tasks, entries, schedules, settings] = await Promise.all([
     read(K.projects, []), read(K.tags, []), read(K.tasks, []),
-    read(K.entries, []), read(K.schedules, []), getSettings(),
+    readEntries(), read(K.schedules, []), getSettings(),
   ]);
   const calendarPlans = await listCalendarPlans();
   return { version: 1, exportedAt: nowISO(), projects, tags, tasks, entries, schedules, settings, calendarPlans };
@@ -680,11 +753,11 @@ async function importAll(data) {
   const settings = data.settings && typeof data.settings === 'object'
     ? { ...DEFAULT_SETTINGS, ...data.settings }
     : await getSettings();
-  await chrome.storage.local.set({
+  await readEntries(); // 讓 writeEntries 知道原本有哪些月份要清掉
+  await writeEntries((data.entries || []).map((entry) => clean(entry, true)), {
     [K.projects]: projects,
     [K.tags]: data.tags || [],
     [K.tasks]: tasks,
-    [K.entries]: (data.entries || []).map((entry) => clean(entry, true)),
     [K.calendarPlans]: calendarPlans.map((plan) => clean(plan)),
     ...(timer ? { [K.timer]: clean(timer, true) } : {}),
     [K.schedules]: schedules,
@@ -740,6 +813,7 @@ const locked_snoozeBackupReminder = locked(snoozeBackupReminder);
 const locked_importAll = locked(importAll);
 const locked_exportAll = locked(exportAll);
 const locked_markBackedUp = locked(markBackedUp);
+const locked_migrateEntryStorage = locked(migrateEntryStorage);
 export {
   locked_saveSettings as saveSettings,
   locked_upsertProject as upsertProject,
@@ -773,4 +847,5 @@ export {
   locked_importAll as importAll,
   locked_exportAll as exportAll,
   locked_markBackedUp as markBackedUp,
+  locked_migrateEntryStorage as migrateEntryStorage,
 };

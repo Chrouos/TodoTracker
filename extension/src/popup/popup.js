@@ -701,7 +701,7 @@ const scheduleRefresh = () => {
   refreshTimeout = setTimeout(refresh, 80);
 };
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ['projects', 'tags', 'tasks', 'entries', 'timer', 'settings', 'calendarPlans', 'draft'].some((key) => key in changes)) scheduleRefresh();
+  if (area === 'local' && Object.keys(changes).some((key) => db.isEntryStorageKey(key) || ['projects', 'tags', 'tasks', 'timer', 'settings', 'calendarPlans', 'draft'].includes(key))) scheduleRefresh();
 });
 document.addEventListener('focusout', () => { if (refreshDeferred) scheduleRefresh(); });
 

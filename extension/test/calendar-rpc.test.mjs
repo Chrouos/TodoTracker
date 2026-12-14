@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { pick, drop, storedEntries } from './storage-fake.mjs';
 const storage = {};
 let external;
 const event = () => ({ addListener() {} });
@@ -9,9 +10,9 @@ globalThis.chrome = {
   notifications: { onClicked: event(), onButtonClicked: event() },
   commands: { onCommand: event() },
   storage: { onChanged: event(), local: {
-    async get(key) { return structuredClone({ [key]: storage[key] }); },
+    async get(key) { return structuredClone(pick(storage, key)); },
     async set(patch) { Object.assign(storage, structuredClone(patch)); },
-    async remove(key) { delete storage[key]; },
+    async remove(key) { drop(storage, key); },
   } },
 };
 await import('../src/background.js');
@@ -41,7 +42,7 @@ test('RPC forwards timer note guards without storing transport metadata', async 
   assert.equal(storage.timer.notes, 'Saved');
   assert.equal('expectedEntryId' in storage.timer, false);
   await call('patchTimer', { notes: 'First late saved', expectedEntryId: first.entryId, noteOwnerEntryId: first.entryId });
-  assert.equal(storage.entries.find(entry => entry.id === first.entryId).notes, 'First late saved');
+  assert.equal(storedEntries(storage).find(entry => entry.id === first.entryId).notes, 'First late saved');
   assert.equal(storage.timer.notes, 'Saved');
   assert.equal('noteOwnerEntryId' in storage.timer, false);
 });
@@ -49,9 +50,9 @@ test('RPC forwards timer note guards without storing transport metadata', async 
 test('RPC lets the web restore a deleted entry and correct a running timer start', async () => {
   const entry = (await call('upsertEntry', { description: 'Undo me', startedAt: '2026-01-01T09:00:00.000Z', endedAt: '2026-01-01T10:00:00.000Z' })).data;
   await call('deleteEntry', { id: entry.id });
-  assert.ok(storage.entries.find((e) => e.id === entry.id).deletedAt);
+  assert.ok(storedEntries(storage).find((e) => e.id === entry.id).deletedAt);
   assert.equal((await call('restoreEntry', { id: entry.id })).ok, true);
-  assert.equal(storage.entries.find((e) => e.id === entry.id).deletedAt, null);
+  assert.equal(storedEntries(storage).find((e) => e.id === entry.id).deletedAt, null);
 
   await call('startTimer', {});
   const earlier = new Date(Date.now() - 3600000).toISOString();

@@ -12,6 +12,7 @@ import {
 } from '../src/lib/todo-filter.js';
 import { dueLabel, leadLabel, stampLabel } from '../src/lib/tasks.js';
 import { buildSummary } from '../src/lib/summary.js';
+import { pick, drop, storedEntries, seedEntries } from './storage-fake.mjs';
 
 assert.deepEqual(
   TODO_PRIORITIES,
@@ -103,8 +104,9 @@ const taskStorage = {};
 globalThis.chrome = {
   storage: {
     local: {
-      async get(key) { return { [key]: taskStorage[key] }; },
+      async get(key) { return pick(taskStorage, key); },
       async set(patch) { Object.assign(taskStorage, patch); },
+      async remove(key) { drop(taskStorage, key); },
     },
   },
 };
@@ -134,19 +136,19 @@ taskStorage.tasks = [
   { id: 'task-done-history', title: 'Done history', status: 'done' },
   { id: 'task-archived-history', title: 'Archived history', status: 'archived' },
 ];
-taskStorage.entries = [
+seedEntries(taskStorage, [
   { id: 'entry-history', taskId: 'task-with-history', startedAt: '2026-08-19T09:00:00.000Z' },
   { id: 'entry-deleted-history', taskId: 'task-deleted-history', deletedAt: '2026-08-19T10:00:00.000Z' },
   { id: 'entry-done-history', taskId: 'task-done-history' },
   { id: 'entry-archived-history', taskId: 'task-archived-history' },
-];
+]);
 assert.equal((await listTasks()).find((task) => task.id === 'task-with-history').status, 'doing');
 assert.equal((await listTasks()).find((task) => task.id === 'task-deleted-history').status, 'todo');
 assert.equal((await listTasks()).find((task) => task.id === 'task-done-history').status, 'done');
 assert.equal((await listTasks()).find((task) => task.id === 'task-archived-history').status, 'archived');
 
 taskStorage.tasks = [{ id: 'task-new-history', title: 'New history', status: 'todo' }];
-taskStorage.entries = [];
+seedEntries(taskStorage, []);
 await upsertEntry({
   id: 'entry-new-history',
   taskId: 'task-new-history',

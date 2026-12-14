@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
+import { pick, drop, storedEntries } from './storage-fake.mjs';
 let storage;
 globalThis.chrome = { storage: { local: {
-  async get(key) { return structuredClone({ [key]: storage[key] }); },
+  async get(key) { return structuredClone(pick(storage, key)); },
   async set(patch) { Object.assign(storage, structuredClone(patch)); },
-  async remove(key) { delete storage[key]; },
+  async remove(key) { drop(storage, key); },
 } } };
 const db = await import('../src/lib/db.js');
 let plan;
@@ -47,7 +48,7 @@ test('late notes from a previous timer cannot overwrite the new timer', async ()
   assert.equal((await db.getTimer()).notes, 'Second');
   await db.patchTimer({ notes: 'Second saved' }, { expectedEntryId: second.entryId });
   assert.equal((await db.getTimer()).notes, 'Second saved');
-  assert.equal(storage.entries[0].notes, 'First');
+  assert.equal(storedEntries(storage)[0].notes, 'First');
 });
 
 test('source links survive idle handling, rounding and task completion', async () => {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
+import { pick, drop, storedEntries, seedEntries } from './storage-fake.mjs';
 let storage;
 globalThis.chrome = { storage: { local: {
-  async get(key) { return structuredClone({ [key]: storage[key] }); },
+  async get(key) { return structuredClone(pick(storage, key)); },
   async set(patch) { Object.assign(storage, structuredClone(patch)); },
-  async remove(key) { delete storage[key]; },
+  async remove(key) { drop(storage, key); },
 } } };
 const db = await import('../src/lib/db.js');
 const input = { title: 'Independent', allDay: false, startedAt: '2026-10-20T01:00:00.000Z', endedAt: '2026-10-20T03:00:00.000Z' };
@@ -27,18 +28,18 @@ test('deleting todos and projects preserves calendar plans and tracked work', as
   const project = await db.upsertProject({ name: 'Project' });
   const task = await db.upsertTask({ title: 'Work', projectId: project.id });
   const plan = await db.upsertCalendarPlan({ ...input, projectId: project.id, taskId: task.id });
-  storage.entries = [{ id: 'e', planId: plan.id, projectId: project.id, taskId: task.id }];
+  seedEntries(storage, [{ id: 'e', planId: plan.id, projectId: project.id, taskId: task.id }]);
   storage.timer = { entryId: 'running', planId: plan.id, projectId: project.id, taskId: task.id, notes: 'Keep' };
   await db.deleteProject(project.id);
   let saved = (await db.listCalendarPlans())[0];
   assert.equal(saved.title, 'Independent');
   assert.equal(saved.taskId, null);
   assert.equal(saved.projectId, null);
-  assert.equal(storage.entries[0].id, 'e');
+  assert.equal(storedEntries(storage)[0].id, 'e');
   assert.equal(storage.timer.projectId, null);
   assert.equal(storage.timer.taskId, null);
   await db.deleteCalendarPlan(plan.id);
-  assert.equal(storage.entries[0].planId, null);
+  assert.equal(storedEntries(storage)[0].planId, null);
   assert.equal(storage.timer.planId, null);
   assert.equal(storage.timer.notes, 'Keep');
   assert.deepEqual(await db.listCalendarPlans(), []);
@@ -80,9 +81,9 @@ test('import removes dangling associations while preserving text and time', asyn
   const plan = (await db.listCalendarPlans())[0];
   assert.equal(plan.projectId, null);
   assert.equal(plan.taskId, null);
-  assert.equal(storage.entries[0].planId, null);
-  assert.equal(storage.entries[0].description, 'Keep');
-  assert.equal(storage.entries[0].startedAt, input.startedAt);
+  assert.equal(storedEntries(storage)[0].planId, null);
+  assert.equal(storedEntries(storage)[0].description, 'Keep');
+  assert.equal(storedEntries(storage)[0].startedAt, input.startedAt);
 });
 
 test('import puts projects with a missing parent or a parent cycle back at the top and drops dangling Todo links', async () => {
