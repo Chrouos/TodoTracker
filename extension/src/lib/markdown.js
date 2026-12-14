@@ -226,7 +226,8 @@ function serializeBlock(block) {
 }
 
 function serializeTableCell(inlines) { return serializeInlines(inlines).replace(/\|/g, '\\|'); }
-function isSafeUrl(url) { return /^https:\/\/[^\s]+$/i.test(url); }
+// 只允許 http／https；內網服務常常只有 http
+function isSafeUrl(url) { return /^https?:\/\/[^\s]+$/i.test(url); }
 function isHorizontalRule(line) { return /^ {0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line); }
 function startsBlock(lines, index) { return Boolean(parseMathBlock(lines, index)) || /^```([^`]*)\s*$/.test(lines[index]) || /^(#{1,6})[ \t]+/.test(lines[index]) || isTableStart(lines, index) || isHorizontalRule(lines[index]) || lines[index].startsWith('>') || Boolean(matchListItem(lines[index])); }
 function matchListItem(line) { if (typeof line !== 'string') return null; const match = line.match(/^( *)([-+*]|\d+[.)])\s+(.*)$/); return !match || match[1].length % 2 ? null : { indent: match[1].length, ordered: /^\d/.test(match[2]), content: match[3] }; }
