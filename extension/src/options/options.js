@@ -1,4 +1,5 @@
 import { groupCompletedTasks } from '../lib/workspace-history.js';
+import { orderProjectNotes } from '../lib/project-notes.js';
 import * as db from '../lib/db.js';
 import { applyTheme, normalizeTheme } from '../lib/theme.js';
 import { createCalendarController } from './calendar.js';
@@ -152,6 +153,7 @@ window.addEventListener('resize', () => {
     document.querySelectorAll('[data-markdown-preview]').forEach((preview) => {
       if (preview.offsetParent !== null) measureMarkdownPreview(preview, true);
     });
+    measureNoteBodies();
   }, 100);
 });
 
@@ -1701,92 +1703,164 @@ function renderProjects() {
 
 /* ---------------- 專案目標／筆記 ---------------- */
 
-let noteEditingId = null;   // 正在編輯的那則
-
 let workspaceProjectId = null;
 
-function renderProjectNotes() {
-  const pid = workspaceProjectId || $('pjId').value;
-  const box = $('pjNotesBox');
-  if (!pid) { box.hidden = true; return; }
+// 筆記區的畫面狀態只屬於目前顯示的專案，換專案就重來
+const freshNoteUi = (projectId = null) => ({ projectId, composing: false, editingId: null, query: '', expanded: new Set() });
+let noteUi = freshNoteUi();
 
-  const p = S.projects.find((x) => x.id === pid);
-  if (!p) { box.hidden = true; return; }
-
-  box.hidden = false;
-  const notes = [...(p.notes || [])].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  $('pjNotesTitle').textContent = `${p.name} · ${translateText('project.goalsNotes')}${notes.length ? ` (${notes.length})` : ''}`;
-
-  $('pjNoteList').innerHTML = notes.length
-    ? notes.map((n) => {
-        const editing = noteEditingId === n.id;
-        return `<div class="note-entry">
-          <div class="row cap" style="margin-bottom:4px">
-            <span class="num">${fmtDate(n.createdAt)} ${fmtClock(n.createdAt)}</span>
-            ${n.updatedAt ? `<span class="ash" title="${translateText('project.lastEdited', { date: `${fmtDate(n.updatedAt)} ${fmtClock(n.updatedAt)}` })}">${translateText('project.edited')}</span>` : ''}
-            <span class="grow"></span>
-            ${editing
-              ? `<button class="btn-sm" data-note-cancel="1">${translateText('common.cancel')}</button>
-                 <button class="btn-sm btn-primary" style="height:26px" data-note-save="${n.id}">${translateText('common.save')}</button>`
-              : `<span class="act">
-                   <button class="btn-sm" data-note-edit="${n.id}">${translateText('project.edit')}</button>
-                   <button class="btn-sm btn-danger" data-note-del="${n.id}" title="${esc(translateText('common.delete'))}" aria-label="${esc(translateText('common.delete'))}">[x]</button>
-                 </span>`}
-          </div>
-          ${editing
-            ? `<textarea data-note-input="${n.id}" data-markdown-editor-input>${esc(n.text)}</textarea>`
-            : `<div class="note-body">${renderMarkdownPreview(n.text)}</div>`}
-        </div>`;
-      }).join('')
-    : `<div class="empty">${translateText('project.noNotes')}</div>`;
-
-  if (noteEditingId) {
-    const ta = $('pjNoteList').querySelector(`[data-note-input="${noteEditingId}"]`);
-    if (ta) {
-      markdownEditors.set(ta, mountMarkdownEditor(ta, {
-        mode: normalizeMarkdownEditorMode(S.settings.notesEditor),
-        translate: (key) => translateText(`editor.${key}`),
-      }));
-      markdownEditors.get(ta).focus();
-    }
-  }
+function setWorkspaceToggle(button, collapsed) {
+  button.textContent = translateText(collapsed ? 'project.sectionExpand' : 'project.sectionCollapse');
+  button.setAttribute('aria-expanded', String(!collapsed));
 }
 
-$('pjNoteAdd').addEventListener('click', async () => {
-  const pid = workspaceProjectId || $('pjId').value;
-  const text = $('pjNoteDraft').value;
-  if (!pid || !text.trim()) return;
-  await db.addProjectNote(pid, text);
-  $('pjNoteDraft').value = '';
-  $('pjNoteDraft').dispatchEvent(new Event('input'));
-  syncMarkdownEditor($('pjNoteDraft'));
+function renderNoteCard(note, editingText) {
+  const editing = noteUi.editingId === note.id;
+  const stamp = (iso) => `${fmtDate(iso)} ${fmtClock(iso)}`;
+  const edited = note.updatedAt
+    ? `<span class="ash" title="${esc(translateText('project.lastEdited', { date: stamp(note.updatedAt) }))}">${esc(translateText('project.edited'))}</span>`
+    : '';
+  const actions = editing
+    ? `<button type="button" class="btn-sm" data-note-cancel>${esc(translateText('common.cancel'))}</button>
+       <button type="button" class="btn-sm btn-primary" data-note-save="${esc(note.id)}">${esc(translateText('common.save'))}</button>`
+    : `<button type="button" class="btn-sm" data-note-pin="${esc(note.id)}" aria-pressed="${note.pinned ? 'true' : 'false'}">${esc(translateText(note.pinned ? 'project.unpinNote' : 'project.pinNote'))}</button>
+       <button type="button" class="btn-sm" data-note-edit="${esc(note.id)}">${esc(translateText('common.edit'))}</button>
+       <button type="button" class="btn-sm btn-danger" data-note-del="${esc(note.id)}">${esc(translateText('common.delete'))}</button>`;
+  const body = editing
+    ? `<textarea data-note-input="${esc(note.id)}" data-markdown-editor-input>${esc(editingText ?? note.text)}</textarea>`
+    : `<div class="note-body markdown-preview" data-note-body><div data-markdown-content>${renderMarkdown(note.text)}</div></div>
+       <button type="button" class="btn-sm markdown-toggle note-expand" data-note-expand="${esc(note.id)}" hidden></button>`;
+  return `<article class="note-card${note.pinned ? ' is-pinned' : ''}" data-note-id="${esc(note.id)}">
+    <div class="note-card-head cap">
+      <span class="num">${stamp(note.createdAt)}</span>${edited}
+      <span class="grow"></span>
+      <span class="note-actions">${actions}</span>
+    </div>
+    ${body}
+  </article>`;
+}
+
+// 長筆記先夾住，真的超出高度才給展開鈕；要在畫面上量，所以 render 後才跑
+function measureNoteBodies() {
+  $('pjNoteList').querySelectorAll('[data-note-body]').forEach((body) => {
+    const id = body.closest('[data-note-id]').dataset.noteId;
+    body.classList.add('is-clamped');
+    const overflows = body.scrollHeight > body.clientHeight + 1;
+    const expanded = overflows && noteUi.expanded.has(id);
+    body.classList.toggle('is-clamped', overflows && !expanded);
+    const toggle = body.nextElementSibling;
+    toggle.hidden = !overflows;
+    toggle.textContent = translateText(expanded ? 'project.noteCollapse' : 'project.noteExpand');
+    toggle.setAttribute('aria-expanded', String(expanded));
+  });
+}
+
+function renderProjectNotes() {
+  const box = $('pjNotesBox');
+  const project = S.projects.find((item) => item.id === workspaceProjectId);
+  if (!project) { box.hidden = true; return; }
+  if (noteUi.projectId !== project.id) {
+    noteUi = freshNoteUi(project.id);
+    $('pjNoteSearch').value = '';
+  }
+  box.hidden = false;
+  setWorkspaceToggle(box.querySelector('[data-workspace-toggle]'), box.classList.contains('is-collapsed'));
+
+  const list = $('pjNoteList');
+  // 重畫會換掉編輯框，先接住還沒存的字
+  const editingInput = list.querySelector('[data-note-input]');
+  const editingText = editingInput?.dataset.noteInput === noteUi.editingId ? editingInput.value : undefined;
+  if (editingInput) { markdownEditors.get(editingInput)?.destroy(); markdownEditors.delete(editingInput); }
+
+  const { pinned, timeline, total, matched } = orderProjectNotes(project.notes, noteUi.query);
+  $('pjNotesCount').textContent = total ? `(${total})` : '';
+  $('pjNoteSearch').hidden = total === 0;
+  $('pjNoteComposer').hidden = !noteUi.composing;
+  const cards = (notes) => notes.map((note) => renderNoteCard(note, editingText)).join('');
+  const group = (title, notes) => `<div class="note-group"><h4 class="note-group-title cap">${esc(translateText(title))}</h4>${cards(notes)}</div>`;
+
+  if (!total) {
+    list.innerHTML = noteUi.composing ? '' : `<div class="empty notes-empty">
+      <span>${esc(translateText('project.noNotes'))}</span>
+      <button type="button" class="btn-sm" data-note-compose>${esc(translateText('project.newNote'))}</button>
+    </div>`;
+  } else if (!matched) {
+    list.innerHTML = `<div class="empty">${esc(translateText('project.noNoteMatches'))}</div>`;
+  } else if (pinned.length) {
+    list.innerHTML = group('project.notesPinned', pinned) + (timeline.length ? group('project.notesTimeline', timeline) : '');
+  } else {
+    list.innerHTML = cards(timeline);
+  }
+
+  const input = list.querySelector('[data-note-input]');
+  if (input) {
+    markdownEditors.set(input, mountMarkdownEditor(input, {
+      mode: normalizeMarkdownEditorMode(S.settings.notesEditor),
+      translate: (key) => translateText(`editor.${key}`),
+    }));
+    if (editingText === undefined) markdownEditors.get(input).focus();
+  }
+  measureNoteBodies();
+}
+
+function setNoteComposerOpen(open) {
+  noteUi.composing = open;
+  renderProjectNotes();
+  if (!open) return;
+  const draft = $('pjNoteDraft');
+  syncMarkdownEditor(draft);
+  (markdownEditors.get(draft) || draft).focus();
+}
+
+async function addDraftNote() {
+  const draft = $('pjNoteDraft');
+  if (!workspaceProjectId || !draft.value.trim()) return;
+  await db.addProjectNote(workspaceProjectId, draft.value);
+  draft.value = '';
+  draft.dispatchEvent(new Event('input'));
+  syncMarkdownEditor(draft);
+  noteUi.composing = false;
   await load();
+  renderProjectNotes();
+}
+
+$('pjNoteAdd').addEventListener('click', addDraftNote);
+$('pjNoteCancel').addEventListener('click', () => setNoteComposerOpen(false));
+// 關掉只是收起來，草稿留著下次接著寫
+$('pjNoteComposer').addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); addDraftNote(); }
+  else if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); setNoteComposerOpen(false); }
+});
+
+$('pjNoteSearch').addEventListener('input', (e) => {
+  noteUi.query = e.target.value;
   renderProjectNotes();
 });
 
-$('pjNoteDraft').addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') $('pjNoteAdd').click();
-});
-
-document.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key !== 'Enter' || e.target === $('pjNoteDraft')) return;
-  const textarea = e.target.closest?.('.markdown-editor')?.querySelector('#pjNoteDraft');
-  if (textarea) $('pjNoteAdd').click();
-});
-
-$('pjNoteList').addEventListener('click', async (e) => {
-  const pid = workspaceProjectId || $('pjId').value;
+$('pjNotesBox').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-note-compose]')) { setNoteComposerOpen(true); return; }
+  const pid = workspaceProjectId;
   const ed = e.target.closest('[data-note-edit]')?.dataset.noteEdit;
   const save = e.target.closest('[data-note-save]')?.dataset.noteSave;
   const del = e.target.closest('[data-note-del]')?.dataset.noteDel;
+  const pin = e.target.closest('[data-note-pin]')?.dataset.notePin;
+  const expand = e.target.closest('[data-note-expand]')?.dataset.noteExpand;
 
-  if (ed) { noteEditingId = ed; renderProjectNotes(); return; }
-  if (e.target.closest('[data-note-cancel]')) { noteEditingId = null; renderProjectNotes(); return; }
+  if (expand) {
+    if (!noteUi.expanded.delete(expand)) noteUi.expanded.add(expand);
+    measureNoteBodies();
+    return;
+  }
+  if (ed) { noteUi.editingId = ed; renderProjectNotes(); return; }
+  if (e.target.closest('[data-note-cancel]')) { noteUi.editingId = null; renderProjectNotes(); return; }
 
   if (save) {
     const ta = $('pjNoteList').querySelector(`[data-note-input="${save}"]`);
     await db.updateProjectNote(pid, save, ta.value);
-    noteEditingId = null;
+    noteUi.editingId = null;
+  } else if (pin) {
+    const note = S.projects.find((item) => item.id === pid)?.notes?.find((item) => item.id === pin);
+    await db.setProjectNotePinned(pid, pin, !note?.pinned);
   } else if (del) {
     if (!confirm(translateText('project.deleteNoteConfirm'))) return;
     await db.deleteProjectNote(pid, del);
@@ -1946,12 +2020,9 @@ function renderProjectWorkspace(id, { openSections = [] } = {}) {
     const head = section.querySelector('.workspace-section-head');
     if (!head) return;
     if (section.dataset.workspaceSection === 'summary') return;
-    head.insertAdjacentHTML('beforeend', `<button type="button" class="btn-sm workspace-toggle" data-workspace-toggle>${section.classList.contains('is-collapsed') ? '[+]' : '[−]'}</button>`);
+    head.insertAdjacentHTML('beforeend', '<button type="button" class="btn-sm workspace-toggle" data-workspace-toggle></button>');
+    setWorkspaceToggle(head.lastElementChild, section.classList.contains('is-collapsed'));
   });
-  const noteHead = notesBox?.querySelector('.row');
-  if (noteHead && !noteHead.querySelector('[data-workspace-toggle]')) {
-    noteHead.insertAdjacentHTML('beforeend', '<button type="button" class="btn-sm workspace-toggle" data-workspace-toggle>[−]</button>');
-  }
 }
 
 function scrollToProjectWorkspace() {
@@ -1990,7 +2061,8 @@ document.getElementById('projectWorkspace').addEventListener('click', async (eve
   if (toggle) {
     const section = toggle.closest('.workspace-section, #pjNotesBox');
     section.classList.toggle('is-collapsed');
-    toggle.textContent = section.classList.contains('is-collapsed') ? '[+]' : '[−]';
+    setWorkspaceToggle(toggle, section.classList.contains('is-collapsed'));
+    if (section.id === 'pjNotesBox') measureNoteBodies();
     return;
   }
   const checkId = event.target.closest('[data-workspace-todo-check]')?.dataset.workspaceTodoCheck;
@@ -2073,7 +2145,6 @@ $('projForm').addEventListener('submit', async (e) => {
 function resetProjForm() {
   $('pjId').value = ''; $('pjName').value = ''; $('pjColor').value = '#201d1d';
   $('pjParent').value = ''; $('pjCancel').hidden = true;
-  noteEditingId = null;
   workspaceProjectId = null;
   renderProjects();
   renderProjectNotes();
@@ -2088,7 +2159,6 @@ $('projList').addEventListener('click', async (e) => {
     $('pjCancel').hidden = false;
     renderProjects();                      // 重建下拉，排除自己與後代
     $('pjParent').value = p.parentId || '';
-    noteEditingId = null;
     workspaceProjectId = null;
     $('pjNotesBox').hidden = true;
     $('pjName').focus();
@@ -3251,7 +3321,7 @@ let listRefreshDeferred = false;
 
 // 清單重繪會蓋掉列內正在編輯的內容，等使用者離開欄位再畫
 function isEditingRenderedList() {
-  if (noteEditingId) return true;
+  if (noteUi.editingId) return true;
   const active = document.activeElement;
   return Boolean(active?.matches('input, textarea, select, [contenteditable="true"]')
     && active.closest('#byProject, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));

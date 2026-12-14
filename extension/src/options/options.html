@@ -176,15 +176,23 @@
       </div>
     </form>
 
-    <!-- 編輯某個專案時才出現：目標／筆記時間軸 -->
+    <!-- 專案工作區裡的目標／筆記：置頂一組、時間軸一組 -->
     <div id="pjNotesBox" class="card" hidden>
-      <div class="row" style="margin-bottom:8px">
-        <span class="h" id="pjNotesTitle" data-i18n="project.goalsNotes">目標與筆記</span>
+      <div class="row notes-head">
+        <span class="h" data-i18n="project.goalsNotes">目標與筆記</span>
+        <span class="cap num" id="pjNotesCount"></span>
+        <span class="grow"></span>
+        <input type="search" id="pjNoteSearch" class="notes-search" data-i18n-placeholder="project.noteSearch" placeholder="搜尋筆記" data-i18n-aria-label="project.noteSearch" aria-label="搜尋筆記" hidden />
+        <button type="button" class="btn-sm btn-primary" data-note-compose data-i18n="project.newNote">＋ 新增筆記</button>
+        <button type="button" class="btn-sm workspace-toggle" data-workspace-toggle aria-expanded="true">▾ 收合</button>
       </div>
-      <textarea id="pjNoteDraft" data-markdown-editor-input data-i18n-placeholder="project.notePlaceholder" placeholder="這個專案要達成什麼？有什麼決定或轉折？Ctrl+Enter 送出"></textarea>
-      <div class="actions">
-        <button type="button" id="pjNoteAdd" class="btn-primary" data-i18n="project.addNote">新增一則</button>
-        <span class="cap" style="align-self:center" data-i18n="project.noteHint">會記下寫入當下的時間，之後還能修改</span>
+      <div id="pjNoteComposer" class="note-composer" hidden>
+        <textarea id="pjNoteDraft" data-markdown-editor-input data-i18n-placeholder="project.notePlaceholder" placeholder="這個專案要達成什麼？有什麼決定或轉折？Ctrl+Enter 送出"></textarea>
+        <div class="actions">
+          <button type="button" id="pjNoteAdd" class="btn-primary" data-i18n="project.addNote">新增</button>
+          <button type="button" id="pjNoteCancel" data-i18n="common.cancel">取消</button>
+          <span class="cap" style="align-self:center" data-i18n="project.noteHint">會記下寫入當下的時間，之後還能修改</span>
+        </div>
       </div>
       <div id="pjNoteList"></div>
     </div>

@@ -866,3 +866,89 @@ test('popup: an entry across midnight counts only its part today', async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('options: project notes open a composer on demand, pin, search and fold long notes', async () => {
+  const storage = seed();
+  const hosts = Array.from({ length: 30 }, (_, i) => `- host ${i}: 10.0.0.${i}`).join('\n');
+  storage.projects[0].notes = [
+    { id: 'goal', text: 'Goal: ship the new version', createdAt: ago(5000), updatedAt: null },
+    { id: 'hosts', text: `## Hosts\n${hosts}`, createdAt: ago(4000), updatedAt: null },
+    { id: 'db', text: 'Switched to **Postgres** for transactions', createdAt: ago(3000), updatedAt: ago(100) },
+    { id: 'meeting', text: 'Client asked for an export', createdAt: ago(2000), updatedAt: null },
+  ];
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, storage, { width: 1280, height: 900 });
+  const openWorkspace = () => page.locator('[data-workspace-p="web"]').click();
+  const cardIds = () => page.locator('#pjNoteList [data-note-id]:visible').evaluateAll((cards) => cards.map((card) => card.dataset.noteId));
+  await openWorkspace();
+
+  assert.equal(await page.locator('#pjNoteComposer').isVisible(), false, 'the editor stays out of the way until asked for');
+  assert.equal((await page.locator('#pjNotesCount').textContent()).trim(), '(4)');
+  assert.deepEqual(await cardIds(), ['meeting', 'db', 'hosts', 'goal']);
+  assert.equal(await page.locator('.note-group-title').count(), 0, 'no group headings without pinned notes');
+
+  const opacity = (selector) => page.locator(selector).evaluate((element) => {
+    let value = 1;
+    for (let node = element; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
+    return value;
+  });
+  assert.equal(await opacity('[data-note-edit="goal"]'), 1, 'edit is visible without hovering');
+  assert.equal(await opacity('[data-note-del="goal"]'), 1, 'delete is visible without hovering');
+  assert.equal((await page.locator('[data-note-del="goal"]').textContent()).trim(), '刪除');
+  assert.equal((await page.locator('#pjNotesBox [data-workspace-toggle]').textContent()).trim(), '▾ 收合');
+
+  const longToggle = page.locator('[data-note-expand="hosts"]');
+  assert.equal(await longToggle.isVisible(), true);
+  assert.equal((await longToggle.textContent()).trim(), '展開全文');
+  assert.equal(await page.locator('[data-note-expand="goal"]').isVisible(), false, 'short notes have no fold toggle');
+  const hostsBody = page.locator('[data-note-id="hosts"] [data-note-body]');
+  const foldedHeight = await hostsBody.evaluate((body) => body.clientHeight);
+  await longToggle.click();
+  assert.equal((await longToggle.textContent()).trim(), '收起');
+  assert.ok(await hostsBody.evaluate((body) => body.clientHeight) > foldedHeight * 2, 'expanding shows the whole note');
+
+  await page.locator('.notes-head [data-note-compose]').click();
+  assert.equal(await page.locator('#pjNoteComposer').isVisible(), true);
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#pjNoteComposer'))), true, 'the composer takes focus');
+  await page.keyboard.type('Decided on weekly releases');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#pjNoteComposer').isVisible(), false);
+  await page.locator('.notes-head [data-note-compose]').click();
+  assert.equal(await page.locator('#pjNoteDraft').inputValue(), 'Decided on weekly releases', 'closing keeps the draft');
+  await page.keyboard.press('Control+Enter');
+  await page.waitForFunction(() => document.getElementById('pjNoteComposer').hidden);
+  assert.equal(storage.projects[0].notes.length, 5);
+  assert.equal(await page.locator('#pjNoteDraft').inputValue(), '');
+  assert.equal((await page.locator('[data-note-expand="hosts"]').textContent()).trim(), '收起', 'expanded notes stay expanded after a re-render');
+
+  await page.locator('[data-note-pin="hosts"]').click();
+  await page.waitForFunction(() => document.querySelector('.note-group [data-note-id="hosts"]'));
+  const pinned = storage.projects[0].notes.find((note) => note.id === 'hosts');
+  assert.equal(pinned.pinned, true);
+  assert.equal(pinned.updatedAt, null, 'pinning is not an edit');
+  assert.deepEqual(await page.locator('.note-group-title').allTextContents(), ['置頂', '時間軸']);
+  assert.equal((await page.locator('[data-note-pin="hosts"]').textContent()).trim(), '取消置頂');
+
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('initialLoading')?.hidden);
+  await openWorkspace();
+  const ids = await cardIds();
+  assert.equal(ids[0], 'hosts', 'the pin survives a reload');
+  assert.equal(ids.length, 5);
+
+  const search = page.locator('#pjNoteSearch');
+  await search.click();
+  await page.keyboard.type('postgres');
+  assert.deepEqual(await cardIds(), ['db']);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'pjNoteSearch', 'typing keeps focus in the search box');
+  await page.keyboard.type('zzz');
+  assert.deepEqual(await cardIds(), []);
+  assert.equal((await page.locator('#pjNoteList .empty').textContent()).trim(), '沒有符合的筆記');
+  await search.fill('');
+  assert.equal((await cardIds()).length, 5);
+
+  await page.locator('#pjNotesBox [data-workspace-toggle]').click();
+  assert.equal((await page.locator('#pjNotesBox [data-workspace-toggle]').textContent()).trim(), '▸ 展開');
+  assert.equal(await page.locator('#pjNoteList').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

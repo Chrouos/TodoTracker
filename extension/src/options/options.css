@@ -440,15 +440,29 @@ section[hidden] { display: none; }
   background: var(--ink); color: var(--canvas); border-color: var(--ink); font-weight: 700;
 }
 
-/* 專案目標／筆記的一則 */
-.note-entry { padding: var(--md) 0; border-bottom: 1px solid var(--hairline); }
-.note-entry:last-child { border-bottom: 0; }
-.note-entry .act { display: flex; gap: var(--xs); opacity: 0; }
-.note-entry:hover .act { opacity: 1; }
-.note-body {
-  white-space: normal; padding-left: var(--md);
-  border-left: 2px solid var(--hairline); color: var(--text-body); font-size: 13px;
+/* 專案目標／筆記：標題列、收起來的撰寫區、置頂與時間軸兩組卡片 */
+#pjNotesBox .notes-head { flex-wrap: wrap; margin-bottom: var(--md); }
+.notes-search { flex: 0 1 200px; min-width: 120px; height: 26px; font-size: 12px; }
+#pjNotesBox.is-collapsed .notes-head > :is(.notes-search, [data-note-compose]) { display: none; }
+.note-composer { margin-bottom: var(--lg); }
+#pjNoteList, .note-group { display: flex; flex-direction: column; gap: var(--sm); }
+.note-group + .note-group { margin-top: var(--md); }
+.note-group-title { margin: 0; font-weight: 400; }
+.note-card {
+  padding: var(--sm) var(--md) var(--md);
+  border: 1px solid var(--hairline); border-radius: var(--r);
 }
+.note-card.is-pinned { background: var(--surface-soft); }
+.note-card-head { display: flex; align-items: center; gap: var(--sm); flex-wrap: wrap; }
+.note-actions { display: flex; gap: var(--xs); }
+.note-body { margin-top: var(--xs); color: var(--text-body); font-size: 13px; }
+.note-body [data-markdown-content] > :last-child { margin-bottom: 0; }
+.note-body.is-clamped {
+  max-height: calc(1.65em * 9); overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent);
+}
+.note-expand { margin: var(--xs) 0 0; }
+.notes-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sm); }
 
 /* 依日期分組 */
 .day-group { margin-bottom: var(--xl); }

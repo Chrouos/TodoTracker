@@ -364,5 +364,5 @@ assert.match(css, /\.markdown-editor\.is-source\s*>\s*textarea/,
   'Source mode should keep the original textarea discoverable');
 assert.match(css, /\.markdown-editor-active-source\s*\{/,
   'Toolbar mode should visibly expose one active Markdown source textarea');
-assert.match(options, /data-note-input="\$\{n\.id\}" data-markdown-editor-input/, 'Dynamic Project Notes should mount the Markdown editor');
+assert.match(options, /data-note-input="[^"]*" data-markdown-editor-input/, 'Dynamic Project Notes should mount the Markdown editor');
 console.log('options layout contract passed');
