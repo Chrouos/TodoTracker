@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { orderProjectNotes } from './project-notes.js';
+import { orderProjectNotes, splitNoteTitle } from './project-notes.js';
 
 const note = (id, createdAt, text = id, extra = {}) => ({ id, text, createdAt, updatedAt: null, ...extra });
 const ids = (notes) => notes.map((item) => item.id);
@@ -47,4 +47,50 @@ test('reports no matches without losing the total', () => {
   const result = orderProjectNotes([note('a', '2026-12-01T00:00:00Z', 'alpha')], 'zzz');
   assert.deepEqual(result, { pinned: [], timeline: [], total: 1, matched: 0 });
   assert.deepEqual(orderProjectNotes(undefined, ''), { pinned: [], timeline: [], total: 0, matched: 0 });
+});
+
+test('uses the first line as a plain-text title and the rest as the body', () => {
+  assert.deepEqual(splitNoteTitle('# 地方稅｜PostgreSQL 資料庫\n\n## 1. 環境總覽\n| a | b |'), {
+    title: '地方稅｜PostgreSQL 資料庫',
+    body: '## 1. 環境總覽\n| a | b |',
+  });
+  assert.deepEqual(splitNoteTitle('###### Deep\nmore'), { title: 'Deep', body: 'more' });
+  assert.deepEqual(splitNoteTitle('Client asked for an export\nby Friday'), { title: 'Client asked for an export', body: 'by Friday' });
+});
+
+test('strips quote, list and task markers from the title', () => {
+  assert.equal(splitNoteTitle('> quoted idea').title, 'quoted idea');
+  assert.equal(splitNoteTitle('- first item\n- second').title, 'first item');
+  assert.equal(splitNoteTitle('* starred').title, 'starred');
+  assert.equal(splitNoteTitle('+ plus').title, 'plus');
+  assert.equal(splitNoteTitle('12. numbered').title, 'numbered');
+  assert.equal(splitNoteTitle('- [ ] open task').title, 'open task');
+  assert.equal(splitNoteTitle('- [x] done task').title, 'done task');
+});
+
+test('strips inline emphasis, code and link syntax from the title', () => {
+  assert.equal(splitNoteTitle('Switched to **Postgres** and __pgbouncer__').title, 'Switched to Postgres and pgbouncer');
+  assert.equal(splitNoteTitle('An *important* _note_ on `psql`').title, 'An important note on psql');
+  assert.equal(splitNoteTitle('See [the runbook](https://example.com/run) now').title, 'See the runbook now');
+  assert.equal(splitNoteTitle('keep my_snake_case and 2*3*4').title, 'keep my_snake_case and 2*3*4');
+});
+
+test('keeps other first lines as written', () => {
+  assert.deepEqual(splitNoteTitle('https://ci.example.com/job/42\n```\nnpm test\n```'), {
+    title: 'https://ci.example.com/job/42',
+    body: '```\nnpm test\n```',
+  });
+  assert.equal(splitNoteTitle('--新世代智慧客服\napp01.example.internal').title, '--新世代智慧客服');
+});
+
+test('a single-line note has an empty body and leading blank lines are skipped', () => {
+  assert.deepEqual(splitNoteTitle('地方稅驗證環境的 CI/CD 已完成建置'), { title: '地方稅驗證環境的 CI/CD 已完成建置', body: '' });
+  assert.deepEqual(splitNoteTitle('\n  \r\n# Title\r\n\r\nbody'), { title: 'Title', body: 'body' });
+  assert.deepEqual(splitNoteTitle(''), { title: '', body: '' });
+  assert.deepEqual(splitNoteTitle(undefined), { title: '', body: '' });
+});
+
+test('a table row or code fence on the first line is not a title', () => {
+  assert.deepEqual(splitNoteTitle('| host | ip |\n| --- | --- |'), { title: '', body: '| host | ip |\n| --- | --- |' });
+  assert.deepEqual(splitNoteTitle('\n```sql\nselect 1;\n```'), { title: '', body: '```sql\nselect 1;\n```' });
 });

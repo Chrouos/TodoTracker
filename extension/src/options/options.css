@@ -453,13 +453,28 @@ section[hidden] { display: none; }
   border: 1px solid var(--hairline); border-radius: var(--r);
 }
 .note-card.is-pinned { background: var(--surface-soft); }
-.note-card-head { display: flex; align-items: center; gap: var(--sm); flex-wrap: wrap; }
-.note-actions { display: flex; gap: var(--xs); }
+.note-card-head { display: flex; align-items: baseline; gap: var(--sm); min-height: 26px; }
+.note-title {
+  flex: 0 1 auto; min-width: 0; margin: 0;
+  font-size: 15px; font-weight: 700; line-height: 1.5; color: var(--text-ink);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+/* 只有一行的筆記，標題就是全文，換行顯示不截斷 */
+.note-card.is-title-only .note-title { white-space: normal; overflow-wrap: anywhere; }
+.note-meta { flex: none; white-space: nowrap; }
+.note-actions { display: flex; flex: none; gap: var(--md); }
+.note-action {
+  height: auto; padding: 0; border: 0; background: transparent;
+  font-size: 12px; font-weight: 400; line-height: 2; color: var(--text-mute);
+}
+.note-action:hover, .note-action:focus-visible { background: transparent; color: var(--text-ink); }
+.note-action.is-danger:hover, .note-action.is-danger:focus-visible { color: var(--danger); }
+.note-action:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 .note-body { margin-top: var(--xs); color: var(--text-body); font-size: 13px; }
 .note-body [data-markdown-content] > :last-child { margin-bottom: 0; }
 .note-body.is-clamped {
-  max-height: calc(1.65em * 9); overflow: hidden;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent);
+  max-height: calc(1.65em * 4); overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2em), transparent);
 }
 .note-expand { margin: var(--xs) 0 0; }
 .notes-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sm); }

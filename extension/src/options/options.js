@@ -1,5 +1,5 @@
 import { groupCompletedTasks } from '../lib/workspace-history.js';
-import { orderProjectNotes } from '../lib/project-notes.js';
+import { orderProjectNotes, splitNoteTitle } from '../lib/project-notes.js';
 import * as db from '../lib/db.js';
 import { applyTheme, normalizeTheme } from '../lib/theme.js';
 import { createCalendarController } from './calendar.js';
@@ -1723,16 +1723,21 @@ function renderNoteCard(note, editingText) {
   const actions = editing
     ? `<button type="button" class="btn-sm" data-note-cancel>${esc(translateText('common.cancel'))}</button>
        <button type="button" class="btn-sm btn-primary" data-note-save="${esc(note.id)}">${esc(translateText('common.save'))}</button>`
-    : `<button type="button" class="btn-sm" data-note-pin="${esc(note.id)}" aria-pressed="${note.pinned ? 'true' : 'false'}">${esc(translateText(note.pinned ? 'project.unpinNote' : 'project.pinNote'))}</button>
-       <button type="button" class="btn-sm" data-note-edit="${esc(note.id)}">${esc(translateText('common.edit'))}</button>
-       <button type="button" class="btn-sm btn-danger" data-note-del="${esc(note.id)}">${esc(translateText('common.delete'))}</button>`;
+    : `<button type="button" class="note-action" data-note-pin="${esc(note.id)}" aria-pressed="${note.pinned ? 'true' : 'false'}">${esc(translateText(note.pinned ? 'project.unpinNote' : 'project.pinNote'))}</button>
+       <button type="button" class="note-action" data-note-edit="${esc(note.id)}">${esc(translateText('common.edit'))}</button>
+       <button type="button" class="note-action is-danger" data-note-del="${esc(note.id)}">${esc(translateText('common.delete'))}</button>`;
+  // 第一行當標題，內文只畫其餘部分，標題才不會重複出現
+  const { title, body: rest } = splitNoteTitle(note.text);
   const body = editing
     ? `<textarea data-note-input="${esc(note.id)}" data-markdown-editor-input>${esc(editingText ?? note.text)}</textarea>`
-    : `<div class="note-body markdown-preview" data-note-body><div data-markdown-content>${renderMarkdown(note.text)}</div></div>
-       <button type="button" class="btn-sm markdown-toggle note-expand" data-note-expand="${esc(note.id)}" hidden></button>`;
-  return `<article class="note-card${note.pinned ? ' is-pinned' : ''}" data-note-id="${esc(note.id)}">
-    <div class="note-card-head cap">
-      <span class="num">${stamp(note.createdAt)}</span>${edited}
+    : rest
+      ? `<div class="note-body markdown-preview" data-note-body><div data-markdown-content>${renderMarkdown(rest)}</div></div>
+       <button type="button" class="btn-sm markdown-toggle note-expand" data-note-expand="${esc(note.id)}" hidden></button>`
+      : '';
+  return `<article class="note-card${note.pinned ? ' is-pinned' : ''}${body ? '' : ' is-title-only'}" data-note-id="${esc(note.id)}">
+    <div class="note-card-head">
+      ${title ? `<h5 class="note-title" title="${esc(title)}" data-note-title>${esc(title)}</h5>` : ''}
+      <span class="note-meta cap"><span class="num">${stamp(note.createdAt)}</span>${edited}</span>
       <span class="grow"></span>
       <span class="note-actions">${actions}</span>
     </div>

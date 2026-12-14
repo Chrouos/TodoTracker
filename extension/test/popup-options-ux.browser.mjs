@@ -871,7 +871,7 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   const storage = seed();
   const hosts = Array.from({ length: 30 }, (_, i) => `- host ${i}: 10.0.0.${i}`).join('\n');
   storage.projects[0].notes = [
-    { id: 'goal', text: 'Goal: ship the new version', createdAt: ago(5000), updatedAt: null },
+    { id: 'goal', text: `Goal: ship the new version ${'and keep every customer workflow working '.repeat(4)}`, createdAt: ago(5000), updatedAt: null },
     { id: 'hosts', text: `## Hosts\n${hosts}`, createdAt: ago(4000), updatedAt: null },
     { id: 'db', text: 'Switched to **Postgres** for transactions', createdAt: ago(3000), updatedAt: ago(100) },
     { id: 'meeting', text: 'Client asked for an export', createdAt: ago(2000), updatedAt: null },
@@ -886,6 +886,17 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   assert.deepEqual(await cardIds(), ['meeting', 'db', 'hosts', 'goal']);
   assert.equal(await page.locator('.note-group-title').count(), 0, 'no group headings without pinned notes');
 
+  const titleOf = (id) => page.locator(`[data-note-id="${id}"] [data-note-title]`).textContent();
+  assert.equal(await titleOf('hosts'), 'Hosts', 'the first line becomes the title without its heading marker');
+  assert.equal(await titleOf('db'), 'Switched to Postgres for transactions', 'inline markers are stripped from the title');
+  const hostsText = await page.locator('[data-note-id="hosts"] [data-note-body]').textContent();
+  assert.ok(hostsText.trim().startsWith('host 0'), 'the body starts after the title instead of repeating it');
+  assert.equal(await page.locator('[data-note-id="hosts"] [data-note-body] h2').count(), 0);
+  assert.equal(await page.locator('[data-note-id="goal"] [data-note-body]').count(), 0, 'a single-line note has no body');
+  assert.equal(await page.locator('[data-note-id="goal"] [data-note-expand]').count(), 0);
+  const goalTitle = page.locator('[data-note-id="goal"] [data-note-title]');
+  assert.ok(await goalTitle.evaluate((title) => title.scrollWidth <= title.clientWidth && title.clientHeight > 30), 'a long single-line note wraps instead of hiding its only line');
+
   const opacity = (selector) => page.locator(selector).evaluate((element) => {
     let value = 1;
     for (let node = element; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
@@ -894,6 +905,10 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   assert.equal(await opacity('[data-note-edit="goal"]'), 1, 'edit is visible without hovering');
   assert.equal(await opacity('[data-note-del="goal"]'), 1, 'delete is visible without hovering');
   assert.equal((await page.locator('[data-note-del="goal"]').textContent()).trim(), '刪除');
+  for (const action of ['pin', 'edit', 'del']) {
+    const border = await page.locator(`[data-note-${action}="goal"]`).evaluate((button) => getComputedStyle(button).borderTopWidth);
+    assert.equal(border, '0px', `${action} reads as a quiet text link, not a boxed button`);
+  }
   assert.equal((await page.locator('#pjNotesBox [data-workspace-toggle]').textContent()).trim(), '▾ 收合');
 
   const longToggle = page.locator('[data-note-expand="hosts"]');
@@ -902,6 +917,8 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   assert.equal(await page.locator('[data-note-expand="goal"]').isVisible(), false, 'short notes have no fold toggle');
   const hostsBody = page.locator('[data-note-id="hosts"] [data-note-body]');
   const foldedHeight = await hostsBody.evaluate((body) => body.clientHeight);
+  const foldedLines = await hostsBody.evaluate((body) => body.clientHeight / (parseFloat(getComputedStyle(body).fontSize) * 1.65));
+  assert.ok(foldedLines > 3.5 && foldedLines < 4.5, `a long note previews about four lines, got ${foldedLines}`);
   await longToggle.click();
   assert.equal((await longToggle.textContent()).trim(), '收起');
   assert.ok(await hostsBody.evaluate((body) => body.clientHeight) > foldedHeight * 2, 'expanding shows the whole note');
@@ -954,6 +971,9 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   await page.keyboard.type('postgres');
   assert.deepEqual(await cardIds(), ['db']);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'pjNoteSearch', 'typing keeps focus in the search box');
+  await search.fill('host 17');
+  assert.deepEqual(await cardIds(), ['hosts'], 'search still looks past the title into the body');
+  await search.fill('postgres');
   await page.keyboard.type('zzz');
   assert.deepEqual(await cardIds(), []);
   assert.equal((await page.locator('#pjNoteList .empty').textContent()).trim(), '沒有符合的筆記');
