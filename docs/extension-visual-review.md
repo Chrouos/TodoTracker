@@ -183,9 +183,9 @@
 - `extension/test/db-core.test.mjs`：計時、進位、閒置扣除、刪除關聯、匯出再匯入結果相同；`db.js` 覆蓋率 41.6% → 69.7%（單獨跑；Node 22 合併多個測試程序的覆蓋率時會少算）。
 - 容量：5 年 10 筆／天 = 8.6 MB，接近沒有 `unlimitedStorage` 時的 10 MB 上限。
 
-### 實驗後的建議（未做，需要決定）
+### 實驗後的決定（2026-12-14 已做）
 
-- [ ] 紀錄改成按月分 key 存：實測 4.4 萬筆時單次寫入從讀寫全部（約 0.9s）降到只寫當月（約 5ms），但打開頁面仍要讀全部（337ms 對 400ms）。只改善寫入，且需要遷移既有資料；建議等使用者資料超過 3–5 年再做，並先做可回復的遷移。
-- [ ] `options.js` 拆分：各分頁只依賴檔案開頭的共用狀態，已用排程試拆（`schedules.js`，改兩個呼叫點）。建議依耦合由低到高：標籤 → 設定／通知 → 匯出入 → 紀錄 → Todo → 專案筆記 → 報表／趨勢。
-- [ ] Next.js 16.4.3 有已知漏洞，新版會拒絕 build（CI 的 web build 也會失敗）；`npm audit fix` 會升到範圍內的修正版。`extension/test/web-audit.browser.mjs` 等升級後在 localhost:3000 跑。
-- [ ] 真實備份的來回比對：需要一份實際匯出的 JSON。
+- [x] 紀錄改成按月分 key 存（`entries:YYYY-MM` + `entryMonths` 索引，見 `docs/ARCHITECTURE.md`）。真實 extension、4.4 萬筆：新增一筆 1.5s → 0.38s、刪除 1.8s → 0.72s，讀取不變；搬移 2.4s，搬移前後匯出完全相同。降版後又升版時舊 key 裡的新紀錄會依 id 併回來，不會遺失。
+- [x] `options.js` 3,464 行拆成 `reports.js`、`projects.js`、`todos.js`、`entries.js`、`settings.js`、`schedules.js`、`tags.js`，主檔剩約 960 行（共用狀態、計時、區間、分頁切換）。拆檔漏帶的名稱由 `extension/test/options-names.test.mjs`（tsc）擋；5 年資料的載入時間沒有變慢。
+- [x] Next.js 升到 16.5.1（`npm audit` 0 個漏洞）；`extension/test/web-audit.browser.mjs` 對真實 extension + web 跑過 10/10：零 console error、零 serious axe 問題、刪除後復原與修正計時開始時間都正常。web 也改成跟 extension 相同的 AA 對比色、補上下拉選單名稱與 favicon。
+- [ ] 真實備份的來回比對：還需要一份實際匯出的 JSON（設定 → 匯出備份 JSON）。
