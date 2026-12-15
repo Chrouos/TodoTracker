@@ -355,6 +355,39 @@ test('popup: filters sit outside the create panel and survive reopening', async 
   await context.close();
 });
 
+test('popup: the due summary counts every open Todo and filters the list to match', async () => {
+  const storage = seed();
+  const now = new Date(2026, 11, 16, 10); // 星期三
+  const due = (id, dueDate, extra = {}) => ({ id, title: id, projectId: 'web', status: 'todo', priority: 'normal', dueDate, openedAt: ago(100), createdAt: ago(100), sortOrder: 5, ...extra });
+  storage.tasks.push(due('Late', '2026-12-10'), due('Today', '2026-12-16', { projectId: null }), due('Friday', '2026-12-18'),
+    due('Next week', '2026-12-22'), due('Shipped', '2026-12-16', { status: 'done', completedAt: ago(50) }));
+  storage.popupUi = { tab: 'todo', project: 'web', priority: 'high', status: 'done' };
+  const { context, page } = await open(POPUP, storage, undefined, { now });
+  const button = (scope) => page.locator(`#todoDueFilter [data-due="${scope}"]`);
+  const titles = () => page.locator('#todoList .todo-title-text').allTextContents();
+  assert.deepEqual(await page.locator('#todoDueFilter button').allTextContents(), ['今日 1', '逾期 1', '本週 2']);
+
+  await button('week').click();
+  assert.deepEqual((await titles()).sort(), ['Friday', 'Today'], 'other filters are cleared so the list matches the number');
+  assert.equal(await page.locator('#todoStatusFilter').inputValue(), 'active');
+  await button('overdue').click();
+  assert.deepEqual(await titles(), ['Late']);
+  assert.equal(await button('week').getAttribute('aria-pressed'), 'false');
+
+  await page.locator('#todoList [data-check="Late"]').click();
+  await page.locator('#todoDueFilter', { hasText: '逾期 0' }).waitFor();
+  assert.equal(await button('overdue').isEnabled(), true, 'a pressed filter can still be turned off at zero');
+  await button('overdue').click();
+  assert.equal((await titles()).length, 5, 'turning it off shows all open Todos again');
+  assert.equal(await button('overdue').isEnabled(), false);
+
+  await button('today').click();
+  await page.locator('#todoStatusFilter').selectOption('done');
+  assert.equal(await button('today').getAttribute('aria-pressed'), 'false');
+  assert.deepEqual((await titles()).sort(), ['Late', 'Shipped']);
+  await context.close();
+});
+
 test('options: the report steps through past periods', async () => {
   const lastWeekDay = new Date(Date.now() - 7 * 86400000);
   lastWeekDay.setHours(9, 0, 0, 0);

@@ -109,6 +109,10 @@ main[hidden] { display: none; }
   background: var(--surface-soft);
 }
 .todo-advanced[hidden] { display: none; }
+.todo-due { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--xs); margin-top: var(--sm); }
+.todo-due button { height: 28px; padding: 0 var(--xs); font-size: 12px; font-variant-numeric: tabular-nums; border-color: var(--hairline); }
+.todo-due button.is-late { color: var(--danger-text); border-color: var(--danger); }
+.todo-due button[aria-pressed="true"] { background: var(--ink); color: var(--canvas); border-color: var(--ink); }
 .todo-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--xs); margin-top: var(--sm); }
 .todo-filters select { width: 100%; min-width: 0; height: 28px; font-size: 11px; }
 .quick-field { display: flex; align-items: center; gap: var(--sm); min-width: 0; }

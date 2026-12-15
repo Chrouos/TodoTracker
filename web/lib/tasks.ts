@@ -1,4 +1,4 @@
-import { daysBetween, durationSec, fmtDate, fmtClock } from './time';
+import { addDays, daysBetween, durationSec, fmtDate, fmtClock, startOfWeek } from './time';
 import type { Entry, Task } from './types';
 
 /**
@@ -8,6 +8,64 @@ import type { Entry, Task } from './types';
  *   dueDate     截止日（YYYY-MM-DD）：唯一可以手改的
  *   completedAt 結案時間戳：按下完成的當下自動記，重新打開就清掉
  */
+
+const TODO_PRIORITY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 };
+
+export const priorityRank = (task: Task): number =>
+  TODO_PRIORITY_ORDER[task.priority ?? 'normal'] ?? TODO_PRIORITY_ORDER.normal;
+
+export type DueScope = 'overdue' | 'today' | 'week';
+
+/**
+ * 未完成的 Todo 是否落在某個到期範圍。
+ * overdue：截止日已過；today：今天到期；week：今天起到本週最後一天到期（含今天）。
+ */
+export function isDueIn(task: Task, scope: DueScope, now: Date = new Date(), weekStartsOn = 1): boolean {
+  if (task.status === 'done' || task.status === 'archived') return false;
+  const due = String(task.dueDate || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return false;
+  const today = fmtDate(now);
+  if (scope === 'overdue') return due < today;
+  if (scope === 'today') return due === today;
+  return due >= today && due <= fmtDate(addDays(startOfWeek(now, weekStartsOn), 6));
+}
+
+export function dueCounts(tasks: Task[], now: Date = new Date(), weekStartsOn = 1): Record<DueScope, number> {
+  const count = (scope: DueScope) => tasks.filter((task) => isDueIn(task, scope, now, weekStartsOn)).length;
+  return { today: count('today'), overdue: count('overdue'), week: count('week') };
+}
+
+export type DueAlert = Task & { dueDelta: number; alertKind: 'overdue' | 'today' | 'upcoming' };
+
+/** 逾期、今天及未來 horizonDays 天內到期的未完成 Todo；排序跟擴充報表的截止提醒相同。 */
+export function dueTodoAlerts(
+  tasks: Task[], today: string = fmtDate(new Date()), limit = 3, horizonDays = 3,
+): DueAlert[] {
+  const max = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : 3;
+  const horizon = Number.isFinite(Number(horizonDays)) ? Math.max(0, Number(horizonDays)) : 3;
+  const dueSortTime = (task: Task) => task.dueTime || '99:99';
+  const rank = (task: DueAlert) => (task.dueDelta < 0 ? 0 : task.dueDelta === 0 ? 1 : 2);
+  return tasks
+    .filter((task) => task.status !== 'done' && task.status !== 'archived'
+      && /^\d{4}-\d{2}-\d{2}$/.test(String(task.dueDate || '')))
+    .map((task): DueAlert => {
+      const dueDelta = daysBetween(today, task.dueDate)!;
+      return { ...task, dueDelta, alertKind: dueDelta < 0 ? 'overdue' : dueDelta === 0 ? 'today' : 'upcoming' };
+    })
+    .filter((task) => task.dueDelta <= horizon)
+    .sort((a, b) => {
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      const dueOrder = rank(a) === 0
+        ? String(b.dueDate).localeCompare(String(a.dueDate))
+        : String(a.dueDate).localeCompare(String(b.dueDate));
+      return dueOrder
+        || dueSortTime(a).localeCompare(dueSortTime(b))
+        || priorityRank(a) - priorityRank(b)
+        || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+        || ((a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    })
+    .slice(0, max);
+}
 
 export type TaskMetrics = {
   worked: number;

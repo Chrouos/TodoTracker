@@ -137,6 +137,11 @@
         <input id="todoDueTime" type="time" />
       </label>
     </div>
+    <div id="todoDueFilter" class="todo-due" role="group" data-i18n-aria-label="popup.dueFilter" aria-label="依截止日篩選">
+      <button type="button" data-due="today" aria-pressed="false">今日 0</button>
+      <button type="button" data-due="overdue" aria-pressed="false">逾期 0</button>
+      <button type="button" data-due="week" aria-pressed="false">本週 0</button>
+    </div>
     <div class="todo-filters">
       <select id="todoFilter" data-i18n-aria-label="common.filter" aria-label="清單篩選"></select>
       <select id="todoStatusFilter" data-i18n-aria-label="todo.status" aria-label="狀態篩選">

@@ -117,6 +117,23 @@ test('web: the running timer start time can be corrected and a future time is re
   await page.close();
 });
 
+test('web: the dashboard number opens the matching Todos, and a focus Todo can be completed', async () => {
+  const { page, problems } = await open('/');
+  await page.getByRole('heading', { name: '今天有 1 項待辦' }).waitFor();
+  await page.getByRole('link', { name: /逾期\s*1/ }).click();
+  await page.waitForURL('**/todos?due=overdue');
+  assert.equal(await page.getByLabel('依到期日篩選').inputValue(), 'overdue');
+  await page.locator('.item', { hasText: '寫測試' }).waitFor();
+  await page.goBack();
+  await page.getByRole('button', { name: '標記完成：寫測試' }).click();
+  await page.getByRole('heading', { name: '今天沒有待辦' }).waitFor();
+  const { tasks } = await worker.evaluate(() => chrome.storage.local.get('tasks'));
+  assert.equal(tasks[0].status, 'done');
+  assert.equal(tasks[0].priority, 'urgent', 'completing from the web keeps the priority');
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
 test('web: the orphan project is listed', async () => {
   const { page } = await open('/projects');
   // 下拉選單的 <option> 永遠不算可見，要在專案列表的連結裡找

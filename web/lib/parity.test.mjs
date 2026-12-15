@@ -204,6 +204,27 @@ test('Todo metrics, labels and estimates match', () => {
   }
 });
 
+test('due ranges and deadline alerts match', () => {
+  for (let i = 0; i < RUNS; i += 1) {
+    const now = instant();
+    const near = () => extTime.fmtDate(extTime.addDays(now, int(-9, 9)));
+    const tasks = Array.from({ length: int(0, 12) }, (_, n) => ({
+      id: `t${n}`, status: pick(['todo', 'doing', 'done', 'archived']), priority: pick(['urgent', 'high', 'normal', 'low', undefined]),
+      dueDate: pick([null, '', 'bad', near(), near(), near()]), dueTime: pick([null, '09:00', '17:30']),
+      updatedAt: instant().toISOString(), sortOrder: int(0, 3),
+    }));
+    const weekStartsOn = int(0, 6);
+    const counts = extTasks.dueCounts(tasks, now, weekStartsOn);
+    assert.deepEqual(counts, webTasks.dueCounts(tasks, now, weekStartsOn));
+    assert.ok(counts.today <= counts.week, 'today is part of this week');
+    const today = extTime.fmtDate(now);
+    for (const horizon of [0, 3, 7]) {
+      assert.deepEqual(extTasks.dueTodoAlerts(tasks, today, 99, horizon), webTasks.dueTodoAlerts(tasks, today, 99, horizon));
+    }
+    assert.equal(extTasks.dueTodoAlerts(tasks, today, 99, 0).length, counts.today + counts.overdue);
+  }
+});
+
 test('picking a Todo picks the same project', () => {
   const tasks = [{ id: 'a', projectId: 'p' }, { id: 'b', projectId: null }, { id: 'c', projectId: '' }];
   for (const taskId of ['a', 'b', 'c', 'missing']) {
