@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readOptionsSource } from './options-source.mjs';
 
 const html = await readFile(new URL('../src/options/options.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/options/options.css', import.meta.url), 'utf8');
@@ -37,7 +38,7 @@ assert.match(html, /<button type="submit"[^>]*id="entrySave"[^>]*value="save"[^>
 for (const id of ['mgTimerNotes', 'tdNotes', 'enNotes', 'pjNoteDraft', 'scNotes']) {
   assert.match(html, new RegExp(`id="${id}"[^>]*data-markdown-editor-input`), `${id} should use the shared Markdown editor`);
 }
-const options = await readFile(new URL('../src/options/options.js', import.meta.url), 'utf8');
+const options = await readOptionsSource();
 const db = await readFile(new URL('../src/lib/db.js', import.meta.url), 'utf8');
 const editor = await readFile(new URL('../src/lib/markdown-editor.js', import.meta.url), 'utf8');
 assert.match(options, /projectIdForTask/, 'Entry Todo selection should synchronize its project');
@@ -60,7 +61,8 @@ assert.match(options, /statusLabel/, 'Options should use the shared status label
 for (const key of [
   'report.completed', 'todo.noTodos', 'schedule.noSchedules', 'entry.noEntries', 'common.confirmDelete',
 ]) {
-  assert.match(options, new RegExp(`translate\\(currentLocale, ['"]${key}['"]`), `Options should translate ${key}`);
+  // 拆出去的分頁模組（例如 schedules.js）用 getLocale() 取得目前語言
+  assert.match(options, new RegExp(`translate\\((currentLocale|getLocale\\(\\)), ['"]${key}['"]`), `Options should translate ${key}`);
 }
 for (const key of ['nav.report', 'nav.projects', 'nav.todos', 'nav.settings', 'common.save']) {
   assert.match(html, new RegExp(`data-i18n="${key}"`), `Options markup should mark ${key}`);
@@ -92,7 +94,7 @@ const popupHtml = await readFile(new URL('../src/popup/popup.html', import.meta.
 const popup = await readFile(new URL('../src/popup/popup.js', import.meta.url), 'utf8');
 assert.match(popupHtml, /id="todoStatusFilter"/, 'Popup Todo should expose a status filter');
 assert.match(popup, /statusFilter/, 'Popup Todo should pass the selected status to filtering');
-assert.match(css, /\.project-color\s*\{[^}]*width:\s*10px[^}]*height:\s*32px/s,
+assert.match(css, /\.project-color\s*\{[^}]*width:\s*10px[^}]*height:\s*20px/s,
   'Project color marker should be easy to see');
 assert.match(css, /\.project-row\s*\{[^}]*grid-template-columns:/s,
   'Project rows should align project, hours, and actions into columns');
@@ -204,7 +206,7 @@ assert.match(options, /if \(!preserveFocus\) \{[\s\S]{0,220}clearFocusedReportTa
   'Tab changes should clear report focus unless navigation explicitly preserves it');
 assert.match(options, /const hadFocusedTarget = hasReportFocus\(\{ entryId: enUI\.focusId, todoId: todoFocusId \}\)/,
   'Tab changes should detect whether a focused list needs to be refreshed');
-assert.match(options, /if \(hadFocusedTarget\) \{ renderEntries\(\); renderTodos\(\); \}/,
+assert.match(options, /if \(hadFocusedTarget\) \{ entriesView\.render\(\); todosView\.render\(\); \}/,
   'Tab changes should refresh lists after clearing a focused target');
 assert.match(options, /selectTab\('entries', true\)/,
   'Entry report navigation should preserve focus while switching tabs');
@@ -301,9 +303,7 @@ assert.match(css, /\.timer-notes-field textarea\s*\{[^}]*min-height:\s*300px[^}]
 assert.match(options, /project\.innerHTML[\s\S]*?indentLabel\(p\.name, p\.depth\)/,
   'Management timer project options should use indented hierarchy labels');
 assert.match(collapse, /collapseDefault/, 'Collapse should support a default closed state');
-assert.match(options,
-  /const workspaceSections = \$\('projectWorkspace'\)\.querySelectorAll\('\.workspace-section'\);[\s\S]*?workspaceSections\.forEach\(\(section, index\) => \{\s*if \(index > 0 && !openSections\.includes\(section\.dataset\.workspaceSection\)\) section\.classList\.add\('is-collapsed'\);/,
-  'Project workspace should keep the summary open and collapse later sections by default');
+assert.match(options, /openSections \|\| \(openTodos\.length \? \['todo'\] : \[\]\)/, 'Project workspace should open the Todo section when something is unfinished and fold the rest');
 assert.doesNotMatch(options, /notesBox\.classList\.add\('is-collapsed'\)/,
   'Project notes should remain open by default');
 assert.match(options, /data-workspace-todo-check/, 'Workspace Todo items should expose a completion control');
@@ -311,29 +311,26 @@ assert.match(options, /data-workspace-todo-note-input/, 'Workspace Todo items sh
 assert.match(options, /data-workspace-todo-save/, 'Workspace Todo notes should expose a save action');
 assert.match(options, /function renderWorkspaceTodo/, 'Workspace Todo rendering should have its own presentation boundary');
 assert.match(options, /workspace-todo-group-done/, 'Completed workspace Todos should use a dedicated visual group');
-assert.match(options, /if \(status === 'done'\) \{[\s\S]*?<details class="workspace-todo-group\$\{doneClass\}" data-workspace-todo-group="done">/, 'Completed workspace Todos should render inside a collapsed details group');
-assert.doesNotMatch(options, /<details class="workspace-todo-group\$\{doneClass\}"[^>]*\sopen[=>]/, 'Completed workspace Todos should be collapsed by default');
+assert.match(options, /<details class="workspace-todo-group-done" data-workspace-todo-group="done"\$\{expandedTodos\.done/, 'Completed workspace Todos should render inside a details group that only opens when it was open before');
 assert.match(css, /\.workspace-todo-group-done\s*>\s*summary/, 'Completed Todo summary should have an expandable treatment');
 assert.match(options, /db\.upsertTask\(\{ \.\.\.task, status:/, 'Workspace Todo completion should persist through the shared database boundary');
 assert.match(css, /\.workspace-todo-card\s*\{/, 'Workspace Todo items should have a dedicated card style');
-assert.match(css, /\.workspace-todo-group-done\s+\.workspace-todo-card\s*\{/, 'Completed workspace Todos should have distinct styling');
+assert.match(css, /\.workspace-todo-card\.is-done\s+\.workspace-todo-title\s*\{/, 'Completed workspace Todos should have distinct styling');
 assert.match(options, /function renderWorkspaceLog/, 'Workspace work logs should have a Todo-aware grouping boundary');
 assert.match(options, /data-workspace-log-task/, 'Workspace work log groups should expose their related Todo');
 assert.match(options, /entry\.uncategorized/, 'Workspace work logs should keep unlinked records in a separate group');
 assert.match(options, /workspace-todo-log/, 'Each workspace Todo should expose its related work log');
-assert.match(options, /entriesForTask\(task, S\.entries\)/, 'Workspace Todo cards should derive work logs from the Todo relation');
-assert.doesNotMatch(options, /<details class="workspace-todo-log" open>/, 'Workspace Todo work logs should remain collapsed by default');
+assert.match(options, /entriesForTask\(task, taskSavedEntries\(task\)\)/, 'Workspace Todo cards should derive work logs from the Todo relation');
+assert.doesNotMatch(options, /<details class="workspace-todo-detail"[^>]*\sopen[=>]/, 'Workspace Todo notes and work logs should remain collapsed by default');
 assert.match(options, /workspace-todo-unlinked/, 'Unlinked work should remain visible under the Todo workspace');
 assert.doesNotMatch(options, /data-workspace-section="work-log"/, 'Workspace should not render a separate work log section');
-assert.match(options, /function renderProjectWorkspace\(id, \{ openSections = \[\] \}/, 'Workspace Todo should remain collapsed by default');
-assert.match(options, /if \(section\.dataset\.workspaceSection === 'summary'\) return;/, 'Project summary should be treated as a fixed open section');
-assert.match(options, /data-close-workspace[^>]*data-i18n="common\.back"/, 'Project workspace should expose a return action');
+assert.match(options, /data-close-workspace[^>]*data-i18n="project\.backToList"/, 'Project workspace should expose a return action');
 assert.match(options, /scrollIntoView\(\{\s*behavior:\s*'smooth'/, 'Project workspace navigation should use smooth scrolling');
 assert.match(options, /projectWorkspace\.scrollIntoView|\$\('projectWorkspace'\)\??\.scrollIntoView/, 'Opening a project should scroll to its workspace');
-assert.match(options, /projectList\.scrollIntoView|\$\('projList'\)\??\.scrollIntoView/, 'Returning from a project should scroll back to the project list');
+assert.match(options, /window\.scrollTo\(0, listScrollY\)/, 'Returning from a project should restore the place in the project list');
 assert.match(css, /\.workspace-log-group\s*\{/, 'Workspace work log groups should have a dedicated style');
 assert.match(css, /\.workspace-log-group\s*>\s*summary/, 'Workspace work log groups should be expandable by Todo');
-assert.match(css, /\.workspace-todo-log\s*\{/, 'Todo cards should have a dedicated related-work-log style');
+assert.match(css, /\.workspace-todo-log-list\s*\{/, 'Todo cards should have a dedicated related-work-log style');
 assert.match(css, /\.workspace-todo-unlinked\s*\{/, 'Unlinked work should have a dedicated workspace style');
 assert.match(css, /#projectWorkspace\.card\s*\{[^}]*border:\s*0/s, 'Workspace should avoid a nested outer card frame');
 assert.match(css, /\.workspace-todo-card\s*\{[^}]*border-bottom:/s, 'Todo rows should use light separators instead of nested cards');

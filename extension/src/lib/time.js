@@ -9,9 +9,10 @@ export function fmtHMS(sec) {
 }
 
 export function fmtHM(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
+  // 先四捨五入到分鐘再拆小時，59 分 30 秒以上才會進位成 1h 00m，不會出現 60m
+  const total = Math.round(Math.max(0, Math.floor(sec)) / 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   if (h === 0) return `${m}m`;
   return `${h}h ${String(m).padStart(2, '0')}m`;
 }
@@ -40,11 +41,17 @@ export function startOfDay(d = new Date()) {
   return x;
 }
 
+/**
+ * 往後（或往前）幾天那一天的開始。不能用 setDate：在午夜切換夏令時間的地區（例如智利）
+ * 那天從 01:00 開始，setDate 會把 01:00 帶到之後每一天，日界線就差一小時。
+ */
+export function addDays(d, days) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+}
+
 export function startOfWeek(d = new Date(), weekStartsOn = 1) {
   const x = startOfDay(d);
-  const diff = (x.getDay() - weekStartsOn + 7) % 7;
-  x.setDate(x.getDate() - diff);
-  return x;
+  return addDays(x, -((x.getDay() - weekStartsOn + 7) % 7));
 }
 
 export function startOfMonth(d = new Date()) {
@@ -60,13 +67,13 @@ export function localDateRange(fromDate, toDate) {
   const [fromYear, fromMonth, fromDay] = fromDate.split('-').map(Number);
   const [toYear, toMonth, toDay] = toDate.split('-').map(Number);
   const from = new Date(fromYear, fromMonth - 1, fromDay);
-  const to = new Date(toYear, toMonth - 1, toDay);
+  let to = new Date(toYear, toMonth - 1, toDay);
   if (from.getFullYear() !== fromYear || from.getMonth() !== fromMonth - 1 || from.getDate() !== fromDay
     || to.getFullYear() !== toYear || to.getMonth() !== toMonth - 1 || to.getDate() !== toDay
     || from > to) {
     return null;
   }
-  to.setDate(to.getDate() + 1);
+  to = addDays(to, 1);
   return { from, to };
 }
 
@@ -129,8 +136,7 @@ export function splitEntryByDay(entry) {
   let guard = 0;
   while (cursor < bounds.end && guard++ < 400) {
     const dayStart = startOfDay(cursor);
-    const dayEnd = new Date(dayStart);
-    dayEnd.setDate(dayEnd.getDate() + 1);
+    const dayEnd = addDays(dayStart, 1);
     const clippedStart = new Date(Math.max(bounds.start.getTime(), dayStart.getTime()));
     const clippedEnd = new Date(Math.min(bounds.end.getTime(), dayEnd.getTime()));
     if (clippedEnd > clippedStart) {
@@ -156,15 +162,14 @@ export function rangeControlState(customOpen) {
 
 export function currentWeekDateRange(d = new Date()) {
   const from = startOfWeek(d, 1);
-  const to = new Date(from);
-  to.setDate(to.getDate() + 6);
+  const to = addDays(from, 6);
   return { from: fmtDate(from), to: fmtDate(to) };
 }
 
 /** 連續每日序列（沒紀錄的日子補 0），折線圖才不會斷掉。durationOf 用來取秒數 */
 export function dailySeries(entries, from, to, durationOf) {
   const bucket = new Map();
-  for (const d = startOfDay(from); d <= to; d.setDate(d.getDate() + 1)) {
+  for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) {
     bucket.set(fmtDate(d), 0);
   }
   for (const e of entries) {

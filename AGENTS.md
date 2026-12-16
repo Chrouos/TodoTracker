@@ -26,6 +26,8 @@ Run the extension tests from the repository root with Node’s built-in runner:
 node --test extension/src/lib/*.test.js extension/test/*.test.mjs
 ```
 
+Browser tests (`extension/test/*.browser.mjs`) need Playwright; point `PLAYWRIGHT_MODULE` at an installed copy if it is not resolvable. GitHub Actions (`.github/workflows/ci.yml`) runs the unit tests in four time zones, the web checks and build, and the browser tests. Time logic must not assume `Asia/Taipei`: build test times with local constructors (`new Date(y, m, d, h)`), not `+08:00` strings. `web/lib/parity.test.mjs` feeds the same random inputs to `extension/src/lib` and `web/lib`; extend it when you change shared logic. `extension/test/audit.browser.mjs` (with `AXE_PATH`) checks every view for console errors and serious axe problems.
+
 Load `extension/` through `chrome://extensions` to manually verify popup and options changes.
 
 ## Coding Style & Naming Conventions

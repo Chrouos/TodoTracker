@@ -3,6 +3,7 @@ import test from 'node:test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setup, eventually, root } from './calendar-browser-harness.mjs';
+import { storedEntries } from './storage-fake.mjs';
 
 test('calendar views navigate, filter and show real versus planned work', async t => {
   const { page, errors } = await setup(t);
@@ -26,7 +27,7 @@ test('plan editor saves standalone all-day work and preserves drafts across refr
   await dialog.locator('[name="allDay"]').check();
   await dialog.locator('[name="startDate"]').fill('2026-10-20');
   await dialog.locator('[name="endDate"]').fill('2026-10-21');
-  await publish({ entries: { newValue: storage.entries } });
+  await publish({ entries: { newValue: storedEntries(storage) } });
   await page.waitForTimeout(150);
   assert.equal(await dialog.locator('[name="title"]').inputValue(), '獨立安排');
   fail();
@@ -111,8 +112,8 @@ test('planned timers retain notes and source links through management and popup'
   await page.locator('[data-cal-plan="walk"]').click();
   await page.locator('[data-cal-start]').click();
   await eventually(() => storage.timer?.planId === 'walk');
-  assert.equal(storage.entries.find(entry => entry.id === firstId).notes, '切換安排前的筆記');
-  assert.equal(storage.entries.find(entry => entry.id === firstId).planId, 'plan');
+  assert.equal(storedEntries(storage).find(entry => entry.id === firstId).notes, '切換安排前的筆記');
+  assert.equal(storedEntries(storage).find(entry => entry.id === firstId).planId, 'plan');
   const popup = await context.newPage();
   await popup.goto(base + '/extension/src/popup/popup.html');
   await popup.locator('#initialLoading').waitFor({ state: 'hidden' });
@@ -121,7 +122,7 @@ test('planned timers retain notes and source links through management and popup'
   await popup.locator('#toggle').click();
   await eventually(() => !storage.timer);
   await page.locator('[data-cal-entry]').first().waitFor();
-  assert.equal(storage.entries.filter(entry => entry.planId === 'walk').length, 1);
+  assert.equal(storedEntries(storage).filter(entry => entry.planId === 'walk').length, 1);
   assert.deepEqual(errors, []);
 });
 
@@ -175,9 +176,9 @@ for (const surface of ['popup', 'management']) {
     if (surface === 'management') { await notes.press('End'); await notes.pressSequentially(' extra'); await editorPage.waitForTimeout(750); assert.notEqual(storage.timer.notes, 'A late notes extra'); }
     await editorPage.locator(surface === 'popup' ? '#toggle' : '#mgTimerToggle').click();
     await eventually(() => !storage.timer);
-    assert.notEqual(storage.entries.find(e => e.id === secondId).notes, 'A late notes');
-    assert.notEqual(storage.entries.find(e => e.id === secondId).notes, 'A late notes extra');
-    assert.match(storage.entries.find(e => e.id === firstId).notes, /^A late notes/);
+    assert.notEqual(storedEntries(storage).find(e => e.id === secondId).notes, 'A late notes');
+    assert.notEqual(storedEntries(storage).find(e => e.id === secondId).notes, 'A late notes extra');
+    assert.match(storedEntries(storage).find(e => e.id === firstId).notes, /^A late notes/);
   });
 }
 

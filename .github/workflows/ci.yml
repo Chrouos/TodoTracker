@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 時間邏輯都用本機時區：台北、有夏令時間的紐約、午夜切換夏令時間的智利、極端的 UTC+14
+        tz: [Asia/Taipei, America/New_York, America/Santiago, Pacific/Kiritimati]
+    env:
+      TZ: ${{ matrix.tz }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test shared/markdown/*.test.mjs extension/src/lib/*.test.js extension/test/*.test.mjs
+
+  web:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        tz: [Asia/Taipei, America/New_York, America/Santiago, Pacific/Kiritimati]
+    env:
+      TZ: ${{ matrix.tz }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # 管理頁各模組有沒有漏帶名稱（需要這裡裝好的 typescript）
+      - run: node --test ../extension/test/options-names.test.mjs
+      - run: npx next build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
+  browser:
+    runs-on: ubuntu-latest
+    # 第一次在 CI 上跑；確認穩定變綠後拿掉這行
+    continue-on-error: true
+    env:
+      TZ: Asia/Taipei
+      PLAYWRIGHT_MODULE: ${{ github.workspace }}/.playwright/node_modules/playwright
+      AXE_PATH: ${{ github.workspace }}/.playwright/node_modules/axe-core/axe.min.js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # autogrow-scroll 會用 web 裡的 typescript 編譯元件
+      - run: npm ci
+        working-directory: web
+      - name: Install Playwright outside the repo's packages
+        run: |
+          npm install --prefix .playwright playwright axe-core@4
+          npx --prefix .playwright playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      # 這些測試自己起靜態伺服器；calendar-web 要先開 Next，留給手動跑
+      - run: >-
+          node --test
+          extension/test/popup-options-ux.browser.mjs
+          extension/test/report-charts.browser.mjs
+          extension/test/markdown-preview.browser.mjs
+          extension/test/autogrow-scroll.browser.mjs
+          extension/test/calendar.browser.mjs
+          extension/test/calendar-mv3.browser.mjs
+          extension/test/extension-real.browser.mjs
+          extension/test/audit.browser.mjs

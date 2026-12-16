@@ -11,7 +11,7 @@ export function calendarViewMarkup(model, { view, selectedDate, locale }) {
   const dateLabel = date => formatDisplayDate(calendarDate(date), locale);
   const weekday = date => new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(calendarDate(date));
   const project = segment => (model.projects || []).find(p => p.id === segment.item.projectId);
-  const color = segment => /^#[0-9a-f]{6}$/i.test(project(segment)?.color || '') ? project(segment).color : '#74787e';
+  const color = segment => /^#[0-9a-f]{6}$/i.test(project(segment)?.color || '') ? project(segment).color : '#7c8086';
   const title = segment => segment.item.title || segment.item.description || translate(locale, 'common.unnamedWork');
   const action = segment => `data-cal-${segment.kind === 'plan' ? 'plan' : segment.kind === 'due' ? 'task' : 'entry'}="${esc(segment.id)}"`;
   const time = segment => segment.item.allDay ? t('allDay') : segment.kind === 'due' ? (segment.item.dueTime || '')

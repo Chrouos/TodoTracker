@@ -1,4 +1,5 @@
 import { descendantIds } from './tree';
+import { isDueIn } from './tasks';
 import { durationSec, fmtDate } from './time';
 import type { Entry, Project, Task } from './types';
 
@@ -48,8 +49,8 @@ export function buildProjectWorkspace(projectId: string, projects: Project[], ta
     const date = fmtDate(entry.startedAt);
     daily.set(date, (daily.get(date) ?? 0) + seconds);
   }
-  const today = new Date().toISOString().slice(0, 10);
-  const overdueCount = scopedTasks.filter((task) => task.status !== 'done' && task.dueDate !== null && task.dueDate < today).length;
+  // 截止日是本機日期，「今天」也要用本機日期比
+  const overdueCount = scopedTasks.filter((task) => isDueIn(task, 'overdue')).length;
   const timestamps = [
     ...scopedTasks.flatMap((task) => [task.openedAt, task.completedAt, task.dueDate ? `${task.dueDate}T23:59:59.999Z` : null]),
     ...scopedEntries.flatMap((entry) => [entry.startedAt, entry.endedAt]),

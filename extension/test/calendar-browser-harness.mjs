@@ -61,7 +61,8 @@ async function setup(t, options = {}) {
     await publish(changes);
   });
   await context.exposeBinding('__remove', async (_, key) => {
-    const changes = { [key]: { oldValue: storage[key] } }; delete storage[key]; await publish(changes);
+    const keys = [].concat(key);
+    const changes = Object.fromEntries(keys.map((k) => [k, { oldValue: storage[k] }])); keys.forEach((k) => delete storage[k]); await publish(changes);
   });
   await context.addInitScript(() => {
     const NativeDate = Date;

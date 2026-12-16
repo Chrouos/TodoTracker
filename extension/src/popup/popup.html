@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8" />
+  <title>TodoTracker</title>
   <link rel="stylesheet" href="../styles/tokens.css" />
   <link rel="stylesheet" href="popup.css" />
 </head>
@@ -61,8 +62,8 @@
       <button id="toggleDetails" type="button" class="btn-ghost btn-sm" hidden data-i18n="popup.editDetails">[+] 編輯細節</button>
       <input id="desc" data-i18n-placeholder="popup.descriptionPlaceholder" placeholder="在做什麼？" autocomplete="off" />
       <div class="two">
-        <select id="project" data-i18n-placeholder="popup.projectPlaceholder"></select>
-        <select id="task" data-i18n-placeholder="popup.todoPlaceholder"></select>
+        <select id="project" data-i18n-placeholder="popup.projectPlaceholder" aria-label="專案" data-i18n-aria-label="popup.projectPlaceholder"></select>
+        <select id="task" data-i18n-placeholder="popup.todoPlaceholder" aria-label="Todo" data-i18n-aria-label="popup.todoPlaceholder"></select>
       </div>
       <div id="tagRow" class="tagrow"></div>
       <label id="timerStartField" class="quick-field" hidden>
@@ -135,6 +136,11 @@
         <span data-i18n="todo.dueTime">截止時間（可選）</span>
         <input id="todoDueTime" type="time" />
       </label>
+    </div>
+    <div id="todoDueFilter" class="todo-due" role="group" data-i18n-aria-label="popup.dueFilter" aria-label="依截止日篩選">
+      <button type="button" data-due="today" aria-pressed="false">今日 0</button>
+      <button type="button" data-due="overdue" aria-pressed="false">逾期 0</button>
+      <button type="button" data-due="week" aria-pressed="false">本週 0</button>
     </div>
     <div class="todo-filters">
       <select id="todoFilter" data-i18n-aria-label="common.filter" aria-label="清單篩選"></select>

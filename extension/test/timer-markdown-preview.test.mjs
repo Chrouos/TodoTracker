@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readOptionsSource } from './options-source.mjs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { renderMarkdown, shouldShowMarkdownToggle } from '../src/lib/markdown.js';
 
 const html = await readFile(new URL('../src/options/options.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/options/options.css', import.meta.url), 'utf8');
-const options = await readFile(new URL('../src/options/options.js', import.meta.url), 'utf8');
+const options = await readOptionsSource();
 
 assert.match(html, /id="mgTimerNotesEditToggle"[^>]*type="button"/,
   'Timer notes should expose an edit mode button');
@@ -48,7 +49,7 @@ console.log('timer markdown preview contract passed');
 test('full-note previews remain uncollapsed when checkbox updates or resize remeasure them', () => {
   const renderSource = options.slice(options.indexOf('function renderMarkdownPreview('), options.indexOf('const markdownEditors'));
   const measureSource = options.slice(options.indexOf('function setMarkdownPreviewExpanded('), options.indexOf('function initializeMarkdownPreviews('));
-  const api = runInNewContext(`${renderSource}\n${measureSource}\n({ renderMarkdownPreview, measureMarkdownPreview })`, {
+  const api = runInNewContext(`${renderSource}\n${measureSource}\n({ renderMarkdownPreview, measureMarkdownPreviews })`, {
     renderMarkdown,
     shouldShowMarkdownToggle,
     getComputedStyle: () => ({ getPropertyValue: () => '180' }),
@@ -73,7 +74,7 @@ test('full-note previews remain uncollapsed when checkbox updates or resize reme
       insertAdjacentHTML: () => { expandControl = { setAttribute() {}, remove() { expandControl = null; } }; },
     };
     // Re-rendering and resize callers omit the original explicit expansion flag.
-    api.measureMarkdownPreview(preview, true);
+    api.measureMarkdownPreviews([preview], true);
     assert.equal(classes.has('is-collapsible'), !fullNote);
     assert.equal(Boolean(expandControl), !fullNote);
     rendered = api.renderMarkdownPreview(note.replace('[ ]', '[x]'), '', {

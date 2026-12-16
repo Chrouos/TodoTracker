@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  compareTodoTasks, dueTodoAlerts, entriesForTask, flattenTodoTree, promoteTodoTasksWithEntries, todoHealth,
+  compareTodoTasks, dueTodoAlerts, entriesForTask, flattenTodoTree, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
 } from './tasks.js';
 
 test('returns completed work records for a todo, newest first', () => {
@@ -231,4 +231,30 @@ test('a running timer counts toward its Todo\'s worked time without touching sto
   assert.equal(entries.length, 1, 'original list unchanged');
   assert.equal(withRunningEntry(entries, null, now), entries);
   assert.equal(withRunningEntry(entries, { ...timer, taskId: null }, now), entries, 'no Todo, nothing to add');
+});
+
+test('due ranges use the local day and the configured week, and skip finished Todos', async () => {
+  const { dueCounts, isDueIn } = await import('./tasks.js');
+  const now = new Date(2026, 11, 16, 0, 30); // 星期三凌晨：UTC 日期可能還在前一天
+  const task = (dueDate, extra = {}) => ({ id: dueDate, status: 'todo', dueDate, ...extra });
+  const tasks = [
+    task('2026-12-15'), task('2026-12-16'), task('2026-12-19'), task('2026-12-20'), task('2026-12-21'),
+    task('2026-12-16', { status: 'done' }), task('2026-12-01', { status: 'archived' }), task(null), task('soon'),
+  ];
+  assert.deepEqual(dueCounts(tasks, now, 1), { today: 1, overdue: 1, week: 3 }, 'Monday week ends on Sunday the 20th');
+  assert.deepEqual(dueCounts(tasks, now, 0), { today: 1, overdue: 1, week: 2 }, 'Sunday week ends on Saturday the 19th');
+  assert.equal(isDueIn(task('2026-12-15'), 'week', now, 1), false, 'overdue Todos are not also counted as due this week');
+});
+
+test('open Todos put groups with work in progress first and keep subtasks under their parent', () => {
+  const rows = orderOpenTodos([
+    { id: 'urgent', status: 'todo', priority: 'urgent' },
+    { id: 'parent', status: 'todo', priority: 'low' },
+    { id: 'child', status: 'doing', parentId: 'parent' },
+    { id: 'finished', status: 'done' },
+    { id: 'orphan', status: 'todo', priority: 'normal', parentId: 'finished' },
+    { id: 'dropped', status: 'archived' },
+  ]);
+  assert.deepEqual(rows.map((row) => [row.id, row.depth]), [['parent', 0], ['child', 1], ['urgent', 0], ['orphan', 0]]);
+  assert.deepEqual(orderOpenTodos([]), []);
 });

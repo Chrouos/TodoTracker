@@ -7,16 +7,19 @@ import {
 import { lineSVG, stackedBarSVG } from '../src/lib/charts.js';
 import { formatCompactDuration } from '../src/lib/i18n.js';
 
+// 測試寫的是本機牆上時間，換算成 ISO 才能在任何時區跑（CI 也會用其他 TZ 跑）
+const wall = (local) => new Date(local).toISOString();
+
 const projects = [
   { id: 'project-a', parentId: null, name: '專案 A', color: '#61b5dc' },
   { id: 'project-a-child', parentId: 'project-a', name: '子專案 A', color: '#ff9c9f' },
   { id: 'project-b', parentId: null, name: '專案 B', color: '#252323' },
 ];
 const entries = [
-  { id: 'a-direct', projectId: 'project-a', startedAt: '2026-08-10T09:00:00Z', seconds: 3600 },
-  { id: 'a-child', projectId: 'project-a-child', startedAt: '2026-08-10T10:00:00Z', seconds: 7200 },
-  { id: 'b', projectId: 'project-b', startedAt: '2026-08-11T09:00:00Z', seconds: 1800 },
-  { id: 'unclassified', projectId: null, startedAt: '2026-08-10T13:00:00Z', seconds: 900 },
+  { id: 'a-direct', projectId: 'project-a', startedAt: wall('2026-08-10T09:00:00'), seconds: 3600 },
+  { id: 'a-child', projectId: 'project-a-child', startedAt: wall('2026-08-10T10:00:00'), seconds: 7200 },
+  { id: 'b', projectId: 'project-b', startedAt: wall('2026-08-11T09:00:00'), seconds: 1800 },
+  { id: 'unclassified', projectId: null, startedAt: wall('2026-08-10T13:00:00'), seconds: 900 },
 ];
 const tasks = [
   { id: 'task-child', projectId: 'project-a-child', title: '子專案工作', status: 'doing' },
@@ -37,7 +40,7 @@ assert.equal(data.series.find((series) => series.id === null).values[0], 900);
 const detail = buildProjectDetailData({
   entries: [
     ...entries,
-    { id: 'task-entry', projectId: null, taskId: 'task-child', startedAt: '2026-08-11T10:00:00Z', seconds: 1800 },
+    { id: 'task-entry', projectId: null, taskId: 'task-child', startedAt: wall('2026-08-11T10:00:00'), seconds: 1800 },
   ],
   projects,
   tasks,
@@ -121,7 +124,7 @@ assert.match(lineSVG({ dates: [], values: [] }), /沒有可顯示的資料/);
 const overnight = buildProjectTrendData({
   entries: [{
     id: 'overnight', projectId: 'project-a',
-    startedAt: '2026-08-10T23:30:00+08:00', endedAt: '2026-08-11T01:30:00+08:00',
+    startedAt: wall('2026-08-10T23:30:00'), endedAt: wall('2026-08-11T01:30:00'),
   }],
   projects,
   dates: ['2026-08-10', '2026-08-11'],

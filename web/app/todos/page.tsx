@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
 import Section from '@/components/Section';
 import MarkdownBlockEditor from '@/components/MarkdownBlockEditor';
 import { fmtHM } from '@/lib/time';
-import { taskMetrics, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress } from '@/lib/tasks';
+import { isDueIn, type DueScope, taskMetrics, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress } from '@/lib/tasks';
 import { flattenTree, indentLabel, descendantIds, pathOf } from '@/lib/tree';
 import type { Task, TaskStatus } from '@/lib/types';
 import AttachmentPicker from '@/components/AttachmentPicker';
@@ -19,12 +20,24 @@ const blank = () => ({
   dueDate: '', estimate: '', notes: '',
 });
 
+const DUE_LABELS: Record<DueScope, string> = { today: '今日到期', week: '本週到期', overdue: '逾期' };
+const toDueScope = (value: string | null): DueScope | '' =>
+  (value && Object.hasOwn(DUE_LABELS, value) ? value as DueScope : '');
+
+// useSearchParams 在靜態頁面要包在 Suspense 裡，不然 next build 會失敗
 export default function TodosPage() {
+  return <Suspense><Todos /></Suspense>;
+}
+
+function Todos() {
   const { status, data, act, actOrThrow } = useStore();
-  const { tasks, projects, entries } = data;
+  const { tasks, projects, entries, settings } = data;
   const [form, setForm] = useState(blank);
   const [filter, setFilter] = useState('');
   const [showDone, setShowDone] = useState(false);
+  // 總覽的數字點進來會帶 ?due=
+  const params = useSearchParams();
+  const [due, setDue] = useState(() => toDueScope(params.get('due')));
 
   if (status === 'disconnected') return <Disconnected />;
 
@@ -37,6 +50,7 @@ export default function TodosPage() {
     .filter((t) => t.status !== 'archived')
     .filter((t) => (showDone ? true : t.status !== 'done'))
     .filter((t) => (scope ? (t.projectId ? scope.has(t.projectId) : false) : true))
+    .filter((t) => !due || isDueIn(t, due, new Date(), settings.weekStartsOn))
     .sort((a, b) =>
       Number(a.status === 'done') - Number(b.status === 'done')
       || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999')
@@ -140,11 +154,16 @@ export default function TodosPage() {
       </form>
 
       <div className="row" style={{ marginTop: 24 }}>
-        <select value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 260 }}>
+        <select aria-label="依專案篩選" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 260 }}>
           <option value="">— 全部專案 —</option>
           {tree.map((p) => <option key={p.id} value={p.id}>{indentLabel(p.name, p.depth)}</option>)}
         </select>
-        <button onClick={() => setShowDone((v) => !v)}>
+        <select aria-label="依到期日篩選" value={due} onChange={(e) => setDue(toDueScope(e.target.value))} style={{ width: 160 }}>
+          <option value="">— 全部期限 —</option>
+          {Object.entries(DUE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        {/* 到期範圍只有未完成的 Todo */}
+        <button onClick={() => setShowDone((v) => !v)} disabled={Boolean(due)}>
           {showDone ? '[x] 顯示已完成' : '[ ] 顯示已完成'}
         </button>
         <div className="grow" />

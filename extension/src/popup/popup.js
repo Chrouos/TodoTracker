@@ -10,7 +10,7 @@ import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 const growLive = autoGrow(document.getElementById('liveText'), { min: 88, max: 260 });
 const growLog = autoGrow(document.getElementById('logText'), { min: 72, max: 220 });
 import { durationInRange, entryOverlapsRange, fmtHMS, fmtDate, fromLocalInput, runningSecondsSince, startOfDay, startOfWeek, toLocalInput } from '../lib/time.js';
-import { dueLabel, estimateProgress, flattenTodoTree, taskMetrics } from '../lib/tasks.js';
+import { dueCounts, dueLabel, estimateProgress, flattenTodoTree, isDueIn, taskMetrics } from '../lib/tasks.js';
 import { buildSummary, copyToClipboard } from '../lib/summary.js';
 import { dailyGoalProgress } from '../lib/report-metrics.js';
 import { filterTasks, normalizePriority, normalizeStatus, priorityLabel } from '../lib/todo-filter.js';
@@ -42,6 +42,8 @@ let pendingLogId = null;
 /** 補寫到一半的內容；popup 隨時可能被關掉，所以每次輸入都先存起來 */
 let logDraftText = null;
 let todoAdvancedOpen = false;
+/** 到期摘要點選的範圍（today／overdue／week）；不記住，隔天打開才不會停在舊的篩選 */
+let todoDueScope = '';
 /** 關掉 popup 也留著的分頁與清單篩選 */
 let popupUi = { tab: 'track', project: '', priority: '', status: 'active' };
 let popupUiRestored = false;
@@ -331,6 +333,18 @@ function renderRecent() {
     : `<div class="empty">${translate(currentLocale, 'popup.noRecentEntries')}</div>`;
 }
 
+/** 到期摘要算的是全部 Todo，不受下面的篩選影響 */
+function renderTodoDue(counts) {
+  for (const button of $('todoDueFilter').querySelectorAll('[data-due]')) {
+    const scope = button.dataset.due;
+    const pressed = scope === todoDueScope;
+    button.textContent = translate(currentLocale, `popup.due.${scope}`, { count: counts[scope] });
+    button.setAttribute('aria-pressed', String(pressed));
+    button.disabled = !counts[scope] && !pressed;
+    button.classList.toggle('is-late', scope === 'overdue' && counts.overdue > 0);
+  }
+}
+
 function renderTodo() {
   const filterSelect = $('todoFilter');
   const priorityFilter = $('todoPriorityFilter');
@@ -374,11 +388,14 @@ function renderTodo() {
   const filter = filterSelect.value;
   const priority = priorityFilter.value;
   const status = keepStatusFilter;
+  const now = new Date();
+  const weekStartsOn = state.settings.weekStartsOn;
   const filtered = filterTasks(state.tasks, {
     projectScope: filter ? new Set([filter]) : null,
     priority,
     status,
-  });
+  }).filter((t) => !todoDueScope || isDueIn(t, todoDueScope, now, weekStartsOn));
+  renderTodoDue(dueCounts(state.tasks, now, weekStartsOn));
   const list = [
     ...flattenTodoTree(filtered.filter((t) => t.status !== 'done')),
     ...flattenTodoTree(filtered.filter((t) => t.status === 'done')),
@@ -597,7 +614,17 @@ $('todoMore').addEventListener('click', () => {
   }
   renderTodo();
 });
+$('todoDueFilter').addEventListener('click', (e) => {
+  const scope = e.target.closest('[data-due]')?.dataset.due;
+  if (!scope) return;
+  todoDueScope = todoDueScope === scope ? '' : scope;
+  // 清掉其他篩選，列出來的筆數才會和按鈕上的數字一致
+  if (todoDueScope) savePopupUi({ project: '', priority: '', status: 'active' });
+  renderTodo();
+});
 const onTodoFilterChange = (key) => (e) => {
+  // 到期範圍只有未完成的 Todo，改看已完成或全部就要放掉
+  if (key === 'status' && ['done', 'all'].includes(e.target.value)) todoDueScope = '';
   savePopupUi({ [key]: e.target.value });
   renderTodo();
 };
@@ -701,7 +728,7 @@ const scheduleRefresh = () => {
   refreshTimeout = setTimeout(refresh, 80);
 };
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ['projects', 'tags', 'tasks', 'entries', 'timer', 'settings', 'calendarPlans', 'draft'].some((key) => key in changes)) scheduleRefresh();
+  if (area === 'local' && Object.keys(changes).some((key) => db.isEntryStorageKey(key) || ['projects', 'tags', 'tasks', 'timer', 'settings', 'calendarPlans', 'draft'].includes(key))) scheduleRefresh();
 });
 document.addEventListener('focusout', () => { if (refreshDeferred) scheduleRefresh(); });
 

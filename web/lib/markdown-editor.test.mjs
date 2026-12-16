@@ -128,8 +128,10 @@ test('applies inline AST commands without flattening existing marks', () => {
   const code = applyInlineCommand(block.inlines, 5, 5, 'code');
   assert.equal(serializeMarkdown([{ ...block, inlines: code.inlines }]), '**Bold** `程式碼`docs');
 
-  const link = applyInlineCommand(block.inlines, 5, 9, 'link', 'http://unsafe.example');
+  const link = applyInlineCommand(block.inlines, 5, 9, 'link', 'javascript:alert(1)');
   assert.equal(serializeMarkdown([{ ...block, inlines: link.inlines }]), '**Bold** [docs](https://example.com)');
+  const http = applyInlineCommand(block.inlines, 5, 9, 'link', 'http://10.0.0.1:7155/docs');
+  assert.equal(serializeMarkdown([{ ...block, inlines: http.inlines }]), '**Bold** [docs](http://10.0.0.1:7155/docs)');
 });
 
 test('inserts outside an inline mark at its DOM boundary and inside it otherwise', () => {

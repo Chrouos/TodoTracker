@@ -8,7 +8,7 @@
  * 加上從時間紀錄累加的工時，就能看出「掛了兩週但其實只做了三小時」這種情況。
  */
 
-import { daysBetween, durationOfEntry, fmtDate, fmtClock } from './time.js';
+import { addDays, daysBetween, durationOfEntry, fmtDate, fmtClock, startOfWeek } from './time.js';
 import { formatDisplayDate, formatDisplayTime, translate } from './i18n.js';
 
 const TODO_PRIORITY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -56,6 +56,17 @@ export function flattenTodoTree(tasks) {
   return rows;
 }
 
+/** 專案工作區的未完成清單：子 Todo 跟在上層後面，整組裡有進行中的排最前面，其餘維持 flattenTodoTree 的順序 */
+export function orderOpenTodos(tasks) {
+  const groups = [];
+  for (const row of flattenTodoTree(tasks.filter((task) => task.status !== 'done' && task.status !== 'archived'))) {
+    if (row.depth === 0) groups.push([]);
+    groups.at(-1).push(row);
+  }
+  const rank = (group) => (group.some((row) => row.status === 'doing') ? 0 : 1);
+  return groups.sort((a, b) => rank(a) - rank(b)).flat();
+}
+
 export function entriesForTask(task, entries) {
   return entries
     .filter((entry) => entry.taskId === task.id && entry.endedAt && !entry.deletedAt)
@@ -89,6 +100,25 @@ export function todoHealth(tasks, today = fmtDate(new Date().toISOString())) {
     active,
     overdue,
   };
+}
+
+/**
+ * 未完成的 Todo 是否落在某個到期範圍。
+ * overdue：截止日已過；today：今天到期；week：今天起到本週最後一天到期（含今天）。
+ */
+export function isDueIn(task, scope, now = new Date(), weekStartsOn = 1) {
+  if (task.status === 'done' || task.status === 'archived') return false;
+  const due = String(task.dueDate || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return false;
+  const today = fmtDate(now);
+  if (scope === 'overdue') return due < today;
+  if (scope === 'today') return due === today;
+  return due >= today && due <= fmtDate(addDays(startOfWeek(now, weekStartsOn), 6));
+}
+
+export function dueCounts(tasks, now = new Date(), weekStartsOn = 1) {
+  const count = (scope) => tasks.filter((task) => isDueIn(task, scope, now, weekStartsOn)).length;
+  return { today: count('today'), overdue: count('overdue'), week: count('week') };
 }
 
 /** 報表上方的截止提醒：逾期、今天及未來幾天內到期的未完成 Todo。 */

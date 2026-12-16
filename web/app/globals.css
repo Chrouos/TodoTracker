@@ -15,10 +15,14 @@
   --text-ink: #201d1d;
   --text-body: #424245;
   --text-mute: #646262;
-  --text-ash: #9a9898;
+  /* 跟 extension tokens.css 一致：最淡的文字色也要達到 WCAG AA 4.5:1 */
+  --text-ash: #6e6c6b;
 
   --accent: #007aff;
   --danger: #ff3b30;
+  /* 小字用；--accent／--danger 在淺底只有 3–4:1，留給底色、邊框、圖示 */
+  --accent-text: #0056b3;
+  --danger-text: #d70015;
   --warning: #ff9f0a;
   --success: #30d158;
 
@@ -265,7 +269,7 @@ button:hover, .btn:hover { background: var(--surface-soft); }
 }
 .btn-primary:hover, .btn-primary:active { background: var(--ink-deep); border-color: var(--ink-deep); }
 
-.btn-danger { color: var(--danger); border-color: var(--hairline); }
+.btn-danger { color: var(--danger-text); border-color: var(--hairline); }
 .btn-danger:hover { background: var(--surface-soft); }
 
 .btn-ghost { border-color: transparent; background: transparent; padding: 0 var(--sm); }
@@ -335,6 +339,26 @@ main.page { padding: var(--xxl) 0 var(--section); }
 .kpi .num { font-size: 24px; font-weight: 700; }
 .kpi .cap { line-height: 1; }
 
+/* ---------- 總覽儀表板 ---------- */
+.dash-head { margin: var(--xl) 0 var(--lg); }
+.dash-head h1 { font-size: 28px; line-height: 1.4; }
+a.kpi:hover { background: var(--surface-soft); }
+a.kpi:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.is-late { color: var(--danger-text); }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); column-gap: var(--xxl); }
+.sec > .cap { font-weight: 400; line-height: 1.5; }
+.dash-badges { display: flex; flex-wrap: wrap; gap: var(--xs); margin-top: var(--xs); }
+.dash-badges:empty { display: none; }
+.dash-more { display: block; padding: var(--md) 0; font-size: 12px; color: var(--text-mute); }
+.dash-more:hover { color: var(--text-ink); text-decoration: underline; }
+.dash-project { display: grid; gap: var(--sm); padding: var(--md) 0; border-bottom: 1px solid var(--hairline); font-size: 13px; }
+.dash-project .sub { font-size: 12px; color: var(--text-ash); }
+.dash-project .sub .is-late { color: var(--danger-text); }
+.dash-rhythm { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--sm); padding: var(--md) 0; border-bottom: 1px solid var(--hairline); }
+.dash-rhythm > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--xs); min-height: 120px; font-size: 12px; color: var(--text-mute); }
+.dash-rhythm i { display: block; width: 100%; min-height: 2px; background: var(--ink); }
+.dash-rhythm .is-today { color: var(--text-ink); font-weight: 700; }
+
 .swatch { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 0; background: var(--text-ash); }
 
 .badge {
@@ -354,7 +378,7 @@ main.page { padding: var(--xxl) 0 var(--section); }
   border-left: 2px solid var(--hairline);
   font-size: 12px; color: var(--text-body); white-space: pre-wrap;
 }
-.badge.overdue { color: var(--danger); border-color: var(--danger); }
+.badge.overdue { color: var(--danger-text); border-color: var(--danger); }
 .badge.ok { color: var(--success); border-color: var(--success); }
 
 /* 星期選擇器 */
@@ -486,7 +510,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
   .wrap { padding: 0 var(--lg); }
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .kpi:nth-child(2) { border-right: 0; }
-  .grid2, .grid4, .todo-form-meta { grid-template-columns: 1fr; }
+  .grid2, .grid4, .todo-form-meta, .dash-grid { grid-template-columns: minmax(0, 1fr); }
   .timer-panel { flex-direction: column; align-items: stretch; }
   .chart-split { flex-direction: column; gap: var(--lg); }
   .chart-split > svg { align-self: center; }
@@ -530,7 +554,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 
 .report-filters input { flex: 1 1 220px; }
 .report-scope-label { margin-top: 10px; color: var(--text-mute); font-size: 12px; }
-.report-error { color: var(--danger); font-size: 12px; }
+.report-error { color: var(--danger-text); font-size: 12px; }
 .report-comparison small { display: block; margin-top: 4px; color: var(--text-mute); font-size: 11px; }
 
 .report-quality-grid {
@@ -549,7 +573,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 .report-quality-grid > div:last-child { border-right: 0; }
 .report-quality-grid strong { display: block; margin-top: 8px; font-size: 22px; }
 .report-warning strong,
-.report-warning-text { color: var(--danger); }
+.report-warning-text { color: var(--danger-text); }
 
 .report-table-wrap { overflow-x: auto; }
 .report-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -559,18 +583,28 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 .report-heatmap-wrap { margin-top: 20px; overflow-x: auto; }
 .report-heatmap { min-width: 560px; width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 11px; }
 .report-heatmap th { padding: 6px; color: var(--text-mute); font-weight: 500; text-align: left; white-space: nowrap; }
-.report-heatmap td { padding: 8px 6px; min-width: 54px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 100%), var(--surface-soft)); color: var(--text-ink); text-align: center; font-variant-numeric: tabular-nums; }
+.report-heatmap td { padding: 8px 6px; min-width: 54px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 85%), var(--surface-soft)); color: var(--text-ink); /* 最深 85%，深色字才有 4.5:1 */ text-align: center; font-variant-numeric: tabular-nums; }
 .report-pagination { justify-content: center; margin-top: 16px; color: var(--text-mute); font-size: 12px; }
 
 
 /* RPC 寫入失敗：固定在畫面底部，使用者關掉前都看得到 */
+.app-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--r);
+  background: var(--canvas);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
+  z-index: 100;
+}
 .action-error {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 12px;
   max-width: min(640px, calc(100vw - 32px));
   padding: 10px 14px;
   border: 1px solid var(--danger); border-radius: 4px;
-  background: var(--canvas); color: var(--danger);
+  background: var(--canvas); color: var(--danger-text);
   box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
   z-index: 100;
 }

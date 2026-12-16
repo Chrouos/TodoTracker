@@ -27,7 +27,7 @@ const PAGE_SIZE = 10;
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
-  const { status, data, act } = useStore();
+  const { status, data, act, removeEntry } = useStore();
   const { projects, tasks, entries, settings } = data;
 
   // ── hooks 一律放最前面，early return 才不會打亂順序 ──
@@ -368,7 +368,7 @@ export default function ProjectDetail() {
                           startedAt: e.startedAt, endedAt: e.endedAt!,
                         })}>[編輯]</button>
                         <button className="btn-sm btn-danger"
-                          onClick={() => act('deleteEntry', { id: e.id })}>[x]</button>
+                          onClick={() => removeEntry(e.id)}>[x]</button>
                       </div>
                     </div>
                   );

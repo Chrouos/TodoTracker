@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
+import { pick, drop, storedEntries, seedEntries } from './storage-fake.mjs';
 let storage;
 globalThis.chrome = { storage: { local: {
-  async get(key) { return structuredClone({ [key]: storage[key] }); },
+  async get(key) { return structuredClone(pick(storage, key)); },
   async set(patch) { Object.assign(storage, structuredClone(patch)); },
-  async remove(key) { delete storage[key]; },
+  async remove(key) { drop(storage, key); },
 } } };
 const db = await import('../src/lib/db.js');
 const input = { title: 'Independent', allDay: false, startedAt: '2026-10-20T01:00:00.000Z', endedAt: '2026-10-20T03:00:00.000Z' };
@@ -27,18 +28,18 @@ test('deleting todos and projects preserves calendar plans and tracked work', as
   const project = await db.upsertProject({ name: 'Project' });
   const task = await db.upsertTask({ title: 'Work', projectId: project.id });
   const plan = await db.upsertCalendarPlan({ ...input, projectId: project.id, taskId: task.id });
-  storage.entries = [{ id: 'e', planId: plan.id, projectId: project.id, taskId: task.id }];
+  seedEntries(storage, [{ id: 'e', planId: plan.id, projectId: project.id, taskId: task.id }]);
   storage.timer = { entryId: 'running', planId: plan.id, projectId: project.id, taskId: task.id, notes: 'Keep' };
   await db.deleteProject(project.id);
   let saved = (await db.listCalendarPlans())[0];
   assert.equal(saved.title, 'Independent');
   assert.equal(saved.taskId, null);
   assert.equal(saved.projectId, null);
-  assert.equal(storage.entries[0].id, 'e');
+  assert.equal(storedEntries(storage)[0].id, 'e');
   assert.equal(storage.timer.projectId, null);
   assert.equal(storage.timer.taskId, null);
   await db.deleteCalendarPlan(plan.id);
-  assert.equal(storage.entries[0].planId, null);
+  assert.equal(storedEntries(storage)[0].planId, null);
   assert.equal(storage.timer.planId, null);
   assert.equal(storage.timer.notes, 'Keep');
   assert.deepEqual(await db.listCalendarPlans(), []);
@@ -80,7 +81,39 @@ test('import removes dangling associations while preserving text and time', asyn
   const plan = (await db.listCalendarPlans())[0];
   assert.equal(plan.projectId, null);
   assert.equal(plan.taskId, null);
-  assert.equal(storage.entries[0].planId, null);
-  assert.equal(storage.entries[0].description, 'Keep');
-  assert.equal(storage.entries[0].startedAt, input.startedAt);
+  assert.equal(storedEntries(storage)[0].planId, null);
+  assert.equal(storedEntries(storage)[0].description, 'Keep');
+  assert.equal(storedEntries(storage)[0].startedAt, input.startedAt);
+});
+
+test('import puts projects with a missing parent or a parent cycle back at the top and drops dangling Todo links', async () => {
+  await db.importAll({
+    version: 1,
+    projects: [
+      { id: 'root', name: 'Root', parentId: null },
+      { id: 'child', name: 'Child', parentId: 'root' },
+      { id: 'orphan', name: 'Orphan', parentId: 'gone' },
+      { id: 'self', name: 'Self', parentId: 'self' },
+      { id: 'a', name: 'A', parentId: 'b' },
+      { id: 'b', name: 'B', parentId: 'a' },
+    ],
+    tasks: [
+      { id: 't1', title: 'Kept', projectId: 'child', parentId: null },
+      { id: 't2', title: 'Dangling', projectId: 'gone', parentId: 'gone' },
+      { id: 't3', title: 'Sub', projectId: 'root', parentId: 't1' },
+    ],
+    schedules: [{ id: 's', title: 'Weekly', projectId: 'gone', weekdays: [1] }],
+  });
+  const parents = Object.fromEntries(storage.projects.map((p) => [p.id, p.parentId]));
+  assert.equal(parents.child, 'root');
+  assert.equal(parents.orphan, null);
+  assert.equal(parents.self, null);
+  assert.ok(parents.a === null || parents.b === null, 'the cycle is broken');
+  const tasks = Object.fromEntries(storage.tasks.map((t) => [t.id, t]));
+  assert.equal(tasks.t1.projectId, 'child');
+  assert.equal(tasks.t2.projectId, null);
+  assert.equal(tasks.t2.parentId, null);
+  assert.equal(tasks.t2.title, 'Dangling');
+  assert.equal(tasks.t3.parentId, 't1');
+  assert.equal(storage.schedules[0].projectId, null);
 });

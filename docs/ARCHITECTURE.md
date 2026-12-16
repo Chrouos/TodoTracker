@@ -64,6 +64,16 @@ IDLE ──start()──► RUNNING ──stop()──► IDLE
 - Popup 開著時自己跑 `setInterval` 顯示秒數，關掉就停。
 - 開機/重載時從 storage 復原狀態。
 
+### 本機儲存的 key
+
+`extension/src/lib/db.js` 是唯一讀寫 `chrome.storage.local` 的地方。每種資料一個 key（`projects`、`tasks`、`tags`、`schedules`、`calendarPlans`、`timer`、`settings`…），只有時間紀錄例外：
+
+- 按 `startedAt` 的 **UTC 月份**存在 `entries:YYYY-MM`（沒有有效開始時間的放 `entries:none`），`entryMonths` 是排序好的月份索引。
+- 改一筆只重寫那個月，不用寫回全部（10 年 4.4 萬筆時新增一筆從約 1.5 秒降到約 0.4 秒，剩下的時間是寫入前讀全部）。
+- 舊版的單一 `entries` key 在安裝／更新時（`migrateEntryStorage`）或第一次寫入時搬過去；讀取不寫入。兩種格式同時存在時以按月的為準，舊 key 裡沒見過的 id 會併進來，避免降版再升版時遺失紀錄。
+- 寫入都在 Web Locks 的同一把鎖裡「讀、改、寫」。監聽 `storage.onChanged` 的頁面用 `db.isEntryStorageKey()` 判斷紀錄有沒有變。
+- 匯出／匯入的 JSON 格式不變，仍是一個 `entries` 陣列。
+
 ---
 
 ## 4. 離線 & 同步策略（local-first）

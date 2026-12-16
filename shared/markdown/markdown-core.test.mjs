@@ -175,3 +175,11 @@ test('renders display math and preserves both delimiters through serialization',
     assert.match(renderMarkdown(source), /mfrac/);
   }
 });
+
+test('links: http and https become links, script URLs stay text', () => {
+  assert.match(renderMarkdown('- [10.0.0.1:7155](http://10.0.0.1:7155/docs)'), /<a href="http:\/\/10\.0\.0\.1:7155\/docs"/);
+  assert.match(renderMarkdown('[a](https://example.com)'), /<a href="https:\/\/example\.com"/);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'JAVASCRIPT:alert(1)']) {
+    assert.doesNotMatch(renderMarkdown(`[a](${bad})`), /<a /, bad);
+  }
+});

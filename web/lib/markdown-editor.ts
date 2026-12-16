@@ -171,7 +171,7 @@ export function listItemPathAfterIndent(blocks: Block[], path: number[], directi
 function safeHttpsUrl(value: string): string {
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'https:' ? parsed.toString() : 'https://example.com';
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : 'https://example.com';
   } catch {
     return 'https://example.com';
   }

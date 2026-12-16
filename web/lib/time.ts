@@ -10,9 +10,10 @@ export function fmtHMS(sec: number): string {
 }
 
 export function fmtHM(sec: number): string {
-  sec = Math.max(0, Math.floor(sec));
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
+  // 先四捨五入到分鐘再拆小時，不會出現 60m
+  const total = Math.round(Math.max(0, Math.floor(sec)) / 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   return h === 0 ? `${m}m` : `${h}h ${String(m).padStart(2, '0')}m`;
 }
 
@@ -34,10 +35,14 @@ export function startOfDay(d: Date = new Date()): Date {
   return x;
 }
 
+/** 往後（或往前）幾天那一天的開始；跟 extension time.js 的 addDays 相同，原因見那裡 */
+export function addDays(d: Date, days: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+}
+
 export function startOfWeek(d: Date = new Date(), weekStartsOn = 1): Date {
   const x = startOfDay(d);
-  x.setDate(x.getDate() - ((x.getDay() - weekStartsOn + 7) % 7));
-  return x;
+  return addDays(x, -((x.getDay() - weekStartsOn + 7) % 7));
 }
 
 export function startOfMonth(d: Date = new Date()): Date {
@@ -140,7 +145,7 @@ export function dailySeries(
   entries: Entry[], from: Date, to: Date,
 ): { date: string; seconds: number }[] {
   const bucket = new Map<string, number>();
-  for (let d = startOfDay(from); d <= to; d.setDate(d.getDate() + 1)) {
+  for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) {
     bucket.set(fmtDate(d), 0);
   }
   for (const e of entries) {

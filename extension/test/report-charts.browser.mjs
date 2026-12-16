@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { storedEntries, seedEntries } from './storage-fake.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -80,7 +81,7 @@ async function open(storage, width = 1200, colorScheme = 'light') {
     return structuredClone(Object.fromEntries(keys.map((name) => [name, storage[name]])));
   });
   await context.exposeBinding('__set', (_, patch) => { Object.assign(storage, patch); });
-  await context.exposeBinding('__remove', (_, key) => { delete storage[key]; });
+  await context.exposeBinding('__remove', (_, key) => { for (const k of [].concat(key)) delete storage[k]; });
   await context.addInitScript(() => {
     const event = { addListener() {}, removeListener() {} };
     window.chrome = {
@@ -116,7 +117,7 @@ test('today: the chart says which days it covers', async () => {
 
 test('Todo Tracker defaults to work in the visible dates and can show unfinished Todos', async () => {
   const storage = seed();
-  storage.entries.push({ ...entry('tracked', 'a', 14, 1), taskId: 't' });
+  storedEntries(storage).push({ ...entry('tracked', 'a', 14, 1), taskId: 't' });
   const { context, page } = await open(storage);
   const tracker = page.locator('#todoTracker');
   const filter = tracker.locator('select');
@@ -236,7 +237,7 @@ for (const colorScheme of ['light', 'dark']) test(`Todo progress shows done, in 
 test('work without a Todo or notes is not reported as a problem', async () => {
   const storage = seed();
   storage.tasks = [];
-  storage.entries = [entry('quick-look', 'a', 3, 1)];
+  seedEntries(storage, [entry('quick-look', 'a', 3, 1)]);
   const { context, page, errors } = await open(storage);
   await pickRange(page, 'all');
   await page.locator('[data-collapse="rep-insights"]').click();
@@ -328,7 +329,7 @@ const contrast = (left, right) => {
 
 for (const colorScheme of ['light', 'dark']) test(`KPI changes stay readable and only overdue work is red (${colorScheme})`, async () => {
   const storage = seed();
-  storage.entries.push(entry('previous-day', 'a', 4, 2), entry('two-days-before', 'a', 5, 8));
+  storedEntries(storage).push(entry('previous-day', 'a', 4, 2), entry('two-days-before', 'a', 5, 8));
   const { context, page, errors } = await open(storage, 1200, colorScheme);
   const pickDay = async (days, total) => {
     await page.locator('#range [data-range="custom"]').click();
@@ -369,7 +370,8 @@ for (const colorScheme of ['light', 'dark']) test(`KPI changes stay readable and
 
 test('chart text keeps its size in a narrow window and redraws when resized', async () => {
   const { context, page, errors } = await open(seed(), 640);
-  await pickRange(page, 'week');
+  // 「本週」在週一只有今天，種子資料不在裡面；用「全部」確保圖一定畫得出來
+  await pickRange(page, 'all');
   const fontSize = () => page.locator('.project-trend-svg .axis-label').first().evaluate((label) => {
     const svg = label.ownerSVGElement;
     return parseFloat(getComputedStyle(label).fontSize) * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;

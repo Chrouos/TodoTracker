@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readOptionsSource } from './options-source.mjs';
 
 const html = await readFile(new URL('../src/options/options.html', import.meta.url), 'utf8');
-const options = await readFile(new URL('../src/options/options.js', import.meta.url), 'utf8');
+const options = await readOptionsSource();
 const css = await readFile(new URL('../src/options/options.css', import.meta.url), 'utf8');
 
 assert.match(html, /id="tdParent"/, 'Todo 表單應提供上層任務選擇');

@@ -277,6 +277,7 @@ export function parseInlines(value) {
   return inlines;
 }
 
+// 只允許 http／https：擋的是 javascript:、data: 這類會執行程式的協定。內網服務常常只有 http
 export function isSafeUrl(url) {
-  return /^https:\/\/[^\s]+$/i.test(url);
+  return /^https?:\/\/[^\s]+$/i.test(url);
 }

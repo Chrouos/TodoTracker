@@ -9,7 +9,7 @@ import { fmtDate } from '@/lib/time';
 import type { Settings } from '@/lib/types';
 
 export default function SettingsPage() {
-  const { status, data, act, actOrThrow, refresh } = useStore();
+  const { status, data, act, actOrThrow, refresh, notify } = useStore();
   const [form, setFormState] = useState<Settings>(data.settings);
   // 使用者改過還沒儲存時，不要被每 5 秒的輪詢蓋回去
   const [dirty, setDirty] = useState(false);
@@ -24,22 +24,30 @@ export default function SettingsPage() {
 
   const backup = async () => {
     const dump = await act<Record<string, unknown>>('exportAll');
-    if (!dump) return;
+    if (!dump) return false;
     const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `todotracker-backup-${fmtDate(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
+    return true;
   };
 
   const restore = async (file: File) => {
-    if (!confirm('匯入會覆蓋擴充裡目前所有資料，確定？')) return;
+    let parsed: unknown;
+    try { parsed = JSON.parse(await file.text()); } catch {
+      alert('匯入失敗：不是有效的 JSON 備份檔');
+      return;
+    }
+    if (!confirm('匯入會覆蓋擴充裡目前所有資料，確定？繼續前會先下載一份目前資料的備份。')) return;
     try {
+      // 備份沒下載成功就不覆蓋
+      if (!(await backup())) return;
       // 擴充拒絕這份備份時要顯示失敗，不能說已匯入
-      await actOrThrow('importAll', JSON.parse(await file.text()));
+      await actOrThrow('importAll', parsed);
       await refresh();
-      alert('已匯入');
+      notify('已匯入');
     } catch (e) {
       alert('匯入失敗：' + (e instanceof Error ? e.message : String(e)));
     }
@@ -72,12 +80,18 @@ export default function SettingsPage() {
               想要精確時數就留「不進位」。
             </span>
           </label>
+          <label className="field">
+            <span>每日目標（小時）</span>
+            <input type="number" min={0} max={24} step={0.5} value={form.dailyGoalHours ?? 8}
+              onChange={(e) => setForm({ ...form, dailyGoalHours: Number(e.target.value) })} />
+            <span className="hint">顯示在擴充 popup 的今日進度；設 0 就不顯示。</span>
+          </label>
         </div>
         <div className="actions">
           <button className="btn-primary" onClick={async () => {
             try { await actOrThrow('saveSettings', form); } catch { return; }
             setDirty(false);
-            alert('已儲存');
+            notify('已儲存設定');
           }}>
             儲存設定
           </button>

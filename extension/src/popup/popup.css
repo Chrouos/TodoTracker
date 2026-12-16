@@ -21,7 +21,8 @@ header {
   letter-spacing: -0.5px;
 }
 #panel .ctx {
-  font-size: 12px; color: var(--text-ash);
+  /* 計時面板兩種主題都是深底，不能用跟著主題變的 --text-ash */
+  font-size: 12px; color: #a8a3a3;
   max-width: 100%; text-align: center;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -108,6 +109,10 @@ main[hidden] { display: none; }
   background: var(--surface-soft);
 }
 .todo-advanced[hidden] { display: none; }
+.todo-due { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--xs); margin-top: var(--sm); }
+.todo-due button { height: 28px; padding: 0 var(--xs); font-size: 12px; font-variant-numeric: tabular-nums; border-color: var(--hairline); }
+.todo-due button.is-late { color: var(--danger-text); border-color: var(--danger); }
+.todo-due button[aria-pressed="true"] { background: var(--ink); color: var(--canvas); border-color: var(--ink); }
 .todo-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--xs); margin-top: var(--sm); }
 .todo-filters select { width: 100%; min-width: 0; height: 28px; font-size: 11px; }
 .quick-field { display: flex; align-items: center; gap: var(--sm); min-width: 0; }
@@ -155,7 +160,7 @@ main[hidden] { display: none; }
 #toggleDetails { align-self: flex-end; }
 #toggleDetails[hidden] { display: none; }
 .fields.is-summary #desc, .fields.is-summary .two, .fields.is-summary #tagRow, .fields.is-summary #timerStartField { display: none; }
-.badge.overdue { color: var(--danger); border-color: var(--danger); }
+.badge.overdue { color: var(--danger-text); border-color: var(--danger); }
 .badge.due-today { color: var(--warning-text); border-color: var(--warning); }
 /* 標題太長時只截斷文字，優先級與逾期徽章要留著 */
 .item .todo-title { display: flex; align-items: center; gap: var(--xs); }
@@ -202,5 +207,6 @@ main[hidden] { display: none; }
 .estimate-line[hidden] { display: none; }
 .estimate-track { display: block; width: 160px; height: 3px; background: rgba(255,255,255,.18); border-radius: 2px; overflow: hidden; }
 .estimate-track > span { display: block; height: 100%; width: 0; background: rgba(255,255,255,.85); }
-.estimate-line.is-over { color: var(--danger); }
+/* 在深色計時面板上，兩種主題都用淺紅 */
+.estimate-line.is-over { color: #ff6b61; }
 .estimate-line.is-over .estimate-track > span { background: var(--danger); }

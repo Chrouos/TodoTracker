@@ -98,9 +98,9 @@
 - [x] 同時寫入會遺失資料：`db.js` 的寫入操作跨頁面排隊（Web Locks）。
 - [x] 本機任何服務都能呼叫橋接 API：只接受 `localhost` 與 `127.0.0.1` 的 3000 埠。
 - [x] 側邊欄：與 popup 共用頁面，資料變動時自動更新；popup 按鈕或 Alt+Shift+L 開啟。
-- [ ] Web 落後 extension：刪紀錄不確認也不能復原，沒有改開始時間、自動備份與每日目標設定。
-- [ ] 沒有 CI，瀏覽器測試要手動指定 Playwright。
-- [ ] 沒有 `unlimitedStorage`，也沒有檢查用量。
+- [x] Web 落後 extension：刪紀錄後顯示提示並可復原（新增 `restoreEntry` RPC）；計時中可改開始時間（`setTimerStart` RPC）；設定可改每日目標；匯入前先下載備份，檔案無效時不詢問。
+- [x] 沒有 CI：`.github/workflows/ci.yml` 跑 extension 單元測試、web typecheck／測試／build；瀏覽器測試另一個 job 自動安裝 Playwright（第一次穩定前 `continue-on-error`）。
+- [x] 沒有 `unlimitedStorage`，也沒有檢查用量：manifest 加上 `unlimitedStorage`（不會多出權限警告；實測 5 年合成資料的用量見十二）；設定頁「資料」顯示目前用量。
 - [x] 分頁沒有 `role="tab"` 與 `aria-selected`：popup 與管理頁分頁列加上 tablist／tab／tabpanel，可用方向鍵、Home、End 切換。
 - [ ] `options.js` 已超過 3000 行。
 - [x] 深色模式不能手動切換：設定頁可選跟隨系統、淺色、深色。
@@ -108,7 +108,7 @@
 ### 待處理
 
 - [x] 管理頁 Todo 沒有搜尋：可搜尋標題與備註，多個關鍵字需同時符合。
-- [ ] 紀錄對話框不能改標籤，也沒有依標籤篩選。
+- [x] 紀錄對話框不能改標籤，也沒有依標籤篩選：對話框可改標籤（見十）；紀錄分頁加標籤篩選，含「沒有標籤」。
 - [x] popup 停止時不能同時完成 Todo：補寫紀錄時可勾選完成綁定的 Todo。
 - [x] 點通知會開在報表頁，不是 Todo；管理頁不記住分頁：Todo 通知直接開到該 Todo，計時與閒置通知開到計時分頁；管理頁記住上次分頁，網址 hash 也可指定分頁。
 - [ ] 第一次使用沒有引導。
@@ -119,8 +119,8 @@
 
 - [x] popup 停止時完成 Todo、通知導向、Todo 搜尋、分頁無障礙（見上方各項）。
 - [x] `store-assets/screenshots/` 仍是 9 個分頁的舊版畫面：以 `extension/scripts/store-screenshots.mjs` 用示範資料重拍中英文各 5 張，移除舊截圖與概念圖；商店文案在 `extension/STORE_LISTING.md`。
-- [ ] `popup-options-ux.browser.mjs` 的「importing downloads the current data first」在 HEAD 就會逾時，等不到「資料已匯入」toast。
-- [ ] `extension-real.browser.mjs` 在 macOS 上快捷鍵顯示為 `⌥⇧L`，測試寫死 `Alt+Shift+L`。
+- [x] `popup-options-ux.browser.mjs` 的「importing downloads the current data first」在 HEAD 就會逾時：改讀備份 blob，不等 headless Chrome 不會完成的下載。
+- [x] `extension-real.browser.mjs` 在 macOS 上快捷鍵顯示為 `⌥⇧L`：兩種寫法都接受。
 
 ### 報表
 
@@ -131,7 +131,7 @@
 ### 需要改資料模型
 
 - [x] Todo 預估工時：`estimateMinutes`（正整數分鐘，上限 1000 小時）。管理頁與 web 的 Todo 表單以小時輸入；列表顯示累積／預估與進度，超出標紅；popup 計時中顯示已用／預估；報表「預估與實際」。`db.upsertTask` 沒帶這個欄位時保留原值；supabase 新增 `estimate_minutes` 欄位與 migration。
-- [ ] web `lib/*.test.ts` 用 node 直接跑會因 import 沒有副檔名而失敗，需要 TS 測試執行方式。
+- [x] web `lib/*.test.ts` 用 node 直接跑會因 import 沒有副檔名而失敗：`npm test` 透過 `scripts/ts-resolve.mjs` 解析。
 
 ## 十、全面檢查（2026-12-10）
 
@@ -155,3 +155,37 @@
 - [x] 管理頁 Todo 列表與報表的累積工時不含計時中的時間：Todo 列表、專案工作區、Todo 表單與報表的預估比較都改為含計時中的時段（畫面重新整理時的數字）。
 - [x] 專案列表的操作只有 ✎ ▣ 圖示：改成「編輯」「封存」文字按鈕；封存的專案原本誤顯示「已還原」，改成「還原」。
 - [x] 補登／編輯紀錄對話框不能改標籤：已加標籤選擇；已刪除標籤的 id 會原樣保留。
+
+## 十一、測試修正（2026-12-14）
+
+- [x] `report-charts.browser.mjs` 的「chart text keeps its size」在週一會失敗（本週只有今天，種子資料不在範圍內）：改用「全部」區間。
+
+## 十二、依證據的全面檢查（2026-12-14）
+
+不從清單出發，改從原始證據找問題：git 熱點、隨機輸入的一致性測試、多時區、CPU profile、axe、真實 extension 巡檢。
+
+### 找到並修正
+
+- [x] 午夜切換夏令時間的地區（智利）跨日紀錄多算 1 小時：`setDate` 把 01:00 帶到隔天；改用 `addDays`（extension 與 web）。
+- [x] `fmtHM` 在 59.5 分以上顯示「60m」「1h 60m」。
+- [x] 父專案不存在或互相掛成迴圈的專案從專案樹消失，時數也看不到（實測修正前專案分頁看不到）。
+- [x] 匯入時專案父層、Todo 的專案／父 Todo、排程的專案指到不存在的資料：改成最上層或拿掉關聯。
+- [x] 每日摘要把跨午夜紀錄整段算在開始那天；完成的 Todo 用 `updatedAt` 判斷日期，完成後改備註就跑到別天。
+- [x] `http://` 連結不會轉成連結（只允許 https）；`javascript:`／`data:` 仍擋下。
+- [x] WCAG AA：`--text-ash` 2.8:1、紅藍小字 3–4:1、多個下拉選單沒有名稱、popup 沒有 `<title>`；新增 `--accent-text`／`--danger-text`。
+- [x] 效能：10 年 43,800 筆時 Todo 分頁 11.1s → 1.7s、報表 7.8s → 1.8s（逐則量預覽造成反覆排版、收合中的預覽也量、每列 Todo 掃全部紀錄）。收合中的長筆記展開後原本不會出現展開按鈕，一併修正。
+- [x] 測試寫死 `+08:00`，在台北以外會失敗；CI 改在台北、紐約、聖地牙哥、基里巴斯四個時區跑。
+
+### 證據
+
+- `web/lib/parity.test.mjs`：同一批隨機輸入餵給 extension 與 web，輸出逐筆相同；7 個時區（UTC−11 到 UTC+14）、多個種子全過。
+- `extension/test/audit.browser.mjs`：真實 extension、淺色／深色、每個畫面含收合面板，零 console error、零 serious／critical axe 問題。
+- `extension/test/db-core.test.mjs`：計時、進位、閒置扣除、刪除關聯、匯出再匯入結果相同；`db.js` 覆蓋率 41.6% → 69.7%（單獨跑；Node 22 合併多個測試程序的覆蓋率時會少算）。
+- 容量：5 年 10 筆／天 = 8.6 MB，接近沒有 `unlimitedStorage` 時的 10 MB 上限。
+
+### 實驗後的決定（2026-12-14 已做）
+
+- [x] 紀錄改成按月分 key 存（`entries:YYYY-MM` + `entryMonths` 索引，見 `docs/ARCHITECTURE.md`）。真實 extension、4.4 萬筆：新增一筆 1.5s → 0.38s、刪除 1.8s → 0.72s，讀取不變；搬移 2.4s，搬移前後匯出完全相同。降版後又升版時舊 key 裡的新紀錄會依 id 併回來，不會遺失。
+- [x] `options.js` 3,464 行拆成 `reports.js`、`projects.js`、`todos.js`、`entries.js`、`settings.js`、`schedules.js`、`tags.js`，主檔剩約 960 行（共用狀態、計時、區間、分頁切換）。拆檔漏帶的名稱由 `extension/test/options-names.test.mjs`（tsc）擋；5 年資料的載入時間沒有變慢。
+- [x] Next.js 升到 16.5.1（`npm audit` 0 個漏洞）；`extension/test/web-audit.browser.mjs` 對真實 extension + web 跑過 10/10：零 console error、零 serious axe 問題、刪除後復原與修正計時開始時間都正常。web 也改成跟 extension 相同的 AA 對比色、補上下拉選單名稱與 favicon。
+- [ ] 真實備份的來回比對：還需要一份實際匯出的 JSON（設定 → 匯出備份 JSON）。

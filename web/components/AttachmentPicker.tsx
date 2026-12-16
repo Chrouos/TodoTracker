@@ -35,7 +35,7 @@ export default function AttachmentPicker({ target, attachments, onChanged }: {
       <input ref={input} hidden type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp" onChange={(e) => upload(e.target.files)} />
       <button type="button" className="btn-sm" disabled={busy} onClick={() => input.current?.click()}>{busy ? '上傳中…' : '選取圖片'}</button>
     </div>
-    {error && <div className="hint" role="alert" style={{ color: 'var(--danger)' }}>{error}</div>}
+    {error && <div className="hint" role="alert" style={{ color: 'var(--danger-text)' }}>{error}</div>}
     {(attachments.length > 0 || localFiles.length > 0) && <div className="attachment-grid">{[...attachments, ...localFiles.map((a) => ({ id: a.id, fileName: a.fileName, url: URL.createObjectURL(a.blob) }))].map((a) => <div className="attachment" key={a.id}>
       {a.url ? <img src={a.url} alt={a.fileName} /> : <span className="hint">圖片</span>}
       <span className="ellipsis">{a.fileName}</span><button type="button" className="btn-ghost btn-sm" onClick={() => remove(a.id)}>刪除</button>

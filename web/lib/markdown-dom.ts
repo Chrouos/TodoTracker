@@ -438,7 +438,7 @@ function clamp(value: number, minimum: number, maximum: number): number {
 }
 
 function isSafeUrl(url: string): boolean {
-  return /^https:\/\/[^\s]+$/i.test(url);
+  return /^https?:\/\/[^\s]+$/i.test(url);
 }
 /** Replace only the changed source range as one native undo transaction. */
 export function replaceTextareaSource(textarea: HTMLTextAreaElement, nextValue: string): boolean {

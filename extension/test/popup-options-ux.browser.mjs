@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { storedEntries, seedEntries } from './storage-fake.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -78,7 +79,7 @@ async function open(url, storage, viewport = { width: 380, height: 600 }, { now 
     return structuredClone(Object.fromEntries(keys.map((name) => [name, storage[name]])));
   });
   await context.exposeBinding('__set', (_, patch) => { Object.assign(storage, patch); });
-  await context.exposeBinding('__remove', (_, key) => { delete storage[key]; });
+  await context.exposeBinding('__remove', (_, key) => { for (const k of [].concat(key)) delete storage[k]; });
   await context.exposeBinding('__clear', () => { Object.keys(storage).forEach((key) => delete storage[key]); });
   await context.addInitScript(() => {
     const listeners = [];
@@ -89,7 +90,7 @@ async function open(url, storage, viewport = { width: 380, height: 600 }, { now 
     };
     window.chrome = {
       storage: {
-        local: { get: (key) => window.__get(key), set: (patch) => window.__set(patch), remove: (key) => window.__remove(key), clear: () => window.__clear() },
+        local: { get: (key) => window.__get(key), set: (patch) => window.__set(patch), remove: (key) => window.__remove(key), clear: () => window.__clear(), getBytesInUse: async () => 2.5 * 1024 * 1024 },
         onChanged: { addListener: (listener) => listeners.push(listener), removeListener() {} },
       },
       i18n: { getUILanguage: () => 'zh-TW' },
@@ -162,7 +163,7 @@ test('popup: text written after stopping survives closing the popup', async () =
 
   await page.locator('#logSave').click();
   await page.waitForFunction(() => document.getElementById('logBox').hidden);
-  assert.equal(storage.entries.find((entry) => entry.id === 'run').notes, 'written after stop');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'run').notes, 'written after stop');
   assert.equal(storage.logDraft, undefined);
   await context.close();
 });
@@ -175,7 +176,7 @@ test('popup: skipping a written log discards the draft', async () => {
   await page.locator('#logSkip').click();
   await page.waitForFunction(() => document.getElementById('logBox').hidden);
   assert.equal(storage.logDraft, undefined);
-  assert.equal(storage.entries.find((entry) => entry.id === 'run').notes, '');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'run').notes, '');
   await context.close();
 });
 
@@ -187,7 +188,7 @@ test('popup: logging another entry saves the unfinished draft first', async () =
   await page.locator('#recent .item[data-entry="e1"]').hover();
   await page.locator('[data-log="e1"]').click();
   await page.waitForFunction(() => document.getElementById('logText').value === '');
-  assert.equal(storage.entries.find((entry) => entry.id === 'run').notes, 'kept for run');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'run').notes, 'kept for run');
   assert.equal(storage.logDraft, undefined);
   await context.close();
 });
@@ -248,7 +249,7 @@ test('options: changes made elsewhere reach every list without touching forms', 
   await page.locator('#tdTitle').fill('half typed');
 
   storage.tasks.push({ id: 'new', title: 'From popup', projectId: 'web', status: 'todo', priority: 'normal', openedAt: ago(1), createdAt: ago(1), sortOrder: 9 });
-  storage.entries.push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Stopped in popup', notes: '', tagIds: [], startedAt: ago(70), endedAt: ago(10), createdAt: ago(70), deletedAt: null });
+  storedEntries(storage).push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Stopped in popup', notes: '', tagIds: [], startedAt: ago(70), endedAt: ago(10), createdAt: ago(70), deletedAt: null });
   await page.evaluate(() => window.__storageChanged(['tasks', 'entries']));
 
   await page.locator('#todoList', { hasText: 'From popup' }).waitFor();
@@ -286,12 +287,12 @@ test('options: a deleted entry can be restored from the toast', async () => {
   await page.locator('[data-tab="entries"]').click();
   await page.locator('[data-del-e="e1"]').click({ force: true });
   await page.locator('#appToast .app-toast-action').waitFor();
-  assert.ok(storage.entries.find((entry) => entry.id === 'e1').deletedAt);
+  assert.ok(storedEntries(storage).find((entry) => entry.id === 'e1').deletedAt);
   assert.doesNotMatch(await page.locator('#entryList').textContent(), /First entry/);
 
   await page.locator('#appToast .app-toast-action').click();
   await page.locator('#entryList', { hasText: 'First entry' }).waitFor();
-  assert.equal(storage.entries.find((entry) => entry.id === 'e1').deletedAt, null);
+  assert.equal(storedEntries(storage).find((entry) => entry.id === 'e1').deletedAt, null);
   await context.close();
 });
 
@@ -354,12 +355,45 @@ test('popup: filters sit outside the create panel and survive reopening', async 
   await context.close();
 });
 
+test('popup: the due summary counts every open Todo and filters the list to match', async () => {
+  const storage = seed();
+  const now = new Date(2026, 11, 16, 10); // 星期三
+  const due = (id, dueDate, extra = {}) => ({ id, title: id, projectId: 'web', status: 'todo', priority: 'normal', dueDate, openedAt: ago(100), createdAt: ago(100), sortOrder: 5, ...extra });
+  storage.tasks.push(due('Late', '2026-12-10'), due('Today', '2026-12-16', { projectId: null }), due('Friday', '2026-12-18'),
+    due('Next week', '2026-12-22'), due('Shipped', '2026-12-16', { status: 'done', completedAt: ago(50) }));
+  storage.popupUi = { tab: 'todo', project: 'web', priority: 'high', status: 'done' };
+  const { context, page } = await open(POPUP, storage, undefined, { now });
+  const button = (scope) => page.locator(`#todoDueFilter [data-due="${scope}"]`);
+  const titles = () => page.locator('#todoList .todo-title-text').allTextContents();
+  assert.deepEqual(await page.locator('#todoDueFilter button').allTextContents(), ['今日 1', '逾期 1', '本週 2']);
+
+  await button('week').click();
+  assert.deepEqual((await titles()).sort(), ['Friday', 'Today'], 'other filters are cleared so the list matches the number');
+  assert.equal(await page.locator('#todoStatusFilter').inputValue(), 'active');
+  await button('overdue').click();
+  assert.deepEqual(await titles(), ['Late']);
+  assert.equal(await button('week').getAttribute('aria-pressed'), 'false');
+
+  await page.locator('#todoList [data-check="Late"]').click();
+  await page.locator('#todoDueFilter', { hasText: '逾期 0' }).waitFor();
+  assert.equal(await button('overdue').isEnabled(), true, 'a pressed filter can still be turned off at zero');
+  await button('overdue').click();
+  assert.equal((await titles()).length, 5, 'turning it off shows all open Todos again');
+  assert.equal(await button('overdue').isEnabled(), false);
+
+  await button('today').click();
+  await page.locator('#todoStatusFilter').selectOption('done');
+  assert.equal(await button('today').getAttribute('aria-pressed'), 'false');
+  assert.deepEqual((await titles()).sort(), ['Late', 'Shipped']);
+  await context.close();
+});
+
 test('options: the report steps through past periods', async () => {
   const lastWeekDay = new Date(Date.now() - 7 * 86400000);
   lastWeekDay.setHours(9, 0, 0, 0);
   const iso = (date) => date.toISOString();
   const storage = seed();
-  storage.entries.push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: null, description: 'Last week work', notes: '', tagIds: [], startedAt: iso(lastWeekDay), endedAt: iso(new Date(lastWeekDay.getTime() + 3600000)), createdAt: iso(lastWeekDay), deletedAt: null });
+  storedEntries(storage).push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: null, description: 'Last week work', notes: '', tagIds: [], startedAt: iso(lastWeekDay), endedAt: iso(new Date(lastWeekDay.getTime() + 3600000)), createdAt: iso(lastWeekDay), deletedAt: null });
   const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
   assert.equal(await page.locator('#rangeNext').isDisabled(), true);
   const current = await page.locator('#rangeStepLabel').textContent();
@@ -537,7 +571,7 @@ test('options: clearing all data downloads a backup, and declining keeps everyth
 
 test('options: reminds about old unbacked data until backed up or snoozed', async () => {
   const storage = seed();
-  storage.entries[0].startedAt = ago(30 * 24 * 60);
+  storedEntries(storage)[0].startedAt = ago(30 * 24 * 60);
   const { context, page } = await open(OPTIONS, storage, { width: 1280, height: 860 });
   await page.locator('#backupBanner').waitFor();
   await page.locator('#backupBannerLater').click();
@@ -614,7 +648,7 @@ test('options: notes typed before starting are kept, later edits saved, and stop
   await page.locator('#mgTimerToggle').click();
   await page.waitForFunction(() => !document.getElementById('managementTimer').classList.contains('is-running'));
   assert.equal(await notes.inputValue(), '');
-  assert.equal(storage.entries.find((entry) => entry.id === entryId).notes, 'before start after');
+  assert.equal(storedEntries(storage).find((entry) => entry.id === entryId).notes, 'before start after');
 
   await page.locator('#mgTimerToggle').click();
   await page.waitForFunction(() => document.getElementById('managementTimer').classList.contains('is-running'));
@@ -697,10 +731,10 @@ const reportSeed = () => {
   const at = (h, m = 0) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m).toISOString();
   storage.projects.push({ id: 'ops', name: 'Ops', color: '#c25b3c', notes: [] });
   storage.tags = [{ id: 'meet', name: 'Meeting', color: '#8a5cc2' }, { id: 'dev', name: 'Dev', color: '#3c8a5c' }];
-  storage.entries = [
+  seedEntries(storage, [
     { id: 'a', clientEntryId: 'a', projectId: 'web', taskId: null, description: 'Build', notes: '', tagIds: ['dev'], startedAt: at(0, 10), endedAt: at(1, 10), createdAt: at(1, 10), deletedAt: null },
     { id: 'b', clientEntryId: 'b', projectId: 'ops', taskId: null, description: 'Standup', notes: '', tagIds: ['meet'], startedAt: at(2, 10), endedAt: at(2, 40), createdAt: at(2, 40), deletedAt: null },
-  ];
+  ]);
   return storage;
 };
 
@@ -739,7 +773,7 @@ test('options: untracked gaps today open a prefilled entry and can be hidden', a
 
 test('options: a Todo estimate is saved in minutes, shown on the row and kept by other edits', async () => {
   const storage = seed();
-  storage.entries.push({ id: 'w1', clientEntryId: 'w1', projectId: 'web', taskId: 'parent', description: 'Work', notes: '', tagIds: [], startedAt: ago(200), endedAt: ago(110), createdAt: ago(110), deletedAt: null });
+  storedEntries(storage).push({ id: 'w1', clientEntryId: 'w1', projectId: 'web', taskId: 'parent', description: 'Work', notes: '', tagIds: [], startedAt: ago(200), endedAt: ago(110), createdAt: ago(110), deletedAt: null });
   const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 });
   await page.locator('[data-tab="todos"]').click();
   await page.locator('#todoList [data-edit-t="parent"]').click();
@@ -769,7 +803,7 @@ test('popup: a running Todo with an estimate shows time used against it', async 
   const storage = { ...seed(), timer: running({ taskId: 'parent', startedAt: ago(30) }) };
   storage.tasks[0].estimateMinutes = 120;
   // 很久以前的紀錄也要算進已用時間，不能只看 popup 載入的本週紀錄
-  storage.entries.push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: 'parent', description: 'Old', notes: '', tagIds: [], startedAt: ago(60 * 24 * 30 + 60), endedAt: ago(60 * 24 * 30), createdAt: ago(60 * 24 * 30), deletedAt: null });
+  storedEntries(storage).push({ id: 'old', clientEntryId: 'old', projectId: 'web', taskId: 'parent', description: 'Old', notes: '', tagIds: [], startedAt: ago(60 * 24 * 30 + 60), endedAt: ago(60 * 24 * 30), createdAt: ago(60 * 24 * 30), deletedAt: null });
   const { context, page, errors } = await open(POPUP, storage);
   assert.equal(await page.locator('#estimateLine').isVisible(), true);
   assert.match(await page.locator('#estimateText').textContent(), /已用 1 小時 30 分／預估 2 小時 00 分/);
@@ -816,7 +850,7 @@ test('options: notification settings save, and the test button reports a blocked
 test('options: editing an entry can change its tags and keeps tags it does not show', async () => {
   const storage = seed();
   storage.tags = [{ id: 'dev', name: 'Dev', color: '#2f8f5b' }, { id: 'meet', name: 'Meeting', color: '#7a5bd6' }];
-  storage.entries[0].tagIds = ['dev', 'gone'];
+  storedEntries(storage)[0].tagIds = ['dev', 'gone'];
   const { context, page, errors } = await open(`${OPTIONS}#entries`, storage, { width: 1280, height: 860 });
   await page.locator('[data-edit-e="e1"]').click();
   assert.equal(await page.locator('[data-entry-tag="dev"]').getAttribute('aria-pressed'), 'true');
@@ -824,8 +858,8 @@ test('options: editing an entry can change its tags and keeps tags it does not s
   await page.locator('[data-entry-tag="dev"]').click();
   await page.locator('[data-entry-tag="meet"]').click();
   await page.locator('#entrySave').click();
-  for (let i = 0; i < 50 && !storage.entries[0].tagIds.includes('meet'); i += 1) await page.waitForTimeout(50);
-  assert.deepEqual(storage.entries[0].tagIds, ['gone', 'meet']);
+  for (let i = 0; i < 50 && !storedEntries(storage)[0].tagIds.includes('meet'); i += 1) await page.waitForTimeout(50);
+  assert.deepEqual(storedEntries(storage)[0].tagIds, ['gone', 'meet']);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -846,11 +880,11 @@ test('options: project actions are labelled in words and an archived project off
 
 test('options: a Todo\'s worked time includes the timer running on it', async () => {
   const storage = { ...seed(), timer: running({ taskId: 'parent', startedAt: ago(45) }) };
-  storage.entries.push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: 'parent', description: 'Earlier', notes: '', tagIds: [], startedAt: ago(120), endedAt: ago(90), createdAt: ago(120), deletedAt: null });
+  storedEntries(storage).push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: 'parent', description: 'Earlier', notes: '', tagIds: [], startedAt: ago(120), endedAt: ago(90), createdAt: ago(120), deletedAt: null });
   const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
   const row = page.locator('#todoList [data-edit-t="parent"]').locator('xpath=ancestor::*[contains(@class,"todo-card") or contains(@class,"row-item")][1]');
   assert.match(await row.locator('.activity-duration').first().textContent(), /1 小時 15 分|1h 15m/);
-  assert.equal(storage.entries.length, 2, 'the running time is not written as an entry');
+  assert.equal(storedEntries(storage).length, 2, 'the running time is not written as an entry');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -859,7 +893,7 @@ test('popup: an entry across midnight counts only its part today', async () => {
   const storage = seed();
   const now = new Date(); now.setHours(15, 0, 0, 0);
   const at = (dayOffset, h, m) => { const d = new Date(now); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
-  storage.entries = [{ id: 'night', clientEntryId: 'night', projectId: 'web', taskId: null, description: 'Night', notes: '', tagIds: [], startedAt: at(-1, 23, 30), endedAt: at(0, 0, 30), createdAt: at(0, 0, 30), deletedAt: null }];
+  seedEntries(storage, [{ id: 'night', clientEntryId: 'night', projectId: 'web', taskId: null, description: 'Night', notes: '', tagIds: [], startedAt: at(-1, 23, 30), endedAt: at(0, 0, 30), createdAt: at(0, 0, 30), deletedAt: null }]);
   const { context, page, errors } = await open(POPUP, storage, undefined, { now });
   assert.equal(await page.locator('#stToday').textContent(), '0 小時 30 分');
   assert.equal(await page.locator('#stCount').textContent(), '1');
@@ -893,9 +927,13 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   assert.ok(hostsText.trim().startsWith('host 0'), 'the body starts after the title instead of repeating it');
   assert.equal(await page.locator('[data-note-id="hosts"] [data-note-body] h2').count(), 0);
   assert.equal(await page.locator('[data-note-id="goal"] [data-note-body]').count(), 0, 'a single-line note has no body');
-  assert.equal(await page.locator('[data-note-id="goal"] [data-note-expand]').count(), 0);
   const goalTitle = page.locator('[data-note-id="goal"] [data-note-title]');
-  assert.ok(await goalTitle.evaluate((title) => title.scrollWidth <= title.clientWidth && title.clientHeight > 30), 'a long single-line note wraps instead of hiding its only line');
+  const goalFits = () => goalTitle.evaluate((title) => title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight + 1);
+  assert.equal(await goalFits(), false, 'a very long single-line note is cut to fit its card');
+  await page.locator('[data-note-expand="goal"]').click();
+  assert.match(await page.locator('#pjNoteDialog [data-note-title]').textContent(), /customer workflow working$/, 'opening the card shows the whole line');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#pjNoteDialog').isVisible(), false);
 
   const opacity = (selector) => page.locator(selector).evaluate((element) => {
     let value = 1;
@@ -913,15 +951,15 @@ test('options: project notes open a composer on demand, pin, search and fold lon
 
   const longToggle = page.locator('[data-note-expand="hosts"]');
   assert.equal(await longToggle.isVisible(), true);
-  assert.equal((await longToggle.textContent()).trim(), '展開全文');
-  assert.equal(await page.locator('[data-note-expand="goal"]').isVisible(), false, 'short notes have no fold toggle');
-  const hostsBody = page.locator('[data-note-id="hosts"] [data-note-body]');
+  assert.equal((await longToggle.textContent()).trim(), '展開');
+  assert.equal(await page.locator('[data-note-expand="meeting"]').isVisible(), false, 'short notes have no fold toggle');
+  const hostsBody = page.locator('#pjNoteList [data-note-id="hosts"] [data-note-body]');
   const foldedHeight = await hostsBody.evaluate((body) => body.clientHeight);
   const foldedLines = await hostsBody.evaluate((body) => body.clientHeight / (parseFloat(getComputedStyle(body).fontSize) * 1.65));
-  assert.ok(foldedLines > 3.5 && foldedLines < 4.5, `a long note previews about four lines, got ${foldedLines}`);
+  assert.ok(foldedLines > 4.5 && foldedLines < 5.5, `a long note previews about five lines, got ${foldedLines}`);
   await longToggle.click();
-  assert.equal((await longToggle.textContent()).trim(), '收起');
-  assert.ok(await hostsBody.evaluate((body) => body.clientHeight) > foldedHeight * 2, 'expanding shows the whole note');
+  assert.ok(await page.locator('#pjNoteDialog [data-note-body]').evaluate((body) => body.clientHeight) > foldedHeight * 2, 'opening shows the whole note');
+  await page.locator('#pjNoteDialog [data-note-close]').click();
 
   await page.locator('.notes-head [data-note-compose]').click();
   assert.equal(await page.locator('#pjNoteComposer').isVisible(), true);
@@ -949,7 +987,6 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   await page.waitForFunction(() => document.getElementById('pjNoteComposer').hidden);
   assert.equal(storage.projects[0].notes.length, 5);
   assert.equal(await page.locator('#pjNoteDraft').inputValue(), '');
-  assert.equal((await page.locator('[data-note-expand="hosts"]').textContent()).trim(), '收起', 'expanded notes stay expanded after a re-render');
 
   await page.locator('[data-note-pin="hosts"]').click();
   await page.waitForFunction(() => document.querySelector('.note-group [data-note-id="hosts"]'));
@@ -959,12 +996,14 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   assert.deepEqual(await page.locator('.note-group-title').allTextContents(), ['置頂', '時間軸']);
   assert.equal((await page.locator('[data-note-pin="hosts"]').textContent()).trim(), '取消置頂');
 
+  assert.equal(await page.locator('#pjNoteSearch').isVisible(), false, 'a few notes do not need a search box');
+  storage.projects[0].notes.push({ id: 'extra', text: 'Sixth note', createdAt: ago(6000), updatedAt: null });
   await page.reload();
   await page.waitForFunction(() => document.getElementById('initialLoading')?.hidden);
   await openWorkspace();
   const ids = await cardIds();
   assert.equal(ids[0], 'hosts', 'the pin survives a reload');
-  assert.equal(ids.length, 5);
+  assert.equal(ids.length, 6);
 
   const search = page.locator('#pjNoteSearch');
   await search.click();
@@ -978,11 +1017,341 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   assert.deepEqual(await cardIds(), []);
   assert.equal((await page.locator('#pjNoteList .empty').textContent()).trim(), '沒有符合的筆記');
   await search.fill('');
-  assert.equal((await cardIds()).length, 5);
+  assert.equal((await cardIds()).length, 6);
 
   await page.locator('#pjNotesBox [data-workspace-toggle]').click();
   assert.equal((await page.locator('#pjNotesBox [data-workspace-toggle]').textContent()).trim(), '▸ 展開');
   assert.equal(await page.locator('#pjNoteList').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: project notes sit right under the summary and a link-only note can be opened', async () => {
+  const storage = seed();
+  storage.projects[0].notes = [
+    { id: 'link', text: '[Overview](https://example.com/docs/#pages)', createdAt: ago(100), updatedAt: null },
+  ];
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, storage, { width: 1280, height: 900 });
+  await page.locator('[data-workspace-p="web"]').click();
+  const order = () => page.locator('#projectWorkspace > :is(.workspace-section, #pjNotesBox)')
+    .evaluateAll((sections) => sections.map((section) => section.dataset.workspaceSection || section.id));
+  assert.deepEqual(await order(), ['pjNotesBox', 'todo', 'process']);
+  const link = page.locator('[data-note-id="link"] [data-note-title] a');
+  assert.equal(await link.textContent(), 'Overview');
+  assert.equal(await link.getAttribute('href'), 'https://example.com/docs/#pages');
+  assert.equal(await link.getAttribute('target'), '_blank');
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(await page.locator('[data-note-id="link"] .note-host').textContent(), 'example.com');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: project notes are a card wall that stays put while one card opens above it', async () => {
+  const storage = seed();
+  const table = ['# Environments', '', '| host | address | database | owner | purpose |', '| --- | --- | --- | --- | --- |',
+    ...Array.from({ length: 12 }, (_, i) => `| app${i}.internal.example.com | 10.0.0.${i} | postgres_${i} | team ${i} | verification environment |`)].join('\n');
+  storage.projects[0].notes = [
+    { id: 'link', text: '[Overview](https://example.com/docs/#pages)', createdAt: ago(100), updatedAt: ago(50), pinned: true },
+    { id: 'short', text: 'Weekly sync\nMove to Thursday', createdAt: ago(200), updatedAt: null },
+    { id: 'table', text: table, createdAt: ago(300), updatedAt: null },
+    { id: 'goal', text: 'Goal: ship the new version', createdAt: ago(400), updatedAt: null },
+    { id: 'last', text: 'Release\n- tag\n- upload', createdAt: ago(500), updatedAt: null },
+  ];
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, storage, { width: 1280, height: 900 });
+  await page.locator('[data-workspace-p="web"]').click();
+  const shot = async (name) => { if (process.env.NOTES_SHOTS) await page.screenshot({ path: `${process.env.NOTES_SHOTS}/${name}.png`, fullPage: true }); };
+  const card = (id) => page.locator(`#pjNoteList [data-note-id="${id}"]`);
+  const dialog = page.locator('#pjNoteDialog');
+  const box = (id) => card(id).boundingBox();
+  const wall = () => page.locator('#pjNoteList .note-card').evaluateAll((cards) => cards.map((item) => {
+    const { x, y, width, height } = item.getBoundingClientRect();
+    return [item.dataset.noteId, x, y + scrollY, width, height];
+  }));
+  const [short, tableCard, goal, link] = await Promise.all(['short', 'table', 'goal', 'link'].map(box));
+  assert.equal(short.y, tableCard.y, 'cards share a row');
+  assert.equal(tableCard.y, goal.y, 'three cards fit in a row');
+  assert.deepEqual([tableCard.height, goal.height, link.height], Array(3).fill(short.height), 'every closed card has the same height');
+  await shot('wall');
+
+  const before = await wall();
+  await card('short').locator('[data-note-body]').click();
+  assert.equal(await dialog.isVisible(), false, 'a card with nothing hidden has nothing to open');
+  await card('table').locator('[data-note-body]').click();
+  assert.equal(await dialog.isVisible(), true, 'clicking a clipped card opens it');
+  assert.match(await dialog.textContent(), /app11\.internal\.example\.com/);
+  assert.deepEqual(await wall(), before, 'the wall behind does not move');
+  assert.ok((await dialog.boundingBox()).width > tableCard.width * 2.5);
+  if (process.env.NOTES_SHOTS) await page.screenshot({ path: `${process.env.NOTES_SHOTS}/open.png` });
+  await dialog.locator('[data-note-body]').click();
+  assert.equal(await dialog.isVisible(), true, 'clicking the text keeps it open');
+  await page.mouse.click(10, 450);
+  assert.equal(await dialog.isVisible(), false, 'clicking beside the card closes it');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.noteExpand), 'table', 'focus returns to the card');
+  await page.keyboard.press('Enter');
+  assert.equal(await dialog.isVisible(), true, 'the keyboard can open it too');
+
+  await dialog.locator('[data-note-pin]').click();
+  await page.waitForFunction(() => document.querySelector('#pjNoteDialog [data-note-pin]')?.getAttribute('aria-pressed') === 'true');
+  await dialog.locator('[data-note-edit]').click();
+  if (process.env.NOTES_SHOTS) await page.screenshot({ path: `${process.env.NOTES_SHOTS}/edit.png` });
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.locator('[data-note-input]').count(), 0, 'Esc leaves an unchanged editor');
+  assert.equal(await dialog.isVisible(), true, 'and goes back to reading');
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.isVisible(), false);
+
+  await card('goal').locator('[data-note-edit]').click();
+  await dialog.locator('[data-note-input]').evaluate((input) => input.setSelectionRange(input.value.length, input.value.length));
+  await page.keyboard.type(' today');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(10, 450);
+  assert.equal(await dialog.locator('[data-note-input]').inputValue(), 'Goal: ship the new version today', 'unsaved text survives Esc and outside clicks');
+  await page.keyboard.press('Control+Enter');
+  await page.waitForFunction(() => !document.getElementById('pjNoteDialog').open);
+  assert.equal(await card('goal').locator('[data-note-title]').textContent(), 'Goal: ship the new version today', 'saving an edit started on the wall returns to the wall');
+
+  // 返回再進來，不會留著上次打開的卡片
+  await card('table').locator('[data-note-expand]').click();
+  await dialog.locator('[data-note-close]').click();
+  await page.locator('[data-close-workspace]').click();
+  await page.locator('[data-workspace-p="web"]').click();
+  assert.equal(await dialog.isVisible(), false);
+
+  await page.setViewportSize({ width: 420, height: 900 });
+  await page.waitForTimeout(200);
+  assert.ok((await box('goal')).y > (await box('short')).y, 'a narrow window stacks the cards');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the cards do not cause sideways scrolling');
+  await shot('narrow');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: the project workspace leads with unfinished Todos and ignores archived ones', async () => {
+  const storage = seed();
+  const task = (id, status, extra = {}) => ({ ...storage.tasks[0], id, title: id, projectId: 'web', parentId: null, status, notes: '', completedAt: status === 'done' ? ago(60) : null, ...extra });
+  const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  storage.projects.push({ ...storage.projects[0], id: 'web-child', name: 'Child', parentId: 'web', notes: [] });
+  storage.tasks = [
+    task('next', 'todo', { priority: 'urgent', dueDate: day(-1), projectId: 'web-child', notes: 'Remember this' }),
+    task('now', 'doing', { dueDate: null }), task('shipped', 'done'), task('dropped', 'archived'),
+  ];
+  storedEntries(storage).length = 0;
+  storedEntries(storage).push({ id: 'e1', clientEntryId: 'e1', projectId: 'web', taskId: 'dropped', description: 'Old', notes: '', tagIds: [], startedAt: ago(120), endedAt: ago(60), createdAt: ago(120), deletedAt: null });
+  storedEntries(storage).push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: 'now', description: 'Compared models', notes: '', tagIds: [], startedAt: ago(50), endedAt: ago(20), createdAt: ago(50), deletedAt: null });
+  storage.projects[0].notes = [
+    { id: 'api', text: '# Test API\n## Retrieval\nEndpoint: `retrieve`\n- [one](http://10.0.0.1:1)\n- [two](http://10.0.0.2:2)\n- [three](http://10.0.0.3:3)', createdAt: ago(100), updatedAt: ago(50) },
+    { id: 'sql', text: 'Tail\n```\nselect count(*) as total,\n       count(*) filter (where response_time_s > 5) as gt5\nfrom app_retrieval_logs\nwhere status = 1\norder by created_at\nlimit 10\n```', createdAt: ago(900), updatedAt: null },
+  ];
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, storage, { width: 1280, height: 900 });
+  await page.locator('[data-workspace-p="web"]').click();
+  const summary = (await page.locator('[data-workspace-summary]').textContent());
+  assert.match(summary, /Todo 完成 1\/3/);
+  assert.match(summary, /1 小時 30 分/, 'time spent on an archived Todo still counts');
+  const todo = page.locator('[data-workspace-section="todo"]');
+  assert.equal((await todo.locator('.workspace-section-head .cap').textContent()).trim(), '2 個未完成 · 共 3 個');
+  assert.equal(await todo.getByText('next', { exact: true }).isVisible(), true, 'unfinished Todos show without expanding');
+  assert.equal(await todo.getByText('shipped', { exact: true }).isVisible(), false, 'finished Todos stay folded');
+  assert.equal(await page.locator('.workspace-process').isVisible(), false);
+  const rows = () => todo.locator('[data-workspace-todo-group="open"] .workspace-todo-title').allTextContents();
+  assert.deepEqual(await rows(), ['now', 'next'], 'work in progress comes first even when something else is more urgent');
+  const row = (id) => todo.locator(`.workspace-todo-card:has([data-workspace-todo-check="${id}"])`);
+  assert.ok((await row('now').boundingBox()).height < 50, 'a Todo takes one line');
+  const nowText = await row('now').locator('summary').innerText();
+  assert.match(nowText, /進行中[\s\S]*0 小時 30 分/);
+  assert.doesNotMatch(nowText, /Web|無期限|備註/, 'the row skips the current project and empty facts');
+  const nextText = await row('next').locator('summary').innerText();
+  assert.match(nextText, /Child[\s\S]*有備註/);
+  assert.doesNotMatch(nextText, /0 小時/);
+  assert.equal(await row('next').locator('.is-late').count(), 1, 'an overdue date stands out');
+  const size = (selector) => page.locator(selector).evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+  assert.ok(await size('#pjNoteList [data-note-id="api"] [data-note-body] h2') < await size('#pjNoteList [data-note-id="api"] [data-note-title]'), 'a heading in the preview stays below the note title');
+  const borders = await page.locator('#projectWorkspace > :is(.workspace-section, #pjNotesBox)').evaluateAll((items) => items.map((item) => getComputedStyle(item).borderTopColor));
+  assert.equal(new Set(borders).size, 1, 'sections share one border colour');
+  await page.waitForTimeout(400);
+  if (process.env.NOTES_SHOTS) await page.screenshot({ path: `${process.env.NOTES_SHOTS}/workspace.png`, fullPage: true });
+
+  await row('now').locator('summary').click();
+  await row('now').getByText('Compared models').waitFor({ timeout: 3000 });
+  await page.waitForTimeout(300);
+  if (process.env.NOTES_SHOTS) await page.screenshot({ path: `${process.env.NOTES_SHOTS}/workspace-open.png`, fullPage: true });
+  await row('next').locator('summary').click();
+  assert.equal(await row('next').locator('.workspace-todo-log').count(), 0, 'no empty work log');
+  await row('next').locator('textarea').fill('Unsaved draft');
+  await row('now').locator('textarea').fill('Saved note');
+  await row('now').locator('[data-workspace-todo-save]').click();
+  await page.waitForFunction(() => /有備註/.test(document.querySelector('[data-workspace-todo-detail="now"] summary')?.textContent));
+  assert.equal(storage.tasks.find((item) => item.id === 'now').notes, 'Saved note');
+  assert.equal(await row('now').locator('textarea').isVisible(), true, 'saving keeps the row open');
+  assert.equal(await row('next').locator('textarea').inputValue(), 'Unsaved draft', 'saving one note keeps the draft of another');
+
+  await page.locator('[data-workspace-section="process"] [data-workspace-toggle]').click();
+  await page.locator('[data-workspace-todo-check="now"]').click();
+  await page.waitForFunction(() => /1 個未完成/.test(document.querySelector('[data-workspace-section="todo"] .cap')?.textContent));
+  assert.equal(await page.locator('.workspace-process').isVisible(), true, 'finishing a Todo leaves open sections open');
+  await page.locator('[data-workspace-todo-check="next"]').click();
+  await page.waitForFunction(() => /0 個未完成/.test(document.querySelector('[data-workspace-section="todo"] .cap')?.textContent));
+  assert.equal(await todo.locator('[data-workspace-todo-group]').evaluateAll((groups) => groups.map((item) => item.dataset.workspaceTodoGroup).join()), 'done', 'empty groups are not drawn');
+  await page.locator('[data-close-workspace]').click();
+  await page.locator('[data-workspace-p="web"]').click();
+  assert.equal(await page.locator('.workspace-todo-board').isVisible(), false, 'nothing left to do, so the section starts folded');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: a long project list folds, searches and steps aside for the open project', async () => {
+  const storage = seed();
+  const project = (id, name, parentId = null) => ({ id, name, parentId, color: '#427bba', notes: [], createdAt: ago(9000) });
+  storage.projects = Array.from({ length: 14 }, (_, i) => [
+    project(`p${i}`, `Client ${String(i).padStart(2, '0')}`), project(`p${i}a`, `Api ${i}`, `p${i}`), project(`p${i}b`, `Site ${i}`, `p${i}`),
+  ]).flat();
+  storage.tasks = [{ ...storage.tasks[0], id: 'open', projectId: 'p0a', status: 'todo', parentId: null }];
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, storage, { width: 1280, height: 900 });
+  const shot = async (name) => { if (process.env.NOTES_SHOTS) await page.screenshot({ path: `${process.env.NOTES_SHOTS}/${name}.png` }); };
+  const rows = () => page.locator('#projList [data-workspace-p]').evaluateAll((items) => items.map((item) => item.dataset.workspaceP));
+  const fold = (id) => page.locator(`[data-fold-p="${id}"]`);
+  assert.equal((await rows()).length, 42);
+  assert.ok((await page.locator('[data-workspace-p="p1"]').boundingBox()).height <= 46, 'a project takes one short line');
+  await shot('projects-all');
+
+  await fold('p0').click();
+  assert.equal((await rows()).length, 40);
+  assert.equal(await page.locator('#projectWorkspace').isVisible(), false, 'folding does not open the project');
+  assert.equal(await fold('p0').getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.foldP), 'p0', 'focus stays on the fold button');
+  assert.match(await page.locator('[data-workspace-p="p0"] .sub').textContent(), /1 個待辦/, 'a folded project counts the Todos it hides');
+  await page.locator('#projToggleAll').click();
+  assert.equal((await rows()).length, 14);
+  await shot('projects-folded');
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('initialLoading')?.hidden);
+  assert.equal((await rows()).length, 14, 'folding survives a reload');
+  assert.equal((await page.locator('#projToggleAll').textContent()).trim(), '全部展開');
+
+  await page.locator('#projSearch').click();
+  await page.keyboard.type('site 13');
+  assert.deepEqual(await rows(), ['p13', 'p13b'], 'search finds folded projects and shows their parent');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'projSearch');
+  await page.locator('#projSearch').fill('zzz');
+  assert.equal((await page.locator('#projList .empty').textContent()).trim(), '沒有符合的專案');
+  await page.locator('#projSearch').fill('');
+  await page.locator('#projToggleAll').click();
+  assert.equal((await rows()).length, 42);
+
+  await page.locator('[data-workspace-p="p12"]').scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => window.scrollY);
+  assert.ok(before > 0);
+  await page.locator('[data-workspace-p="p12"] .main').click();
+  assert.equal(await page.locator('#projList').isVisible(), false, 'the open project replaces the list');
+  assert.equal(await page.locator('#projForm').isVisible(), false);
+  assert.equal(await page.locator('#pjNotesBox').isVisible(), true);
+  await page.waitForTimeout(600);
+  await shot('project-view');
+  await page.locator('[data-close-workspace]').click();
+  assert.equal(await page.locator('#projList').isVisible(), true);
+  await page.waitForTimeout(100);
+  assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - before) < 2, 'returning keeps the place in the list');
+
+  await fold('p12').click();
+  await page.locator('#pjName').fill('Fresh');
+  await page.selectOption('#pjParent', 'p12');
+  await page.locator('#projForm [type="submit"]').click();
+  await page.locator('#projList').getByText('Fresh').waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: the entry list filters by tag, including entries without tags', async () => {
+  const storage = seed();
+  storage.tags = [{ id: 'dev', name: 'Dev', color: '#2f8f5b' }];
+  storedEntries(storage)[0].tagIds = ['dev'];
+  storedEntries(storage).push({ id: 'e2', clientEntryId: 'e2', projectId: 'web', taskId: null, description: 'Untagged entry', notes: '', tagIds: [], startedAt: ago(30), endedAt: ago(20), createdAt: ago(30), deletedAt: null });
+  const { context, page, errors } = await open(`${OPTIONS}#entries`, storage, { width: 1280, height: 860 });
+  const rows = () => page.locator('#entryList .entry-row').evaluateAll((items) => items.map((item) => item.dataset.entryId));
+  assert.deepEqual(await rows(), ['e1', 'e2']);
+  await page.selectOption('#enTag', 'dev');
+  assert.deepEqual(await rows(), ['e1']);
+  await page.selectOption('#enTag', '__none');
+  assert.deepEqual(await rows(), ['e2']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: settings show how much local storage is used', async () => {
+  const { context, page, errors } = await open(`${OPTIONS}#settings`, seed(), { width: 1280, height: 860 });
+  await page.waitForFunction(() => document.getElementById('stStorageUsage').textContent);
+  assert.equal(await page.locator('#stStorageUsage').textContent(), '目前使用 2.5 MB 本機空間');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: a long note inside a folded Todo work log gets its expand control when opened', async () => {
+  const storage = seed();
+  storedEntries(storage)[0].taskId = 'parent';
+  storedEntries(storage)[0].notes = Array.from({ length: 60 }, (_, i) => `- line ${i}`).join('\n');
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
+  const log = page.locator('details.todo-worklog').first();
+  assert.equal(await log.locator('[data-markdown-toggle]').count(), 0, 'not measured while folded');
+  await log.locator('summary').click();
+  await log.locator('[data-markdown-toggle]').first().waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: schedules can be created, paused, edited and deleted', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
+  page.on('dialog', (dialog) => dialog.accept());
+  const heading = page.locator('[data-collapse="todo-schedules"]');
+  if (!(await page.locator('#scTitle').isVisible())) await heading.click();
+  await page.locator('#scTitle').fill('週會');
+  await page.locator('#scDow [data-dow="1"]').click(); // 取消週一
+  await page.locator('#schForm button[type="submit"]').click();
+  await page.locator('#schList', { hasText: '週會' }).waitFor();
+  assert.deepEqual(storage.schedules[0].weekdays.sort(), [2, 3, 4, 5]);
+  await page.locator(`[data-sc-toggle="${storage.schedules[0].id}"]`).click();
+  for (let i = 0; i < 40 && storage.schedules[0].enabled; i += 1) await page.waitForTimeout(50);
+  assert.equal(storage.schedules[0].enabled, false);
+  await page.locator(`[data-sc-edit="${storage.schedules[0].id}"]`).click();
+  assert.equal(await page.locator('#scTitle').inputValue(), '週會');
+  await page.locator('#scTitle').fill('站會');
+  await page.locator('#schForm button[type="submit"]').click();
+  await page.locator('#schList', { hasText: '站會' }).waitFor();
+  assert.equal(storage.schedules.length, 1);
+  await page.locator(`[data-sc-del="${storage.schedules[0].id}"]`).click();
+  for (let i = 0; i < 40 && storage.schedules.length; i += 1) await page.waitForTimeout(50);
+  assert.equal(storage.schedules.length, 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: tags, JSON backup and CSV export work from their split modules', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(`${OPTIONS}#settings`, storage, { width: 1280, height: 860 });
+  // 標籤：新增、刪除
+  if (!(await page.locator('#tgName').isVisible())) await page.locator('[data-collapse="set-tags"]').click();
+  await page.locator('#tgName').fill('會議');
+  await page.locator('#tagForm button[type="submit"]').click();
+  await page.locator('#tagList', { hasText: '會議' }).waitFor();
+  assert.deepEqual(storage.tags.map((tag) => tag.name), ['會議']);
+  await page.locator(`[data-del-t="${storage.tags[0].id}"]`).click();
+  await page.locator('#tagList .empty').waitFor();
+  assert.equal(storage.tags.length, 0);
+  // 備份 JSON：內容是完整資料，並記下備份時間
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#backup').click()]);
+  const data = JSON.parse(await (await import('node:fs/promises')).readFile(await backup.path(), 'utf8'));
+  assert.equal(data.version, 1);
+  assert.deepEqual(data.entries.map((entry) => entry.id), ['e1']);
+  for (let i = 0; i < 40 && !storage.backupState?.lastBackupAt; i += 1) await page.waitForTimeout(50);
+  assert.ok(storage.backupState?.lastBackupAt);
+  await page.locator('#stLastBackup', { hasText: /\d/ }).waitFor();
+  // CSV：紀錄分頁的匯出選單
+  await page.locator('#tab-btn-entries').click();
+  await page.locator('[data-export-scope="entries"] summary').click();
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.locator('[data-export-scope="entries"] [data-export="csv"]').click()]);
+  const text = await (await import('node:fs/promises')).readFile(await csv.path(), 'utf8');
+  assert.match(text, /^﻿date,start,end,seconds,hours,project,task,description,notes,tags/);
+  assert.match(text, /"Web",""?,?"First entry"/);
   assert.deepEqual(errors, []);
   await context.close();
 });

@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
+import { pick, drop, storedEntries } from './storage-fake.mjs';
 
 const storage = {};
 globalThis.chrome = {
   storage: {
     local: {
       async get(key) {
-        return { [key]: storage[key] };
+        return pick(storage, key);
       },
       async set(patch) {
         Object.assign(storage, patch);
       },
       async remove(key) {
-        delete storage[key];
+        drop(storage, key);
       },
     },
   },

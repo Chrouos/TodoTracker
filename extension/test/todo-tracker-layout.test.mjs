@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readOptionsSource } from './options-source.mjs';
 
 const html = await readFile(new URL('../src/options/options.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/options/options.css', import.meta.url), 'utf8');
-const options = await readFile(new URL('../src/options/options.js', import.meta.url), 'utf8');
+const options = await readOptionsSource();
 
 assert.match(html, /id="todoTracker"/, 'Report should provide a Todo tracker mount point');
 assert.match(html, /id="todoTrackerDetail"/, 'Report should provide a Todo tracker detail mount point');

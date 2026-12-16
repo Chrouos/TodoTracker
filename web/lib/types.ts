@@ -37,6 +37,8 @@ export type Tag = { id: string; name: string; color: string };
 
 export type TaskStatus = 'todo' | 'doing' | 'done' | 'archived';
 
+export type TaskPriority = 'urgent' | 'high' | 'normal' | 'low';
+
 export type Task = {
   id: string;
   projectId: string | null;
@@ -46,6 +48,8 @@ export type Task = {
   title: string;
   notes: string;
   status: TaskStatus;
+  /** 優先級；舊資料可能沒有，視為 normal。網頁沒有編輯欄位，但存檔要保留 */
+  priority?: TaskPriority;
   /** 開單時間戳，建立當下決定，不可改 */
   openedAt: string | null;
   /** 截止日 YYYY-MM-DD，唯一可以手改的日期 */
@@ -128,7 +132,7 @@ export type Schedule = {
   /** 截止前幾分鐘提醒 */
   remindMinutes: number | null;
   /** 產生的 Todo 用的優先級；網頁沒有編輯欄位，但存檔要保留 */
-  priority?: 'urgent' | 'high' | 'normal' | 'low';
+  priority?: TaskPriority;
   enabled: boolean;
   lastRunDate: string | null;
   createdAt: string;

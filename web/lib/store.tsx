@@ -20,7 +20,17 @@ type Store = {
    * 不清空使用者輸入、也不顯示「已儲存」。（RPC 成功時也可能回傳 null，不能拿 null 判斷失敗）
    */
   actOrThrow: <T = unknown>(type: string, payload?: unknown) => Promise<T>;
+  /** 底部短暫提示；帶 action 時多一顆按鈕（例如「復原」） */
+  notify: (message: string, action?: ToastAction) => void;
+  /** 刪除紀錄並提供復原，跟擴充一樣不先跳確認 */
+  removeEntry: (id: string) => Promise<void>;
 };
+
+type ToastAction = { label: string; run: () => unknown };
+type Toast = { id: number; message: string; action?: ToastAction };
+
+const TOAST_MS = 1500;
+const TOAST_ACTION_MS = 6000;
 
 const Ctx = createContext<Store | null>(null);
 
@@ -33,6 +43,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // 寫入失敗的訊息要一直留著，不能被下一次輪詢成功清掉
   const [actionError, setActionError] = useState<string | null>(null);
   const busy = useRef(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(async () => {
     if (busy.current) return;
@@ -77,6 +89,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [actOrThrow],
   );
 
+  const notify = useCallback((message: string, action?: ToastAction) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    const id = Date.now();
+    setToast({ id, message, action });
+    toastTimer.current = setTimeout(
+      () => setToast((current) => (current?.id === id ? null : current)),
+      action ? TOAST_ACTION_MS : TOAST_MS,
+    );
+  }, []);
+
+  const removeEntry = useCallback(async (id: string) => {
+    try { await actOrThrow('deleteEntry', { id }); } catch { return; }
+    notify('已刪除紀錄', { label: '復原', run: () => act('restoreEntry', { id }) });
+  }, [act, actOrThrow, notify]);
+
   useEffect(() => {
     refresh();
     const id = setInterval(refresh, POLL_MS);
@@ -86,13 +113,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const value = useMemo(
-    () => ({ status, data, error, refresh, act, actOrThrow }),
-    [status, data, error, refresh, act, actOrThrow],
+    () => ({ status, data, error, refresh, act, actOrThrow, notify, removeEntry }),
+    [status, data, error, refresh, act, actOrThrow, notify, removeEntry],
   );
 
   return (
     <Ctx.Provider value={value}>
       {children}
+      {toast && !actionError && (
+        <div className="app-toast" role="status">
+          <span>{toast.message}</span>
+          {toast.action && (
+            <button type="button" className="btn-sm" onClick={() => {
+              const { run } = toast.action!;
+              setToast(null);
+              void run();
+            }}>{toast.action.label}</button>
+          )}
+        </div>
+      )}
       {actionError && (
         <div className="action-error" role="alert">
           <span>沒有儲存成功：{actionError}</span>
