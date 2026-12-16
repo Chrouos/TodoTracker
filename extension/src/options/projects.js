@@ -235,9 +235,10 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     card?.querySelector('[data-note-expand]:not([hidden]), [data-note-edit]')?.focus({ preventScroll: true });
   }
 
-  // 從牆上直接編輯的，結束就回到牆；讀到一半才編輯的，回到全文
+  // 從牆上直接編輯的，結束就回到牆；讀到一半才編輯的，回到全文。先畫好牆再關，才不會閃一下舊內容
   function finishEditingNote() {
     noteUi.editingId = null;
+    renderProjectNotes();
     if (noteUi.editedFromWall) closeNote();
   }
 
@@ -328,12 +329,14 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       return;
     }
     if (ed) { openNote(ed, { edit: true }); return; }
-    if (e.target.closest('[data-note-cancel]')) { finishEditingNote(); renderProjectNotes(); return; }
+    if (e.target.closest('[data-note-cancel]')) { finishEditingNote(); return; }
 
     if (save) {
       const ta = $('pjNoteDialog').querySelector(`[data-note-input="${save}"]`);
       await db.updateProjectNote(pid, save, ta.value);
+      await load();
       finishEditingNote();
+      return;
     } else if (pin) {
       const note = getState().projects.find((item) => item.id === pid)?.notes?.find((item) => item.id === pin);
       await db.setProjectNotePinned(pid, pin, !note?.pinned);

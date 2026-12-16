@@ -60,6 +60,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # autogrow-scroll 會用 web 裡的 typescript 編譯元件
+      - run: npm ci
+        working-directory: web
       - name: Install Playwright outside the repo's packages
         run: |
           npm install --prefix .playwright playwright axe-core@4
