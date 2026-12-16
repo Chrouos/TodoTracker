@@ -177,7 +177,7 @@ window.addEventListener('resize', () => {
   clearTimeout(markdownPreviewResizeTimer);
   markdownPreviewResizeTimer = setTimeout(() => {
     measureMarkdownPreviews([...document.querySelectorAll('[data-markdown-preview]')].filter((preview) => preview.offsetParent !== null), true);
-    projectsView.measureNoteBodies();
+    projectsView.measureNoteCards();
   }, 100);
 });
 

@@ -118,6 +118,28 @@ for (const colorScheme of ['light', 'dark']) {
   }
 }
 
+for (const colorScheme of ['light', 'dark']) {
+  test(`an open project, its note card and a Todo row (${colorScheme}) have no serious accessibility problems`, async () => {
+    const { page, problems } = await visit('options/options.html', { tab: 'projects', colorScheme });
+    const check = async (label) => {
+      if (!axeSource) return;
+      await page.waitForTimeout(400);
+      const { violations } = await page.evaluate(() => window.axe.run(document, { resultTypes: ['violations'] }));
+      const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      assert.deepEqual(serious.map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')} ${v.nodes[0]?.any?.[0]?.message || ''}`), [], label);
+    };
+    await page.locator('[data-workspace-p="client"] .project-info .main').click();
+    await page.locator('#pjNotesBox').waitFor();
+    await page.locator('[data-workspace-todo-detail] > summary').first().click();
+    await check('workspace');
+    await page.locator('#pjNoteList [data-note-edit]').first().click();
+    await check('note editor');
+    await page.locator('#pjNoteDialog [data-note-cancel]').click();
+    assert.deepEqual(problems, []);
+    await page.close();
+  });
+}
+
 test('the orphan project and its hours are visible', async () => {
   const { page, problems } = await visit('options/options.html', { tab: 'projects' });
   await page.locator('#projList').getByText('孤兒專案').waitFor();

@@ -56,6 +56,17 @@ export function flattenTodoTree(tasks) {
   return rows;
 }
 
+/** 專案工作區的未完成清單：子 Todo 跟在上層後面，整組裡有進行中的排最前面，其餘維持 flattenTodoTree 的順序 */
+export function orderOpenTodos(tasks) {
+  const groups = [];
+  for (const row of flattenTodoTree(tasks.filter((task) => task.status !== 'done' && task.status !== 'archived'))) {
+    if (row.depth === 0) groups.push([]);
+    groups.at(-1).push(row);
+  }
+  const rank = (group) => (group.some((row) => row.status === 'doing') ? 0 : 1);
+  return groups.sort((a, b) => rank(a) - rank(b)).flat();
+}
+
 export function entriesForTask(task, entries) {
   return entries
     .filter((entry) => entry.taskId === task.id && entry.endedAt && !entry.deletedAt)

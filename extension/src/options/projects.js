@@ -7,9 +7,10 @@ import { translate } from '../lib/i18n.js';
 import { fmtClock, fmtDate } from '../lib/time.js';
 import { childrenOf, flattenTree, indentLabel, pathOf, rollup } from '../lib/tree.js';
 import { groupCompletedTasks } from '../lib/workspace-history.js';
-import { orderProjectNotes, splitNoteTitle } from '../lib/project-notes.js';
+import { linkNoteHost, orderProjectNotes, splitNoteTitle } from '../lib/project-notes.js';
+import { projectListRows } from '../lib/project-list.js';
 import { lineSVG } from '../lib/charts.js';
-import { entriesForTask, taskMetrics } from '../lib/tasks.js';
+import { entriesForTask, isDueIn, orderOpenTodos, taskMetrics } from '../lib/tasks.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { mountMarkdownEditor, normalizeMarkdownEditorMode } from '../lib/markdown-editor.js';
 
@@ -17,8 +18,33 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+const COLLAPSED_KEY = 'projectListCollapsed';
+
 export function createProjectsController({ getState, getLocale, load, showToast, fmtHM, renderMarkdownPreview, markdownEditors, syncMarkdownEditor, initializeMarkdownPreviews, taskWorkedEntries, taskSavedEntries, descendantSet }) {
   const translateText = (key, variables) => translate(getLocale(), key, variables);
+
+  // 收合狀態只影響這台瀏覽器的畫面，不進備份
+  let collapsedProjects = new Set();
+  try { collapsedProjects = new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY)) || []); } catch {}
+  let projectQuery = '';
+
+  function saveCollapsedProjects() {
+    const existing = new Set(getState().projects.map((project) => project.id));
+    collapsedProjects = new Set([...collapsedProjects].filter((id) => existing.has(id)));
+    try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsedProjects])); } catch {}
+  }
+
+  function parentProjectIds() {
+    return projectListRows(flattenTree(getState().projects)).filter((row) => row.hasChildren).map((row) => row.id);
+  }
+
+  function renderProjectToolbar() {
+    const parents = parentProjectIds();
+    $('projToolbar').hidden = !getState().projects.length;
+    const button = $('projToggleAll');
+    button.hidden = !parents.length || Boolean(projectQuery.trim());
+    button.textContent = translateText(parents.some((id) => !collapsedProjects.has(id)) ? 'project.collapseAll' : 'project.expandAll');
+  }
 
   function renderProjects() {
     const own = db.secondsByProject(getState().entries.filter((e) => e.endedAt));
@@ -36,12 +62,19 @@ export function createProjectsController({ getState, getLocale, load, showToast,
         .map((p) => `<option value="${p.id}">${esc(indentLabel(p.name, p.depth))}</option>`).join('');
     $('pjParent').value = keepParent;
 
-    $('projList').innerHTML = tree.length
+    renderProjectToolbar();
+    const searching = Boolean(projectQuery.trim());
+    const rows = projectListRows(tree, { collapsed: collapsedProjects, query: projectQuery });
+    $('projList').innerHTML = tree.length && !rows.length
+      ? `<div class="empty">${esc(translateText('project.noProjectMatches'))}</div>`
+      : tree.length
       ? `<div class="project-list-head" aria-hidden="true">
           <span>${translateText('project.project')}</span><span>${translateText('report.totalWork')}</span><span>${translateText('project.directWork')}</span><span>${translateText('common.actions')}</span>
         </div>
-        ${tree.map((p) => {
-          const open = getState().tasks.filter((x) => x.projectId === p.id && x.status !== 'done' && x.status !== 'archived').length;
+        ${rows.map((p) => {
+          // 收合時子專案看不到，待辦數改算整棵，才不會漏看
+          const counted = p.hasChildren && !p.open ? new Set([p.id, ...descendantSet(p.id)]) : new Set([p.id]);
+          const open = getState().tasks.filter((x) => counted.has(x.projectId) && x.status !== 'done' && x.status !== 'archived').length;
           const r = roll.get(p.id) || { own: 0, total: 0 };
           const kids = childrenOf(getState().projects, p.id).length;
           const color = esc(p.color || '#9a9898');
@@ -49,7 +82,9 @@ export function createProjectsController({ getState, getLocale, load, showToast,
           return `<div class="row-item project-row" data-workspace-p="${p.id}"
             style="--project-color:${color};--project-depth:${p.depth}">
             <div class="project-info">
-              <span class="tree-branch">${p.depth ? '└' : ''}</span>
+              ${p.hasChildren && !searching
+                ? `<button type="button" class="project-fold" data-fold-p="${p.id}" aria-expanded="${p.open}" aria-label="${esc(`${translateText('project.children')}：${p.name}`)}">${p.open ? '▾' : '▸'}</button>`
+                : `<span class="tree-branch" aria-hidden="true">${p.depth ? '└' : ''}</span>`}
               <span class="project-color" aria-hidden="true"></span>
               <div class="main">
                 <div>${esc(p.name)} ${p.archivedAt ? `<span class="badge">${translateText('common.archived')}</span>` : ''}</div>
@@ -82,7 +117,7 @@ export function createProjectsController({ getState, getLocale, load, showToast,
   let workspaceProjectId = null;
 
   // 筆記區的畫面狀態只屬於目前顯示的專案，換專案就重來
-  const freshNoteUi = (projectId = null) => ({ projectId, composing: false, editingId: null, query: '', expanded: new Set() });
+  const freshNoteUi = (projectId = null) => ({ projectId, composing: false, openId: null, editingId: null, editedFromWall: false, query: '' });
   let noteUi = freshNoteUi();
 
   function setWorkspaceToggle(button, collapsed) {
@@ -90,8 +125,9 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     button.setAttribute('aria-expanded', String(!collapsed));
   }
 
-  function renderNoteCard(note, editingText) {
-    const editing = noteUi.editingId === note.id;
+  // 牆上的卡片只給預覽；open 是疊在上面的大卡片，全文和編輯都在那裡
+  function renderNoteCard(note, { open = false, editingText } = {}) {
+    const editing = open && noteUi.editingId === note.id;
     const stamp = (iso) => `${fmtDate(iso)} ${fmtClock(iso)}`;
     const edited = note.updatedAt
       ? `<span class="ash" title="${esc(translateText('project.lastEdited', { date: stamp(note.updatedAt) }))}">${esc(translateText('project.edited'))}</span>`
@@ -103,43 +139,112 @@ export function createProjectsController({ getState, getLocale, load, showToast,
          <button type="button" class="note-action" data-note-edit="${esc(note.id)}">${esc(translateText('common.edit'))}</button>
          <button type="button" class="note-action is-danger" data-note-del="${esc(note.id)}">${esc(translateText('common.delete'))}</button>`;
     // 第一行當標題，內文只畫其餘部分，標題才不會重複出現
-    const { title, body: rest } = splitNoteTitle(note.text);
+    const { title, parts, body: rest } = splitNoteTitle(note.text);
+    const titleHTML = parts.map(({ text, url }) => (url
+      ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`
+      : esc(text))).join('');
+    const host = linkNoteHost({ parts, body: rest });
     const body = editing
-      ? `<textarea data-note-input="${esc(note.id)}" data-markdown-editor-input>${esc(editingText ?? note.text)}</textarea>`
+      ? `<textarea data-note-input="${esc(note.id)}" data-markdown-editor-input aria-label="${esc(`${translateText('common.edit')}：${title || translateText('project.goalsNotes')}`)}">${esc(editingText ?? note.text)}</textarea>`
       : rest
-        ? `<div class="note-body markdown-preview" data-note-body><div data-markdown-content>${renderMarkdown(rest)}</div></div>
-         <button type="button" class="btn-sm markdown-toggle note-expand" data-note-expand="${esc(note.id)}" hidden></button>`
+        ? `<div class="note-body markdown-preview" data-note-body><div data-markdown-content>${renderMarkdown(rest)}</div></div>`
         : '';
-    return `<article class="note-card${note.pinned ? ' is-pinned' : ''}${body ? '' : ' is-title-only'}" data-note-id="${esc(note.id)}">
-      <div class="note-card-head">
-        ${title ? `<h5 class="note-title" title="${esc(title)}" data-note-title>${esc(title)}</h5>` : ''}
-        <span class="note-meta cap"><span class="num">${stamp(note.createdAt)}</span>${edited}</span>
-        <span class="grow"></span>
-        <span class="note-actions">${actions}</span>
-      </div>
+    return `<article class="note-card${note.pinned ? ' is-pinned' : ''}${body ? '' : ' is-title-only'}${open ? ' is-open' : ''}" data-note-id="${esc(note.id)}">
+      ${title || open ? `<div class="note-card-head">
+        ${title ? `<h5 class="note-title" title="${esc(title)}" data-note-title>${titleHTML}</h5>` : ''}
+        ${host && !editing ? `<span class="note-host cap">${esc(host)}</span>` : ''}
+        ${open && !editing ? `<button type="button" class="btn-sm note-close" data-note-close>${esc(translateText('common.close'))}</button>` : ''}
+      </div>` : ''}
       ${body}
+      <div class="note-card-foot">
+        ${open
+          ? `<span class="note-meta cap"><span class="num">${stamp(note.createdAt)}</span>${edited}</span>`
+          : `<span class="note-meta cap num" title="${esc(stamp(note.createdAt) + (note.updatedAt ? ` ${translateText('project.edited')}` : ''))}">${fmtDate(note.createdAt)}</span>`}
+        <div class="note-actions">
+          ${open ? '' : `<button type="button" class="note-action" data-note-expand="${esc(note.id)}" aria-haspopup="dialog" hidden>${esc(translateText('project.noteExpand'))}</button>`}
+          ${actions}
+        </div>
+      </div>
     </article>`;
   }
 
-  // 長筆記先夾住，真的超出高度才給展開鈕；要在畫面上量，所以 render 後才跑
-  function measureNoteBodies() {
-    $('pjNoteList').querySelectorAll('[data-note-body]').forEach((body) => {
-      const id = body.closest('[data-note-id]').dataset.noteId;
-      body.classList.add('is-clamped');
-      const overflows = body.scrollHeight > body.clientHeight + 1;
-      const expanded = overflows && noteUi.expanded.has(id);
-      body.classList.toggle('is-clamped', overflows && !expanded);
-      const toggle = body.nextElementSibling;
-      toggle.hidden = !overflows;
-      toggle.textContent = translateText(expanded ? 'project.noteCollapse' : 'project.noteExpand');
-      toggle.setAttribute('aria-expanded', String(expanded));
+  // 卡片高度固定，標題或內文被切掉的才需要點開；要在畫面上量，所以 render 後才跑
+  function measureNoteCards() {
+    const list = $('pjNoteList');
+    if (!list.offsetParent) return;
+    const cards = [...list.querySelectorAll('.note-card')];
+    // 先全部量完再改 class，避免每張卡片都重新排版一次
+    const clipped = cards.map((card) => [...card.querySelectorAll('[data-note-title], [data-note-body], [data-markdown-content], pre')]
+      .some((part) => part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1));
+    cards.forEach((card, index) => {
+      card.classList.toggle('is-expandable', clipped[index]);
+      card.querySelector('[data-note-expand]').hidden = !clipped[index];
     });
+  }
+
+  function destroyNoteEditor() {
+    const input = $('pjNoteDialog').querySelector('[data-note-input]');
+    if (input) { markdownEditors.get(input)?.destroy(); markdownEditors.delete(input); }
+  }
+
+  function renderOpenNote(project) {
+    const dialog = $('pjNoteDialog');
+    const note = project.notes?.find((item) => item.id === noteUi.openId);
+    if (!note) { closeNote(); return; }
+    // 重畫會換掉編輯框，先接住還沒存的字
+    const previous = dialog.querySelector('[data-note-input]');
+    const editingText = previous?.dataset.noteInput === noteUi.editingId ? previous.value : undefined;
+    const scrollTop = dialog.querySelector('[data-note-body]')?.scrollTop || 0;
+    destroyNoteEditor();
+    dialog.innerHTML = renderNoteCard(note, { open: true, editingText });
+    dialog.setAttribute('aria-label', splitNoteTitle(note.text).title || translateText('project.goalsNotes'));
+    if (!dialog.open) dialog.showModal();
+
+    const input = dialog.querySelector('[data-note-input]');
+    if (input) {
+      markdownEditors.set(input, mountMarkdownEditor(input, {
+        mode: normalizeMarkdownEditorMode(getState().settings.notesEditor),
+        translate: (key) => translateText(`editor.${key}`),
+      }));
+      markdownEditors.get(input).focus();
+      return;
+    }
+    const body = dialog.querySelector('[data-note-body]');
+    if (body) body.scrollTop = scrollTop;
+    dialog.querySelector('[data-note-close]').focus();
+  }
+
+  function openNote(id, { edit = false } = {}) {
+    noteUi.editedFromWall = edit && !$('pjNoteDialog').open;
+    noteUi.openId = id;
+    noteUi.editingId = edit ? id : null;
+    renderProjectNotes();
+  }
+
+  function closeNote() {
+    const dialog = $('pjNoteDialog');
+    const id = noteUi.openId;
+    noteUi.openId = null;
+    noteUi.editingId = null;
+    if (!dialog.open && !dialog.firstChild) return;
+    destroyNoteEditor();
+    dialog.close();
+    dialog.innerHTML = '';
+    // 牆可能重畫過，瀏覽器記得的焦點已經不在，改放回同一張卡片
+    const card = id && $('pjNoteList').querySelector(`[data-note-id="${CSS.escape(id)}"]`);
+    card?.querySelector('[data-note-expand]:not([hidden]), [data-note-edit]')?.focus({ preventScroll: true });
+  }
+
+  // 從牆上直接編輯的，結束就回到牆；讀到一半才編輯的，回到全文
+  function finishEditingNote() {
+    noteUi.editingId = null;
+    if (noteUi.editedFromWall) closeNote();
   }
 
   function renderProjectNotes() {
     const box = $('pjNotesBox');
     const project = getState().projects.find((item) => item.id === workspaceProjectId);
-    if (!project) { box.hidden = true; return; }
+    if (!project) { closeNote(); box.hidden = true; return; }
     if (noteUi.projectId !== project.id) {
       noteUi = freshNoteUi(project.id);
       $('pjNoteSearch').value = '';
@@ -148,16 +253,12 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     setWorkspaceToggle(box.querySelector('[data-workspace-toggle]'), box.classList.contains('is-collapsed'));
 
     const list = $('pjNoteList');
-    // 重畫會換掉編輯框，先接住還沒存的字
-    const editingInput = list.querySelector('[data-note-input]');
-    const editingText = editingInput?.dataset.noteInput === noteUi.editingId ? editingInput.value : undefined;
-    if (editingInput) { markdownEditors.get(editingInput)?.destroy(); markdownEditors.delete(editingInput); }
-
     const { pinned, timeline, total, matched } = orderProjectNotes(project.notes, noteUi.query);
     $('pjNotesCount').textContent = total ? `(${total})` : '';
-    $('pjNoteSearch').hidden = total === 0;
+    // 只有幾則時一眼就看完，不需要搜尋
+    $('pjNoteSearch').hidden = total <= 5 && !noteUi.query;
     $('pjNoteComposer').hidden = !noteUi.composing;
-    const cards = (notes) => notes.map((note) => renderNoteCard(note, editingText)).join('');
+    const cards = (notes) => `<div class="note-grid">${notes.map((note) => renderNoteCard(note)).join('')}</div>`;
     const group = (title, notes) => `<div class="note-group"><h4 class="note-group-title cap">${esc(translateText(title))}</h4>${cards(notes)}</div>`;
 
     if (!total) {
@@ -173,15 +274,8 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       list.innerHTML = cards(timeline);
     }
 
-    const input = list.querySelector('[data-note-input]');
-    if (input) {
-      markdownEditors.set(input, mountMarkdownEditor(input, {
-        mode: normalizeMarkdownEditorMode(getState().settings.notesEditor),
-        translate: (key) => translateText(`editor.${key}`),
-      }));
-      if (editingText === undefined) markdownEditors.get(input).focus();
-    }
-    measureNoteBodies();
+    measureNoteCards();
+    renderOpenNote(project);
   }
 
   function setNoteComposerOpen(open) {
@@ -225,20 +319,21 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     const save = e.target.closest('[data-note-save]')?.dataset.noteSave;
     const del = e.target.closest('[data-note-del]')?.dataset.noteDel;
     const pin = e.target.closest('[data-note-pin]')?.dataset.notePin;
-    const expand = e.target.closest('[data-note-expand]')?.dataset.noteExpand;
 
-    if (expand) {
-      if (!noteUi.expanded.delete(expand)) noteUi.expanded.add(expand);
-      measureNoteBodies();
+    if (e.target.closest('[data-note-close]')) { closeNote(); return; }
+    const expand = e.target.closest('[data-note-expand]');
+    const card = e.target.closest('#pjNoteList .note-card.is-expandable');
+    if (expand || (card && !e.target.closest('a, button, input') && window.getSelection().isCollapsed)) {
+      openNote(card.dataset.noteId);
       return;
     }
-    if (ed) { noteUi.editingId = ed; renderProjectNotes(); return; }
-    if (e.target.closest('[data-note-cancel]')) { noteUi.editingId = null; renderProjectNotes(); return; }
+    if (ed) { openNote(ed, { edit: true }); return; }
+    if (e.target.closest('[data-note-cancel]')) { finishEditingNote(); renderProjectNotes(); return; }
 
     if (save) {
-      const ta = $('pjNoteList').querySelector(`[data-note-input="${save}"]`);
+      const ta = $('pjNoteDialog').querySelector(`[data-note-input="${save}"]`);
       await db.updateProjectNote(pid, save, ta.value);
-      noteUi.editingId = null;
+      finishEditingNote();
     } else if (pin) {
       const note = getState().projects.find((item) => item.id === pid)?.notes?.find((item) => item.id === pin);
       await db.setProjectNotePinned(pid, pin, !note?.pinned);
@@ -251,77 +346,81 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     renderProjectNotes();
   });
 
-  $('pjNoteList').addEventListener('keydown', (e) => {
-    const textarea = e.target.closest?.('.markdown-editor')?.querySelector('[data-note-input]') || e.target.closest?.('[data-note-input]');
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && textarea?.dataset.noteInput) {
-      $('pjNoteList').querySelector(`[data-note-save="${textarea.dataset.noteInput}"]`)?.click();
+  const noteDialog = $('pjNoteDialog');
+  noteDialog.addEventListener('keydown', (e) => {
+    if (!noteUi.editingId) return;
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      noteDialog.querySelector('[data-note-save]')?.click();
+    } else if (e.key === 'Escape') {
+      // 有改過就不讓 Esc 丟掉還沒存的字；輸入法選字和編輯器選單的 Esc 也不該關視窗
+      const handled = e.defaultPrevented || e.isComposing;
+      e.preventDefault();
+      const note = getState().projects.find((item) => item.id === workspaceProjectId)?.notes?.find((item) => item.id === noteUi.editingId);
+      if (!handled && noteDialog.querySelector('[data-note-input]')?.value === note?.text) noteDialog.querySelector('[data-note-cancel]').click();
     }
   });
-
-  function workspaceTodoDepth(task, tasks) {
-    let depth = 0;
-    let parent = task.parentId ? tasks.find((item) => item.id === task.parentId) : null;
-    const seen = new Set();
-    while (parent && !seen.has(parent.id)) {
-      seen.add(parent.id);
-      depth += 1;
-      parent = parent.parentId ? tasks.find((item) => item.id === parent.parentId) : null;
-    }
-    return depth;
-  }
+  noteDialog.addEventListener('click', (e) => {
+    if (e.target === noteDialog && !noteUi.editingId && window.getSelection().isCollapsed) closeNote();
+  });
+  noteDialog.addEventListener('cancel', (e) => { e.preventDefault(); if (!noteUi.editingId) closeNote(); });
+  // 瀏覽器自己關掉時（例如連按兩次返回鍵）也要清掉狀態
+  noteDialog.addEventListener('close', () => { if (!noteDialog.open && noteUi.openId) closeNote(); });
 
   function renderWorkspaceTodoLog(task) {
     const workEntries = entriesForTask(task, taskSavedEntries(task));
-    const total = workEntries.reduce((sum, entry) => sum + db.durationSec(entry), 0);
-    return `<details class="workspace-todo-log">
-      <summary><span>${translateText('project.workLog')}</span><span class="workspace-todo-log-stats">${fmtHM(total)} · ${translateText('report.entryCount', { count: workEntries.length })}</span></summary>
-      ${workEntries.length ? `<div class="workspace-log-list workspace-todo-log-list">${workEntries.map((entry) => renderWorkspaceLogEntry(entry, task)).join('')}</div>` : `<div class="workspace-todo-log-empty">${translateText('report.entryCount', { count: 0 })}</div>`}
-    </details>`;
+    if (!workEntries.length) return '';
+    return `<div class="workspace-todo-log">
+      <div class="workspace-todo-log-head">${translateText('project.workLog')} · ${translateText('report.entryCount', { count: workEntries.length })}</div>
+      <div class="workspace-log-list workspace-todo-log-list">${workEntries.map((entry) => renderWorkspaceLogEntry(entry, task)).join('')}</div>
+    </div>`;
   }
 
-  function renderWorkspaceTodo(task, project, allTasks) {
+  // 重畫時要維持展開的列；直接畫成 open 才不會再播一次展開動畫
+  let expandedTodos = { ids: new Set(), done: false };
+
+  // 一筆 Todo 一行，只列有內容的資訊；備註和工作日誌點開才看得到
+  function renderWorkspaceTodo(task) {
     const done = task.status === 'done';
-    const metrics = taskMetrics(task, taskWorkedEntries(task));
-    const due = task.dueDate
-      ? `${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ''}`
-      : translateText('todo.noDueDate');
+    const project = getState().projects.find((item) => item.id === task.projectId);
+    const { worked } = taskMetrics(task, taskWorkedEntries(task));
+    const late = isDueIn(task, 'overdue');
+    const date = done
+      ? (task.completedAt ? fmtDate(task.completedAt) : '')
+      : task.dueDate ? `${translateText('todo.dueDate')} ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ''}` : '';
     const noteLabel = translateText('todo.notes');
-    const content = `<details class="workspace-todo-note">
-          <summary>${esc(noteLabel)}</summary>
+    const facts = [
+      task.status === 'doing' ? `<span class="badge">${translateText('todo.status.doing')}</span>` : '',
+      date ? `<span class="${late ? 'is-late' : ''}">${esc(date)}</span>` : '',
+      project && project.id !== workspaceProjectId ? `<span>${esc(project.name)}</span>` : '',
+      task.notes?.trim() ? `<span>${esc(translateText('project.hasNote'))}</span>` : '',
+    ].join('');
+    return `<article class="workspace-todo-card${done ? ' is-done' : ''}" data-workspace-history-search="${esc(`${task.title} ${task.notes || ''} ${project?.name || ''}`.toLowerCase())}" style="--workspace-task-depth:${task.depth || 0}">
+      <button type="button" class="workspace-todo-check" data-workspace-todo-check="${esc(task.id)}" aria-label="${esc(`${translateText(done ? 'todo.reopen' : 'todo.markDone')}：${task.title}`)}" aria-pressed="${done}">${done ? '✓' : ''}</button>
+      <details class="workspace-todo-detail" data-workspace-todo-detail="${esc(task.id)}"${expandedTodos.ids.has(task.id) ? ' open' : ''}>
+        <summary>
+          <span class="workspace-todo-main"><strong class="workspace-todo-title">${esc(task.title)}</strong>${facts}</span>
+          <span class="workspace-todo-time">${worked ? fmtHM(worked) : ''}</span>
+        </summary>
+        <div class="workspace-todo-content">
           <div class="workspace-todo-note-editor">
             <textarea data-workspace-todo-note-input="${esc(task.id)}" aria-label="${esc(noteLabel)}" placeholder="${esc(translateText('todo.notesPlaceholder'))}">${esc(task.notes || '')}</textarea>
-            <button type="button" class="btn-sm btn-primary" data-workspace-todo-save="${esc(task.id)}">${translateText('common.save')}</button>
+            <button type="button" class="btn-sm" data-workspace-todo-save="${esc(task.id)}">${translateText('project.saveNote')}</button>
           </div>
-        </details>
-        ${renderWorkspaceTodoLog(task)}`;
-    const heading = `<div class="workspace-todo-title-row"><strong class="workspace-todo-title">${esc(task.title)}</strong>${task.status === 'doing' ? `<span class="badge workspace-todo-status">${translateText('todo.status.doing')}</span>` : ''}</div>
-        <div class="workspace-todo-meta"><span>${esc(done && task.completedAt ? fmtDate(task.completedAt) : due)}</span>${metrics.worked ? `<span>${fmtHM(metrics.worked)}</span>` : ''}${project ? `<span>${esc(project.name)}</span>` : ''}</div>`;
-    return `<article class="workspace-todo-card${done ? ' is-done' : ''}" data-workspace-history-search="${esc(`${task.title} ${task.notes || ''} ${project?.name || ''}`.toLowerCase())}" style="--workspace-task-depth:${done ? 0 : workspaceTodoDepth(task, allTasks)}">
-      <button type="button" class="workspace-todo-check" data-workspace-todo-check="${esc(task.id)}" aria-label="${esc(done ? translateText('todo.reopen') : translateText('todo.markDone'))}" aria-pressed="${done}">${done ? '✓' : '○'}</button>
-      <div class="workspace-todo-body">
-        ${done ? `<details class="workspace-history-detail"><summary>${heading}</summary>${content}</details>` : `${heading}${content}`}
-      </div>
+          ${renderWorkspaceTodoLog(task)}
+        </div>
+      </details>
     </article>`;
   }
 
-  function renderWorkspaceTodoGroup(label, items, status, allTasks) {
-    const doneClass = status === 'done' ? ' workspace-todo-group-done' : '';
-    const body = items.length ? items.map((task) => {
-        const project = getState().projects.find((item) => item.id === task.projectId);
-        return renderWorkspaceTodo(task, project, allTasks);
-      }).join('') : `<div class="empty">${translateText('project.noItems')}</div>`;
-    if (status === 'done') {
-      const total = items.reduce((sum, task) => sum + taskMetrics(task, taskWorkedEntries(task)).worked, 0);
-      return `<details class="workspace-todo-group${doneClass}" data-workspace-todo-group="done">
-        <summary class="workspace-todo-group-head"><span>${label}</span><span class="badge">${items.length}</span><span class="workspace-todo-group-stats">${fmtHM(total)}</span></summary>
-        <div class="workspace-history-toolbar"><input type="search" data-workspace-history-filter placeholder="${esc(translateText('project.historySearch'))}" aria-label="${esc(translateText('project.historySearch'))}"></div>
-        <div class="workspace-todo-group-content">${items.length ? groupCompletedTasks(items).map(({ month, tasks: monthTasks }) => `<section class="workspace-history-month"><h4>${esc(month || translateText('project.historyUndated'))} <span>${monthTasks.length}</span></h4>${monthTasks.map((task) => renderWorkspaceTodo(task, getState().projects.find((project) => project.id === task.projectId), allTasks)).join('')}</section>`).join('') : body}<div class="workspace-history-empty" hidden>${translateText('project.historyNoResults')}</div></div>
-      </details>`;
-    }
-    return `<div class="workspace-todo-group${doneClass}" data-workspace-todo-group="${status}">
-      <div class="workspace-todo-group-head"><span>${label}</span><span class="badge">${items.length}</span></div>
-      ${body}
-    </div>`;
+  function renderWorkspaceDoneTodos(items) {
+    const total = items.reduce((sum, task) => sum + taskMetrics(task, taskWorkedEntries(task)).worked, 0);
+    const months = groupCompletedTasks(items).map(({ month, tasks: monthTasks }) => `<section class="workspace-history-month"><h4>${esc(month || translateText('project.historyUndated'))} <span>${monthTasks.length}</span></h4>${monthTasks.map(renderWorkspaceTodo).join('')}</section>`).join('');
+    return `<details class="workspace-todo-group-done" data-workspace-todo-group="done"${expandedTodos.done ? ' open' : ''}>
+      <summary><span>${translateText('todo.status.done')} ${items.length}</span><span class="workspace-todo-time">${total ? fmtHM(total) : ''}</span></summary>
+      <div class="workspace-history-toolbar"><input type="search" data-workspace-history-filter placeholder="${esc(translateText('project.historySearch'))}" aria-label="${esc(translateText('project.historySearch'))}"></div>
+      ${months}<div class="workspace-history-empty" hidden>${translateText('project.historyNoResults')}</div>
+    </details>`;
   }
 
   function renderWorkspaceLogEntry(entry, task) {
@@ -355,11 +454,12 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       }).join('');
   }
 
-  function renderProjectWorkspace(id, { openSections = [] } = {}) {
+  function renderProjectWorkspace(id, { openSections, openTodoIds = [], openDone = false } = {}) {
     const project = getState().projects.find((item) => item.id === id);
     if (!project) return;
     const notesBox = $('pjNotesBox');
     workspaceProjectId = id;
+    expandedTodos = { ids: new Set(openTodoIds), done: openDone };
     const ids = new Set([id, ...descendantSet(id)]);
     const tasks = getState().tasks.filter((task) => task.projectId && ids.has(task.projectId));
     const taskIds = new Set(tasks.map((task) => task.id));
@@ -369,12 +469,10 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     const unlinkedEntries = entries.filter((entry) => !entry.taskId || !taskIds.has(entry.taskId));
     const seconds = entries.reduce((sum, entry) => sum + db.durationSec(entry), 0);
-    const done = tasks.filter((task) => task.status === 'done').length;
-    const taskGroups = {
-      doing: tasks.filter((task) => task.status === 'doing'),
-      todo: tasks.filter((task) => task.status === 'todo'),
-      done: tasks.filter((task) => task.status === 'done'),
-    };
+    // 封存的 Todo 不列出也不算進總數，但記在上面的時間還是專案的工時
+    const shownTasks = tasks.filter((task) => task.status !== 'archived');
+    const openTodos = orderOpenTodos(shownTasks);
+    const doneTodos = shownTasks.filter((task) => task.status === 'done');
     const daily = new Map();
     for (const entry of entries) {
       const date = fmtDate(entry.startedAt);
@@ -383,24 +481,33 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     const dailyRows = [...daily.entries()].sort((a, b) => b[0].localeCompare(a[0]));
     const dailyChartRows = [...dailyRows].reverse();
     $('projectWorkspace').hidden = false;
-    $('projectWorkspace').innerHTML = `<div class="row"><h2 class="grow">${esc(project.name)} ${translateText('project.workspace')}</h2><button class="btn-sm" data-close-workspace data-i18n="common.back">${translateText('common.back')}</button></div>
-      <div class="workspace-section" data-workspace-section="summary"><div class="workspace-section-head"><h3>${translateText('project.summary')}</h3><span class="cap">${translateText('project.summaryHint')}</span></div><div class="workspace-kpis"><span class="badge">${fmtHM(seconds)} ${translateText('report.totalWork')}</span><span class="badge">${done}/${tasks.length} ${translateText('report.todoCompleted')}</span><span class="badge">${entries.length} ${translateText('report.workEntries')}</span></div></div>
-      <div class="workspace-section" data-workspace-section="todo"><div class="workspace-section-head"><h3>Todo</h3><span class="cap">${translateText('project.todoItems', { count: tasks.length })}</span></div><div class="workspace-todo-board">${renderWorkspaceTodoGroup(translateText('todo.status.doing'), taskGroups.doing, 'doing', tasks)}${renderWorkspaceTodoGroup(translateText('todo.status.todo'), taskGroups.todo, 'todo', tasks)}${renderWorkspaceTodoGroup(translateText('todo.status.done'), taskGroups.done, 'done', tasks)}${unlinkedEntries.length ? `<div class="workspace-todo-unlinked"><div class="workspace-todo-unlinked-head"><strong>${translateText('entry.uncategorized')}</strong><span class="cap">${translateText('report.entryCount', { count: unlinkedEntries.length })}</span></div><div class="workspace-log-groups">${renderWorkspaceLog(unlinkedEntries, [])}</div></div>` : ''}</div></div>
+    const unlinked = unlinkedEntries.length ? `<div class="workspace-todo-unlinked"><div class="workspace-todo-unlinked-head"><strong>${translateText('entry.uncategorized')}</strong><span class="cap">${translateText('report.entryCount', { count: unlinkedEntries.length })}</span></div><div class="workspace-log-groups">${renderWorkspaceLog(unlinkedEntries, [])}</div></div>` : '';
+    const board = (openTodos.length ? `<div data-workspace-todo-group="open">${openTodos.map(renderWorkspaceTodo).join('')}</div>` : '')
+      + (doneTodos.length ? renderWorkspaceDoneTodos(doneTodos) : '') + unlinked;
+    const summary = [
+      `${translateText('report.totalWork')} ${fmtHM(seconds)}`,
+      `${translateText('report.todoCompleted')} ${doneTodos.length}/${shownTasks.length}`,
+      `${entries.length} ${translateText('report.workEntries')}`,
+      ...(ids.size > 1 ? [translateText('project.includesChildren')] : []),
+    ];
+    $('projectWorkspace').innerHTML = `<button type="button" class="workspace-back" data-close-workspace data-i18n="project.backToList">${translateText('project.backToList')}</button>
+      <h2>${esc(project.name)} ${translateText('project.workspace')}</h2>
+      <p class="workspace-summary" data-workspace-summary>${summary.map((item) => `<span>${esc(item)}</span>`).join('')}</p>
+      <div class="workspace-section" data-workspace-section="todo"><div class="workspace-section-head"><h3>Todo</h3><span class="cap">${translateText('project.todoProgress', { open: openTodos.length, total: shownTasks.length })}</span></div><div class="workspace-todo-board">${board || `<div class="empty">${translateText('project.noItems')}</div>`}</div></div>
       <div class="workspace-section" data-workspace-section="process"><div class="workspace-section-head"><h3>${translateText('project.process')}</h3><span class="cap">${translateText('project.byDate')}</span></div><div class="workspace-process">${dailyChartRows.length ? lineSVG({ dates: dailyChartRows.map(([date]) => date), values: dailyChartRows.map(([, value]) => value) }, getLocale()) : `<div class="empty">${translateText('project.noWorkData')}</div>`}</div></div>`;
     if (notesBox) {
-      $('projectWorkspace').appendChild(notesBox);
+      // 筆記最常查，緊接在摘要後面，不必捲過 Todo 和歷程
+      $('projectWorkspace').querySelector('[data-workspace-summary]').after(notesBox);
       notesBox.hidden = false;
       notesBox.removeAttribute('hidden');
       renderProjectNotes();
     }
     initializeMarkdownPreviews($('projectWorkspace'));
-    const workspaceSections = $('projectWorkspace').querySelectorAll('.workspace-section');
-    workspaceSections[0]?.classList.add('workspace-section-first');
-    workspaceSections.forEach((section, index) => {
-      if (index > 0 && !openSections.includes(section.dataset.workspaceSection)) section.classList.add('is-collapsed');
+    // 還有沒做完的 Todo 就直接攤開，其他區塊要看再開
+    const open = openSections || (openTodos.length ? ['todo'] : []);
+    $('projectWorkspace').querySelectorAll('.workspace-section').forEach((section) => {
+      section.classList.toggle('is-collapsed', !open.includes(section.dataset.workspaceSection));
       const head = section.querySelector('.workspace-section-head');
-      if (!head) return;
-      if (section.dataset.workspaceSection === 'summary') return;
       head.insertAdjacentHTML('beforeend', '<button type="button" class="btn-sm workspace-toggle" data-workspace-toggle></button>');
       setWorkspaceToggle(head.lastElementChild, section.classList.contains('is-collapsed'));
     });
@@ -410,16 +517,40 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     requestAnimationFrame(() => $('projectWorkspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  function scrollToProjectList() {
-    requestAnimationFrame(() => $('projList')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  // 專案一多，工作區排在清單下面會很難找；開啟時只顯示工作區，返回時回到清單原本的位置
+  let listScrollY = 0;
+  function showProjectList(show) {
+    if (!show) listScrollY = window.scrollY;
+    $('p-projects').classList.toggle('is-project-view', !show);
+    if (show) window.scrollTo(0, listScrollY);
   }
 
   document.getElementById('projList').addEventListener('click', (event) => {
     const row = event.target.closest('[data-workspace-p]');
     if (row && !event.target.closest('button')) {
       renderProjectWorkspace(row.dataset.workspaceP);
+      showProjectList(false);
+      measureNoteCards();
       scrollToProjectWorkspace();
     }
+  });
+  $('projList').addEventListener('click', (event) => {
+    const id = event.target.closest('[data-fold-p]')?.dataset.foldP;
+    if (!id) return;
+    if (!collapsedProjects.delete(id)) collapsedProjects.add(id);
+    saveCollapsedProjects();
+    renderProjects();
+    $('projList').querySelector(`[data-fold-p="${CSS.escape(id)}"]`)?.focus();
+  });
+  $('projToggleAll').addEventListener('click', () => {
+    const parents = parentProjectIds();
+    collapsedProjects = new Set(parents.some((id) => !collapsedProjects.has(id)) ? parents : []);
+    saveCollapsedProjects();
+    renderProjects();
+  });
+  $('projSearch').addEventListener('input', (event) => {
+    projectQuery = event.target.value;
+    renderProjects();
   });
   document.getElementById('projectWorkspace').addEventListener('input', (event) => {
     if (!event.target.matches('[data-workspace-history-filter]')) return;
@@ -443,7 +574,7 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       const section = toggle.closest('.workspace-section, #pjNotesBox');
       section.classList.toggle('is-collapsed');
       setWorkspaceToggle(toggle, section.classList.contains('is-collapsed'));
-      if (section.id === 'pjNotesBox') measureNoteBodies();
+      if (section.id === 'pjNotesBox') measureNoteCards();
       return;
     }
     const checkId = event.target.closest('[data-workspace-todo-check]')?.dataset.workspaceTodoCheck;
@@ -455,11 +586,15 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       if (!task) return;
       const projectId = workspaceProjectId;
       const section = event.target.closest('[data-workspace-section="todo"]');
-      const keepOpen = section && !section.classList.contains('is-collapsed');
+      const openSections = [...$('projectWorkspace').querySelectorAll('.workspace-section:not(.is-collapsed)')].map((item) => item.dataset.workspaceSection);
       const historyGroup = section?.querySelector('[data-workspace-todo-group="done"]');
       const historyOpen = historyGroup?.open;
       const historyQuery = historyGroup?.querySelector('[data-workspace-history-filter]')?.value || '';
-      const detailOpen = !!event.target.closest('.workspace-history-detail[open]');
+      // 重畫會收起展開的列、換掉輸入框，先記下來再還原
+      const openTodoIds = [...section.querySelectorAll('[data-workspace-todo-detail][open]')].map((item) => item.dataset.workspaceTodoDetail)
+        .filter((id) => id !== checkId);
+      const drafts = new Map([...section.querySelectorAll('[data-workspace-todo-note-input]')]
+        .filter((input) => input.value !== input.defaultValue).map((input) => [input.dataset.workspaceTodoNoteInput, input.value]));
       if (checkId) {
         await db.upsertTask({ ...task, status: task.status === 'done' ? 'todo' : 'done' });
         showToast(translateText(task.status === 'done' ? 'toast.todoReopened' : 'toast.todoCompleted', { title: task.title }));
@@ -467,23 +602,21 @@ export function createProjectsController({ getState, getLocale, load, showToast,
         const textarea = section?.querySelector(`[data-workspace-todo-note-input="${saveNoteId}"]`);
         if (!textarea) return;
         await db.upsertTask({ ...task, notes: textarea.value });
+        drafts.delete(taskId);
         showToast(translateText('toast.todoUpdated', { title: task.title }));
       }
       await load();
       if (workspaceProjectId === projectId) {
-        renderProjectWorkspace(projectId, { openSections: keepOpen ? ['todo'] : [] });
+        renderProjectWorkspace(projectId, { openSections, openTodoIds, openDone: historyOpen });
         const group = $('projectWorkspace').querySelector('[data-workspace-todo-group="done"]');
         if (group && historyOpen) {
-          group.open = true;
           const filter = group.querySelector('[data-workspace-history-filter]');
           filter.value = historyQuery;
           filter.dispatchEvent(new Event('input', { bubbles: true }));
-          if (detailOpen && saveNoteId) {
-            const textarea = [...group.querySelectorAll('[data-workspace-todo-note-input]')].find((item) => item.dataset.workspaceTodoNoteInput === taskId);
-            const detail = textarea?.closest('.workspace-history-detail');
-            if (detail) detail.open = true;
-          }
         }
+        $('projectWorkspace').querySelectorAll('[data-workspace-todo-note-input]').forEach((input) => {
+          if (drafts.has(input.dataset.workspaceTodoNoteInput)) input.value = drafts.get(input.dataset.workspaceTodoNoteInput);
+        });
       }
       return;
     }
@@ -491,17 +624,18 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       document.getElementById('projectWorkspace').hidden = true;
       $('pjNotesBox').hidden = true;
       workspaceProjectId = null;
-      scrollToProjectList();
+      showProjectList(true);
     }
   });
 
 
   $('projForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const parentId = $('pjParent').value || null;
     try {
       await db.upsertProject({
         id: $('pjId').value || undefined,
-        parentId: $('pjParent').value || null,
+        parentId,
         name: $('pjName').value,
         color: $('pjColor').value,
       });
@@ -509,6 +643,14 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       alert(err.message);
       return;
     }
+    // 剛存的專案要看得到：清掉搜尋，並展開它的上層
+    projectQuery = '';
+    $('projSearch').value = '';
+    for (let parent = parentId, seen = new Set(); parent && !seen.has(parent); parent = getState().projects.find((p) => p.id === parent)?.parentId) {
+      seen.add(parent);
+      collapsedProjects.delete(parent);
+    }
+    saveCollapsedProjects();
     resetProjForm();
     await load();
   });
@@ -545,5 +687,5 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     }
   });
 
-  return { render: renderProjects, measureNoteBodies, isEditingNote: () => Boolean(noteUi.editingId) };
+  return { render: renderProjects, measureNoteCards, isEditingNote: () => Boolean(noteUi.editingId) };
 }

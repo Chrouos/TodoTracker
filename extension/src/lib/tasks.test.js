@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  compareTodoTasks, dueTodoAlerts, entriesForTask, flattenTodoTree, promoteTodoTasksWithEntries, todoHealth,
+  compareTodoTasks, dueTodoAlerts, entriesForTask, flattenTodoTree, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
 } from './tasks.js';
 
 test('returns completed work records for a todo, newest first', () => {
@@ -244,4 +244,17 @@ test('due ranges use the local day and the configured week, and skip finished To
   assert.deepEqual(dueCounts(tasks, now, 1), { today: 1, overdue: 1, week: 3 }, 'Monday week ends on Sunday the 20th');
   assert.deepEqual(dueCounts(tasks, now, 0), { today: 1, overdue: 1, week: 2 }, 'Sunday week ends on Saturday the 19th');
   assert.equal(isDueIn(task('2026-12-15'), 'week', now, 1), false, 'overdue Todos are not also counted as due this week');
+});
+
+test('open Todos put groups with work in progress first and keep subtasks under their parent', () => {
+  const rows = orderOpenTodos([
+    { id: 'urgent', status: 'todo', priority: 'urgent' },
+    { id: 'parent', status: 'todo', priority: 'low' },
+    { id: 'child', status: 'doing', parentId: 'parent' },
+    { id: 'finished', status: 'done' },
+    { id: 'orphan', status: 'todo', priority: 'normal', parentId: 'finished' },
+    { id: 'dropped', status: 'archived' },
+  ]);
+  assert.deepEqual(rows.map((row) => [row.id, row.depth]), [['parent', 0], ['child', 1], ['urgent', 0], ['orphan', 0]]);
+  assert.deepEqual(orderOpenTodos([]), []);
 });

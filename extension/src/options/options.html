@@ -195,8 +195,14 @@
         </div>
       </div>
       <div id="pjNoteList"></div>
+      <dialog id="pjNoteDialog" class="note-dialog"></dialog>
     </div>
 
+    <div id="projToolbar" class="row project-toolbar" hidden>
+      <input type="search" id="projSearch" data-i18n-placeholder="project.search" placeholder="搜尋專案" data-i18n-aria-label="project.search" aria-label="搜尋專案" />
+      <span class="grow"></span>
+      <button type="button" id="projToggleAll" class="btn-sm" hidden></button>
+    </div>
     <div id="projList"></div>
     <section id="projectWorkspace" class="card" hidden></section>
   </section>

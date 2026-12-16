@@ -440,29 +440,42 @@ section[hidden] { display: none; }
   background: var(--ink); color: var(--canvas); border-color: var(--ink); font-weight: 700;
 }
 
-/* 專案目標／筆記：標題列、收起來的撰寫區、置頂與時間軸兩組卡片 */
-#pjNotesBox .notes-head { flex-wrap: wrap; margin-bottom: var(--md); }
+/* 專案目標／筆記：標題列、收起來的撰寫區、置頂與時間軸兩組卡片牆 */
+#pjNotesBox .notes-head { flex-wrap: wrap; margin-bottom: var(--md); padding-top: 0; }
 .notes-search { flex: 0 1 200px; min-width: 120px; height: 26px; font-size: 12px; }
 #pjNotesBox.is-collapsed .notes-head > :is(.notes-search, [data-note-compose]) { display: none; }
 .note-composer { margin-bottom: var(--lg); }
 #pjNoteList, .note-group { display: flex; flex-direction: column; gap: var(--sm); }
 .note-group + .note-group { margin-top: var(--md); }
 .note-group-title { margin: 0; font-weight: 400; }
+.note-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: var(--md);
+}
 .note-card {
-  padding: var(--sm) var(--md) var(--md);
-  border: 1px solid var(--hairline); border-radius: var(--r);
+  display: flex; flex-direction: column; gap: var(--xs); min-width: 0; height: 188px;
+  padding: var(--md); border: 1px solid var(--hairline); border-radius: var(--r);
 }
 .note-card.is-pinned { background: var(--surface-soft); }
-.note-card-head { display: flex; align-items: baseline; gap: var(--sm); min-height: 26px; }
+.note-card.is-expandable { cursor: pointer; }
+.note-card.is-expandable:hover { border-color: var(--hairline-strong); }
+/* 只剩一欄時不必等高，省下空白 */
+@media (max-width: 640px) { .note-card { height: auto; } }
+.note-card-head { flex: none; min-width: 0; }
 .note-title {
-  flex: 0 1 auto; min-width: 0; margin: 0;
-  font-size: 15px; font-weight: 700; line-height: 1.5; color: var(--text-ink);
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  margin: 0; font-size: 15px; font-weight: 700; line-height: 1.5; color: var(--text-ink);
+  overflow-wrap: anywhere;
 }
-/* 只有一行的筆記，標題就是全文，換行顯示不截斷 */
-.note-card.is-title-only .note-title { white-space: normal; overflow-wrap: anywhere; }
-.note-meta { flex: none; white-space: nowrap; }
-.note-actions { display: flex; flex: none; gap: var(--md); }
+.note-title a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.note-card:not(.is-open) .note-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+/* 只有一行的筆記，標題就是全文，多給幾行 */
+.note-card.is-title-only:not(.is-open) .note-title { -webkit-line-clamp: 5; }
+.note-host { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-card-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--md); margin-top: auto; }
+.note-meta { display: block; white-space: nowrap; }
+.note-actions { display: flex; align-items: center; gap: var(--md); }
 .note-action {
   height: auto; padding: 0; border: 0; background: transparent;
   font-size: 12px; font-weight: 400; line-height: 2; color: var(--text-mute);
@@ -470,13 +483,29 @@ section[hidden] { display: none; }
 .note-action:hover, .note-action:focus-visible { background: transparent; color: var(--text-ink); }
 .note-action.is-danger:hover, .note-action.is-danger:focus-visible { color: var(--danger-text); }
 .note-action:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
-.note-body { margin-top: var(--xs); color: var(--text-body); font-size: 13px; }
+.note-body { min-height: 0; color: var(--text-body); font-size: 13px; }
 .note-body [data-markdown-content] > :last-child { margin-bottom: 0; }
-.note-body.is-clamped {
-  max-height: calc(1.65em * 4); overflow: hidden;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2em), transparent);
+.note-card:not(.is-open) .note-body { max-height: calc(1.65em * 5); overflow: hidden; }
+/* 預覽只求看得出內容：標題不比筆記標題大，程式碼不留大邊距 */
+.note-card:not(.is-open) .note-body :is(h1, h2, h3, h4, h5, h6) { margin: 0; font-size: 13px; line-height: 1.65; }
+.note-card:not(.is-open) .note-body :is(p, ul, ol, blockquote, table) { margin-top: 0; margin-bottom: 0; }
+.note-card:not(.is-open) .note-body hr { margin: 6px 0; }
+.note-card:not(.is-open) .note-body pre { margin: 0; padding: 4px 8px; overflow: hidden; font-size: 12px; }
+.note-card:not(.is-open) .note-body pre code { line-height: 1.6; }
+.note-card:not(.is-open) .note-body [data-markdown-content] { overflow-x: hidden; }
+.note-card.is-expandable .note-body { mask-image: linear-gradient(to bottom, #000 calc(100% - 2em), transparent); }
+/* 點開的大卡片疊在牆上：標題和操作固定，只有內文捲動 */
+.note-dialog {
+  width: min(960px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 64px);
+  padding: 0; overflow: hidden; border-radius: 12px;
 }
-.note-expand { margin: var(--xs) 0 0; }
+.note-dialog[open] { display: flex; }
+.note-card.is-open { flex: 1; gap: var(--md); height: auto; padding: var(--xl); border: 0; background: transparent; }
+.note-card.is-open .note-card-head { position: relative; min-height: 26px; padding-right: 72px; }
+.note-card.is-open .note-title { font-size: 18px; }
+.note-close { position: absolute; top: 0; right: 0; }
+.note-card.is-open .note-body { overflow: auto; overscroll-behavior: contain; font-size: 14px; }
+.note-card.is-open .markdown-editor { min-height: 320px; overflow: auto; overscroll-behavior: contain; }
 .notes-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sm); }
 
 /* 依日期分組 */
@@ -498,6 +527,11 @@ section[hidden] { display: none; }
 .row-item[data-workspace-p] .act { opacity: 1; }
 .row-item[data-workspace-p] { cursor: pointer; }
 
+/* 開啟專案時只看工作區，表單和清單先收起來 */
+#p-projects.is-project-view > :is(#projForm, #projToolbar, #projList) { display: none; }
+.project-toolbar { margin-bottom: var(--md); }
+.project-toolbar input { flex: 0 1 280px; min-width: 0; height: 30px; font-size: 12px; }
+
 /* Project list hierarchy and readable workload columns. */
 :root { --project-list-columns: minmax(0, 1fr) 110px 110px 128px; }
 .project-list-head {
@@ -518,8 +552,8 @@ section[hidden] { display: none; }
   grid-template-columns: var(--project-list-columns);
   align-items: center;
   gap: var(--md);
-  min-height: 72px;
-  padding: 12px var(--md);
+  min-height: 44px;
+  padding: 6px var(--md);
   border-left: 4px solid var(--project-color);
   color: var(--text-ink);
   background: color-mix(in srgb, var(--project-color) 4%, var(--canvas));
@@ -550,12 +584,18 @@ section[hidden] { display: none; }
   min-width: 0;
   padding-left: calc(var(--project-depth, 0) * 24px);
 }
-.project-info .main { min-width: 0; }
+.project-info .main { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--md); min-width: 0; }
+.project-info .main > div { min-width: 0; overflow-wrap: anywhere; }
+.project-fold {
+  width: 24px; height: 24px; margin: 0 -4px; padding: 0; border: 0; background: transparent;
+  color: var(--text-body); font-size: 14px; line-height: 1;
+}
+.project-fold:hover { background: var(--surface-card); color: var(--text-ink); }
 .project-row .main > div:first-child { color: var(--text-ink); font-weight: 700; }
 .project-row .sub { color: var(--text-body); }
 .project-color {
   width: 10px;
-  height: 32px;
+  height: 20px;
   border-radius: 3px;
   background: var(--project-color);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--project-color) 45%, var(--canvas));
@@ -1197,52 +1237,44 @@ dialog .field { margin-bottom: var(--md); }
 .row-item .markdown-preview pre,
 .row-item .markdown-preview pre code { font-family: var(--font-mono, ui-monospace, monospace); }
 .row-item .markdown-preview pre { white-space: pre; }
-.workspace-kpis { display: flex; gap: var(--sm); margin: 12px 0; flex-wrap: wrap; }
+.workspace-back { height: auto; margin-bottom: var(--xs); padding: 2px 0; border: 0; background: transparent; color: var(--text-mute); font-size: 12px; font-weight: 400; }
+.workspace-back:hover, .workspace-back:focus-visible { background: transparent; color: var(--text-ink); }
+.workspace-summary { display: flex; flex-wrap: wrap; margin: var(--xs) 0 0; color: var(--text-body); font-size: 13px; font-variant-numeric: tabular-nums; }
+.workspace-summary span:not(:last-child)::after { content: '·'; margin: 0 var(--sm); color: var(--text-mute); }
 #projectWorkspace.card { border: 0; margin-bottom: 0; padding: 0; background: transparent; }
 #projectWorkspace > #pjNotesBox { margin-top: 18px; border-radius: 12px; }
 .workspace-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hairline, #ddd); }
 .workspace-section { margin-top: 18px; padding: 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--canvas, #fff); }
-.workspace-section.workspace-section-first { margin-top: 8px; padding-top: 0; border-top: 0; }
-.workspace-section:first-of-type { margin-top: 8px; }
 .workspace-section-head { display: flex; align-items: baseline; gap: var(--sm); margin-bottom: 8px; }
 .workspace-section-head h3 { margin: 0; }
-.workspace-section[data-workspace-section="todo"] { border-color: color-mix(in srgb, var(--ink) 26%, var(--hairline)); background: color-mix(in srgb, var(--surface-soft) 42%, var(--canvas)); }
-.workspace-section[data-workspace-section="work-log"] { border-color: color-mix(in srgb, #64748b 28%, var(--hairline)); }
-.workspace-section[data-workspace-section="process"] { border-color: color-mix(in srgb, #16a34a 28%, var(--hairline)); }
-.workspace-todo-board { display: grid; gap: 18px; }
-.workspace-todo-group { display: grid; gap: 0; }
-.workspace-todo-group-head { display: flex; align-items: center; gap: 8px; color: var(--text-mute); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
-.workspace-todo-group-done { padding-top: 12px; border-top: 1px dashed var(--hairline-strong); }
-.workspace-todo-group-done > summary { cursor: pointer; list-style-position: inside; }
-.workspace-todo-group-done > summary:hover { color: var(--text-body); }
-.workspace-todo-group-stats { margin-left: auto; font: 11px var(--font-mono); font-weight: 400; letter-spacing: 0; }
-.workspace-todo-group-content { display: grid; gap: 0; }
-.workspace-todo-card { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; margin-left: calc(var(--workspace-task-depth, 0) * 20px); padding: 12px 0; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; background: transparent; box-shadow: none; }
-.workspace-todo-card:hover, .workspace-todo-card:focus-within { background: color-mix(in srgb, var(--surface-soft) 55%, transparent); box-shadow: none; }
-.workspace-todo-group-done .workspace-todo-card { border-bottom-color: color-mix(in srgb, var(--success) 35%, var(--hairline)); background: transparent; }
-.workspace-todo-card.is-done { opacity: .82; }
-.workspace-todo-check { align-self: start; width: 24px; height: 24px; border: 1px solid var(--hairline-strong); border-radius: 6px; background: var(--canvas); color: var(--text-body); font-size: 15px; line-height: 1; cursor: pointer; }
-.workspace-todo-check:hover, .workspace-todo-check:focus-visible { border-color: var(--ink); color: var(--ink); }
+.workspace-todo-card { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; margin-left: calc(var(--workspace-task-depth, 0) * 20px); padding: 0; border-bottom: 1px solid var(--hairline); }
+.workspace-todo-check { position: relative; width: 20px; height: 20px; margin-top: 12px; padding: 0; border: 1px solid var(--hairline-strong); border-radius: 50%; background: transparent; color: var(--text-body); font-size: 12px; line-height: 1; cursor: pointer; }
+/* 圓圈小，可點的範圍放大一點 */
+.workspace-todo-check::after { content: ''; position: absolute; inset: -6px; }
+.workspace-todo-check:hover, .workspace-todo-check:focus-visible { border-color: var(--ink); background: var(--surface-card); color: var(--ink); }
 .workspace-todo-card.is-done .workspace-todo-check { border-color: var(--success); background: var(--success); color: white; }
-.workspace-todo-body { min-width: 0; }
-.workspace-todo-title-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.workspace-todo-title { overflow-wrap: anywhere; line-height: 1.45; }
-.workspace-todo-card.is-done .workspace-todo-title { color: var(--text-mute); text-decoration: line-through; }
-.workspace-todo-status { color: var(--text-body); background: var(--surface-soft); }
-.workspace-todo-meta { display: flex; gap: 10px; margin-top: 5px; color: var(--text-mute); font: 11px var(--font-mono); flex-wrap: wrap; }
-.workspace-todo-meta span + span { padding-left: 10px; border-left: 1px solid var(--hairline); }
-.workspace-todo-note { margin-top: 8px; }
-.workspace-todo-note > summary { display: inline-block; color: var(--text-mute); font-size: 12px; cursor: pointer; }
-.workspace-todo-note[open] > summary { margin-bottom: 6px; color: var(--text-body); }
+.workspace-todo-detail { min-width: 0; }
+.workspace-todo-detail > summary, .workspace-todo-group-done > summary {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 12px; align-items: center; gap: var(--md);
+  min-height: 44px; padding: var(--sm) 0; border-radius: var(--r); cursor: pointer; list-style: none;
+}
+:is(.workspace-todo-detail, .workspace-todo-group-done) > summary::-webkit-details-marker { display: none; }
+:is(.workspace-todo-detail, .workspace-todo-group-done) > summary::after { content: '▸'; color: var(--text-mute); font-size: 12px; text-align: right; }
+:is(.workspace-todo-detail, .workspace-todo-group-done)[open] > summary::after { content: '▾'; }
+:is(.workspace-todo-detail, .workspace-todo-group-done) > summary:hover::after { color: var(--text-ink); }
+:is(.workspace-todo-detail, .workspace-todo-group-done) > summary:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.workspace-todo-group-done > summary { color: var(--text-body); font-size: 13px; }
+.workspace-todo-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--md); min-width: 0; color: var(--text-mute); font-size: 12px; font-variant-numeric: tabular-nums; }
+.workspace-todo-main .is-late { color: var(--danger-text); font-weight: 700; }
+.workspace-todo-title { min-width: 0; color: var(--text-ink); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.workspace-todo-card.is-done .workspace-todo-title { color: var(--text-body); font-weight: 400; }
+.workspace-todo-time { color: var(--text-body); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.workspace-todo-content { display: grid; gap: var(--lg); padding: var(--xs) 0 var(--lg); }
 .workspace-todo-note-editor { display: grid; gap: 7px; }
 .workspace-todo-note-editor textarea { width: 100%; min-height: 72px; resize: vertical; }
 .workspace-todo-note-editor .btn-sm { justify-self: start; }
-.workspace-todo-log { margin-top: 10px; border-top: 1px solid var(--hairline); }
-.workspace-todo-log > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 9px; color: var(--text-mute); font-size: 12px; cursor: pointer; }
-.workspace-todo-log > summary:hover { color: var(--text-body); }
-.workspace-todo-log-stats { font: 11px var(--font-mono); white-space: nowrap; }
-.workspace-todo-log-list { margin-top: 8px; padding: 0 0 2px 18px; }
-.workspace-todo-log-empty { padding: 8px 0 2px; color: var(--text-mute); font: 11px var(--font-mono); }
+.workspace-todo-log-head { color: var(--text-mute); font-size: 12px; }
+.workspace-todo-log-list { max-height: 360px; margin-top: var(--xs); padding: 0 0 2px 18px; overflow-y: auto; }
 .workspace-todo-unlinked { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--hairline-strong); }
 .workspace-todo-unlinked-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; color: var(--text-mute); font-size: 12px; }
 .workspace-todo-unlinked .workspace-log-group { border: 0; border-radius: 0; background: transparent; }
@@ -1276,6 +1308,10 @@ dialog .field { margin-bottom: var(--md); }
 .workspace-toggle { min-width: 28px; padding: 0 6px; }
 .workspace-section.is-collapsed > :not(.workspace-section-head),
 #pjNotesBox.is-collapsed > :not(.row) { display: none; }
+.workspace-section.is-collapsed { padding-top: 10px; padding-bottom: 10px; }
+.workspace-section.is-collapsed .workspace-section-head { margin-bottom: 0; }
+#projectWorkspace > #pjNotesBox.is-collapsed { padding-top: 10px; padding-bottom: 10px; }
+#pjNotesBox.is-collapsed .notes-head { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 #pjNotesBox .workspace-toggle { margin-left: auto; }
 .workspace-day { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--hairline); }
 .workspace-day > .num:first-child { width: 90px; flex: 0 0 90px; }
@@ -1579,16 +1615,8 @@ dialog .field { margin-bottom: var(--md); }
 .workspace-history-toolbar { padding: 12px 0 4px; }
 .workspace-history-toolbar input { width: 100%; max-width: 360px; }
 .workspace-history-month[hidden], .workspace-todo-card[hidden], .workspace-history-empty[hidden] { display: none; }
-.workspace-history-month h4 { display: flex; gap: 8px; align-items: center; margin: 16px 0 3px; color: var(--text-mute); font: 600 12px var(--font-mono); }
+.workspace-history-month h4 { display: flex; gap: 8px; align-items: center; margin: 16px 0 3px; color: var(--text-mute); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .workspace-history-month h4 span { font-weight: 400; }
-.workspace-todo-group-done .workspace-todo-card { padding: 8px 0; }
-.workspace-todo-card.is-done { opacity: 1; }
-.workspace-todo-card.is-done .workspace-todo-title { color: var(--text-body); text-decoration: none; }
-.workspace-history-detail > summary { display: block; cursor: pointer; list-style: none; }
-.workspace-history-detail > summary::-webkit-details-marker { display: none; }
-.workspace-history-detail > summary::after { content: '+'; float: right; margin-top: -30px; color: var(--text-mute); }
-.workspace-history-detail[open] > summary::after { content: '-'; }
-.workspace-history-detail > summary .workspace-todo-title-row { padding-right: 24px; }
 .workspace-history-empty { padding: 18px 0; color: var(--text-mute); font-size: 12px; }
 
 /* Todo 預估工時：累積時數下方一行預估與細進度條，超出時改用警示色 */
