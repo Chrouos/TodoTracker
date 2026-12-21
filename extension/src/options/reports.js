@@ -257,7 +257,6 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
   let todoTrackerSelectedId = null;
   let todoTrackerFilter = 'worked';
   let todoTrackerViewStart = null;
-  let todoTrackerRefreshTimer = null;
   let todoTrackerHoveredTarget = null;
   let todoTrackerCollapsedIds = new Set();
   let todoTrackerKnownIds = new Set();
@@ -604,18 +603,12 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     initializeMarkdownPreviews(box);
   }
 
-  function stopTodoTrackerRefresh() {
-    clearInterval(todoTrackerRefreshTimer);
-    todoTrackerRefreshTimer = null;
-  }
-
-  function startTodoTrackerRefresh() {
-    stopTodoTrackerRefresh();
-    todoTrackerRefreshTimer = setInterval(() => {
-      if (!todoTrackerSource) return;
-      renderTodoTracker(todoTrackerSource.entries, undefined, { restartTimer: false });
-    }, 60000);
-  }
+  // 進行中的 Todo 生命週期會隨時間變長，開著報表時每分鐘重算
+  setInterval(() => {
+    if (!todoTrackerSource || $('p-report').hidden) return;
+    buildTodoTracker(todoTrackerSource.entries);
+    paintTodoTracker();
+  }, 60000);
 
   function todoTrackerFilterItems(items, visibleDateIndex) {
     if (todoTrackerFilter === 'worked') {
@@ -693,11 +686,9 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     if (todoTrackerHoveredTarget?.isConnected) showTodoTrackerTooltip(todoTrackerHoveredTarget);
   }
 
-  function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
-    const mount = $('todoTracker');
-    if (!mount) return;
-    hideTodoTrackerTooltip();
-    const initialData = buildTodoTrackerData({
+  /** 算一次追蹤資料；換日期、篩選、選取只重畫，不重算 */
+  function buildTodoTracker(entries) {
+    const build = (dates) => buildTodoTrackerData({
       tasks: getState().tasks,
       entries,
       dates,
@@ -705,22 +696,20 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       durationSec: db.durationSec,
       untitled: translateText('report.dueAlertsNoTitle'),
     });
+    const initialData = build();
     const trackerDates = todoTrackerDatesThroughToday(initialData.dates);
-    const data = trackerDates.length === initialData.dates.length
-      ? initialData
-      : buildTodoTrackerData({
-        tasks: getState().tasks,
-        entries,
-        dates: trackerDates,
-        now: new Date(),
-        durationSec: db.durationSec,
-        untitled: translateText('report.dueAlertsNoTitle'),
-      });
-    todoTrackerState = data;
+    todoTrackerState = trackerDates.length === initialData.dates.length ? initialData : build(trackerDates);
     todoTrackerSource = { entries };
-    const collapseState = syncTodoTrackerCollapseState(todoTrackerCollapsedIds, todoTrackerKnownIds, data.items);
+    const collapseState = syncTodoTrackerCollapseState(todoTrackerCollapsedIds, todoTrackerKnownIds, todoTrackerState.items);
     todoTrackerCollapsedIds = collapseState.collapsedIds;
     todoTrackerKnownIds = collapseState.knownIds;
+  }
+
+  function paintTodoTracker() {
+    const mount = $('todoTracker');
+    if (!mount || !todoTrackerState) return;
+    hideTodoTrackerTooltip();
+    const data = todoTrackerState;
     const visibleDays = todoTrackerVisibleDays(mount, data.dates.length);
     if (todoTrackerViewStart === null) todoTrackerViewStart = todoTrackerDefaultStart(data.dates, visibleDays);
     todoTrackerViewStart = Math.max(0, Math.min(data.dates.length - visibleDays, todoTrackerViewStart));
@@ -735,7 +724,6 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     if (!data.items.length) {
       mount.innerHTML = `<div class="todo-tracker-empty"><span class="todo-tracker-summary">${translateText('report.todayCompleted', { count: data.completedTodayCount })}</span><div>${translateText('report.noActualTodoTime')}</div></div>`;
       renderTodoTrackerDetail();
-      if (restartTimer) startTodoTrackerRefresh();
       return;
     }
 
@@ -800,7 +788,6 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       });
     });
     renderTodoTrackerDetail();
-    if (restartTimer) startTodoTrackerRefresh();
   }
 
   const isFocusableTrendProject = (series) => series.id && series.id !== 'other' && !String(series.id).startsWith('direct:');
@@ -928,7 +915,8 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     setTrendHover(null);
     renderTrendDetails(highlightProjectId);
     todoTrackerViewStart = null;
-    renderTodoTracker(trackerEntries);
+    buildTodoTracker(trackerEntries);
+    paintTodoTracker();
   }
 
   $('byProject').addEventListener('change', (e) => {
@@ -936,26 +924,26 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     if (!filter) return;
     todoTrackerFilter = filter.value;
     todoTrackerSelectedId = null;
-    renderTodoTracker(todoTrackerSource.entries, undefined, { restartTimer: false });
+    paintTodoTracker();
   });
 
   $('byProject').addEventListener('click', (e) => {
     const trackerShift = e.target.closest('[data-todo-tracker-shift]');
     if (trackerShift) {
       todoTrackerViewStart = Math.max(0, (todoTrackerViewStart || 0) + Number(trackerShift.dataset.todoTrackerShift || 0));
-      renderTodoTracker(todoTrackerSource.entries, undefined, { restartTimer: false });
+      paintTodoTracker();
       return;
     }
     if (e.target.closest('[data-todo-tracker-today]')) {
       todoTrackerViewStart = null;
-      renderTodoTracker(todoTrackerSource.entries, undefined, { restartTimer: false });
+      paintTodoTracker();
       return;
     }
     const todoBar = e.target.closest('[data-todo-tracker-id]');
     if (todoBar) {
       const id = todoBar.dataset.todoTrackerId || null;
       todoTrackerSelectedId = todoTrackerSelectedId === id ? null : id;
-      renderTodoTracker(todoTrackerSource.entries, undefined, { restartTimer: false });
+      paintTodoTracker();
       return;
     }
     if (e.target.closest('[data-todo-tracker-close]')) {

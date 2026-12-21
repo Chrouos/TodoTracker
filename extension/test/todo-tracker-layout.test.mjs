@@ -11,7 +11,7 @@ assert.match(html, /id="todoTrackerDetail"/, 'Report should provide a Todo track
 assert.match(options, /from ['"]\.\.\/lib\/todo-tracker\.js['"]/, 'Report should import Todo tracker data');
 assert.match(options, /const trackerEntries = S\.entries\.filter/, 'Todo tracker should receive complete ended entries');
 assert.match(options, /renderProjectTrend\(trendEntries, trendDates, trackerEntries\b/, 'Project trend and Todo tracker should use separate entry ranges');
-assert.match(options, /renderTodoTracker\(trackerEntries\)/, 'Todo tracker should derive its own full-history range');
+assert.match(options, /buildTodoTracker\(trackerEntries\)/, 'Todo tracker should derive its own full-history range');
 assert.match(options, /completedTodayCount/, 'Todo tracker should expose today completion count');
 assert.match(options, /translateText\('report\.todayCompleted'/, 'Todo tracker toolbar should label today completions');
 assert.match(options, /let todoTrackerFilter = ['"]worked['"]/, 'Todo tracker should default to items with work in view');
