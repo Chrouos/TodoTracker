@@ -564,8 +564,11 @@ test('options: clearing all data downloads a backup, and declining keeps everyth
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#wipe').click()]);
   assert.match(download.suggestedFilename(), /^todotracker-before-wipe-/);
-  await page.waitForFunction(() => !document.querySelector('[data-check]'));
+  for (let i = 0; i < 40 && storage.tasks !== undefined; i += 1) await page.waitForTimeout(50);
   assert.equal(storage.tasks, undefined);
+  // 看不到的分頁切過去才重畫
+  await page.locator('[data-tab="todos"]').click();
+  await page.waitForFunction(() => !document.querySelector('[data-check]'));
   await context.close();
 });
 
@@ -596,6 +599,7 @@ test('options: [x] only marks delete and schedule toggles use words', async () =
   const storage = seed();
   storage.schedules = [{ id: 's1', title: 'Standup', projectId: 'web', priority: 'normal', weekdays: [1], createTime: '09:00', enabled: true }];
   const { context, page } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.locator('[data-tab="todos"]').click();
   const rowButtons = await page.locator('#schList button').evaluateAll((buttons) => buttons.map((button) => button.textContent.trim()));
   assert.equal(rowButtons.filter((text) => text === '[x]').length, 1, rowButtons.join(' | '));
   assert.ok(!rowButtons.includes('[ ]'));

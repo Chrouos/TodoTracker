@@ -391,11 +391,29 @@ $('idleBannerDrop').addEventListener('click', async () => {
   await load();
 });
 
+// 清單多的分頁只畫看得到的那個，其他記著，切過去時再畫（selectTab）
+let currentTab = 'report';
+const dirtyTabs = new Set();
+const TAB_RENDERERS = {
+  report: () => reportsView.render(),
+  projects: () => projectsView.render(),
+  todos: () => { todosView.render(); schedules.render(); },
+  entries: () => entriesView.render(),
+};
+function renderTabIfDirty(name) {
+  if (dirtyTabs.delete(name)) TAB_RENDERERS[name]();
+}
+function renderDataLists() {
+  tagsView.render();
+  Object.keys(TAB_RENDERERS).forEach((name) => dirtyTabs.add(name));
+  renderTabIfDirty(currentTab);
+}
+
 function renderAll() {
   renderTimerTabState();
   calendarController?.update(S);
-  renderTimer(); reportsView.render(); projectsView.render(); todosView.render(); schedules.render();
-  tagsView.render(); entriesView.render(); settingsView.render();
+  renderTimer(); settingsView.render();
+  renderDataLists();
 }
 
 function timerClock(totalSeconds) {
@@ -710,6 +728,7 @@ function selectTab(name, preserveFocus = false) {
     clearFocusedReportTarget();
     if (hadFocusedTarget) { entriesView.render(); todosView.render(); }
   }
+  currentTab = name;
   syncTabs($('tabs'), name);
   // 窄寬度時分頁列會橫向捲動，把目前分頁捲到看得見的位置
   const tabs = $('tabs');
@@ -719,6 +738,7 @@ function selectTab(name, preserveFocus = false) {
     tabs.scrollLeft += offset - (tabs.clientWidth - activeTab.offsetWidth) / 2;
   }
   OPTIONS_TABS.forEach((n) => { $('p-' + n).hidden = n !== name; });
+  renderTabIfDirty(name);
   // 重新整理或下次打開時回到同一個分頁
   try { localStorage.setItem(OPTIONS_TAB_KEY, name); } catch {}
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
@@ -875,10 +895,6 @@ function isEditingRenderedList() {
   const active = document.activeElement;
   return Boolean(active?.matches('input, textarea, select, [contenteditable="true"]')
     && active.closest('#byProject, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));
-}
-
-function renderDataLists() {
-  reportsView.render(); projectsView.render(); todosView.render(); schedules.render(); tagsView.render(); entriesView.render();
 }
 
 // popup、web 或其他分頁改了資料時同步畫面；自己的寫入已由 load() 畫過，比對後不會重畫
