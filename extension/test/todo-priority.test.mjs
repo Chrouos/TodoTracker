@@ -111,7 +111,7 @@ globalThis.chrome = {
   },
 };
 const {
-  listTasks, upsertEntry, upsertTask, listSchedules, upsertSchedule, runDueSchedules,
+  listTasks, upsertEntry, upsertTask, listSchedules, upsertSchedule, runDueSchedules, migrateEntryStorage,
 } = await import('../src/lib/db.js');
 const created = await upsertTask({ id: 'priority-default', title: 'Default priority' });
 assert.equal(created.priority, 'normal');
@@ -142,6 +142,8 @@ seedEntries(taskStorage, [
   { id: 'entry-done-history', taskId: 'task-done-history' },
   { id: 'entry-archived-history', taskId: 'task-archived-history' },
 ]);
+// 舊版只在讀取時才改狀態，留下的資料在安裝／更新時一次改好
+await migrateEntryStorage();
 assert.equal((await listTasks()).find((task) => task.id === 'task-with-history').status, 'doing');
 assert.equal((await listTasks()).find((task) => task.id === 'task-deleted-history').status, 'todo');
 assert.equal((await listTasks()).find((task) => task.id === 'task-done-history').status, 'done');

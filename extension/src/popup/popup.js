@@ -58,6 +58,17 @@ const getDraft = async () =>
 const setDraft = (d) => chrome.storage.local.set({ draft: d });
 
 /* ---------------- 載入 ---------------- */
+/** 收到幾次和畫面有關的資料變更；用來判斷手上的資料是不是已經包含某次變更 */
+let storageChanges = 0;
+let entryChanges = 0;
+// 計時中 Todo 的累積時數要讀全部紀錄；Todo 沒換、紀錄也沒變就沿用上次的結果
+let workedCache = { key: null, seconds: 0 };
+async function workedOn(task) {
+  const key = `${task.id}:${entryChanges}`;
+  if (workedCache.key !== key) workedCache = { key, seconds: taskMetrics(task, await db.listEntries()).worked };
+  return workedCache.seconds;
+}
+
 async function fetchState() {
   const [projects, tags, tasks, timer, settings, entries, draft, calendarPlans] = await Promise.all([
     db.listProjects(), db.listTags(), db.listTasks({ includeDone: true }),
@@ -69,9 +80,7 @@ async function fetchState() {
   ]);
   // 預估要比對這張 Todo 全部的累積時數，不能只看本週載入的紀錄
   const timerTask = timer?.taskId && tasks.find((task) => task.id === timer.taskId);
-  const timerTaskWorked = timerTask && timerTask.estimateMinutes
-    ? taskMetrics(timerTask, await db.listEntries()).worked
-    : 0;
+  const timerTaskWorked = timerTask && timerTask.estimateMinutes ? await workedOn(timerTask) : 0;
   return { projects, tags, tasks, timer, settings, entries, draft, calendarPlans, timerTaskWorked };
 }
 
@@ -83,7 +92,10 @@ function applyLocale() {
 }
 
 async function load() {
+  const seen = storageChanges;
   state = await fetchState();
+  // 讀取前收到的變更都讀到了；讀取中沒有新的變更，排著的同步就是多的
+  if (storageChanges === seen) clearTimeout(refreshTimeout);
   applyLocale();
   await restoreLogDraft();
   if (!popupUiRestored) {
@@ -270,11 +282,11 @@ function renderFields() {
 
   // 標籤
   const tagIds = c.tagIds || [];
-  $('tagRow').innerHTML = state.tags.length
+  replaceList($('tagRow'), state.tags.length
     ? state.tags.map((t) =>
-        `<button class="tagchip ${tagIds.includes(t.id) ? 'on' : ''}" data-tag="${t.id}">${esc(t.name)}</button>`
+        `<button class="tagchip ${tagIds.includes(t.id) ? 'on' : ''}" data-tag="${t.id}" aria-pressed="${tagIds.includes(t.id)}">${esc(t.name)}</button>`
       ).join('')
-    : `<span class="cap">${translate(currentLocale, 'popup.emptyTags')}</span>`;
+    : `<span class="cap">${translate(currentLocale, 'popup.emptyTags')}</span>`);
 }
 
 function renderStats() {
@@ -316,7 +328,7 @@ function renderDetailsToggle() {
 
 function renderRecent() {
   const list = state.entries.slice(0, 6);
-  $('recent').innerHTML = list.length
+  replaceList($('recent'), list.length
     ? list.map((e) => {
         const p = state.projects.find((x) => x.id === e.projectId);
         return `<div class="item" data-entry="${e.id}">
@@ -330,7 +342,7 @@ function renderRecent() {
           <button class="btn-ghost btn-sm act" data-resume="${e.id}" title="${translate(currentLocale, 'popup.resumeEntry')}">[&gt;]</button>
         </div>`;
       }).join('')
-    : `<div class="empty">${translate(currentLocale, 'popup.noRecentEntries')}</div>`;
+    : `<div class="empty">${translate(currentLocale, 'popup.noRecentEntries')}</div>`);
 }
 
 /** 到期摘要算的是全部 Todo，不受下面的篩選影響 */
@@ -401,7 +413,7 @@ function renderTodo() {
     ...flattenTodoTree(filtered.filter((t) => t.status === 'done')),
   ];
 
-  $('todoList').innerHTML = list.length
+  replaceList($('todoList'), list.length
     ? list.map((t) => {
         const p = state.projects.find((x) => x.id === t.projectId);
         const done = t.status === 'done';
@@ -419,7 +431,15 @@ function renderTodo() {
           <button class="btn-ghost btn-sm btn-danger act" data-del-task="${t.id}" title="${translate(currentLocale, 'common.delete')}">[x]</button>
         </div>`;
       }).join('')
-    : `<div class="empty">${translate(currentLocale, 'todo.noTodos')}</div>`;
+    : `<div class="empty">${translate(currentLocale, 'todo.noTodos')}</div>`);
+}
+
+/** 重建清單；焦點原本在清單裡就放回同一個 data-* 的元素，鍵盤操作才不會掉回頁首 */
+function replaceList(container, html) {
+  const active = container.contains(document.activeElement) ? document.activeElement : null;
+  const identity = active && [...active.attributes].find((attr) => attr.name.startsWith('data-'));
+  container.innerHTML = html;
+  if (identity) container.querySelector(`[${identity.name}="${CSS.escape(identity.value)}"]`)?.focus({ preventScroll: true });
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
@@ -434,6 +454,7 @@ $('toggleDetails').addEventListener('click', () => {
 });
 
 $('toggle').addEventListener('click', async () => {
+  await flushDesc();
   if (state.timer) {
     await flushPopupNotes();
     await commitLogDraft();
@@ -470,7 +491,23 @@ $('popupPlanUnlink').addEventListener('click', async () => {
   await load();
 });
 
-$('desc').addEventListener('input', (e) => patchCurrentQuiet({ description: e.target.value }));
+/* 描述打字停 500ms 才存；離開欄位、關掉 popup 或開始／停止前先存掉 */
+let descSaveTimer = null;
+let descWrite = Promise.resolve();
+function flushDesc() {
+  if (descSaveTimer) {
+    clearTimeout(descSaveTimer);
+    descSaveTimer = null;
+    descWrite = patchCurrentQuiet({ description: $('desc').value });
+  }
+  return descWrite;
+}
+$('desc').addEventListener('input', () => {
+  clearTimeout(descSaveTimer);
+  descSaveTimer = setTimeout(flushDesc, 500);
+});
+$('desc').addEventListener('blur', flushDesc);
+window.addEventListener('pagehide', flushDesc);
 $('project').addEventListener('change', (e) =>
   patchCurrent({ projectId: e.target.value || null, taskId: null }));
 $('task').addEventListener('change', (e) => patchCurrent({ taskId: e.target.value || null }));
@@ -728,16 +765,24 @@ const scheduleRefresh = () => {
   refreshTimeout = setTimeout(refresh, 80);
 };
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && Object.keys(changes).some((key) => db.isEntryStorageKey(key) || ['projects', 'tags', 'tasks', 'timer', 'settings', 'calendarPlans', 'draft'].includes(key))) scheduleRefresh();
+  if (area !== 'local') return;
+  const keys = Object.keys(changes);
+  if (keys.some(db.isEntryStorageKey)) entryChanges++;
+  if (keys.some((key) => db.isEntryStorageKey(key) || ['projects', 'tags', 'tasks', 'timer', 'settings', 'calendarPlans', 'draft'].includes(key))) {
+    storageChanges++;
+    scheduleRefresh();
+  }
 });
 document.addEventListener('focusout', () => { if (refreshDeferred) scheduleRefresh(); });
 
 if (isSidePanel) {
   window.addEventListener('focus', scheduleRefresh);
-  // 過了午夜「今天」就變了，資料沒變也要重算
+  // 過了午夜「今天」就變了，資料沒變也要重算；同一天裡不重畫，鍵盤焦點才不會被打斷
+  let renderedDay = startOfDay().getTime();
   setInterval(() => {
+    if (startOfDay().getTime() === renderedDay || isChoosing()) return;
+    renderedDay = startOfDay().getTime();
     scheduleRefresh();
-    if (isChoosing()) return;
     renderStats();
     renderTodo();
   }, 60000);
