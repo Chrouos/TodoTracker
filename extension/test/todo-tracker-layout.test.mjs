@@ -23,7 +23,7 @@ assert.match(options, /todo-tracker-work/, 'Todo tracker should render actual wo
 assert.match(options, /todo-tracker-lifecycle/, 'Todo tracker should render the Todo lifecycle separately');
 assert.match(options, /workedDates/, 'Todo tracker should render one cell for each worked date');
 assert.match(options, /--todo-day/, 'Todo tracker work cells should be positioned by calendar day');
-assert.match(options, /todoTrackerColor\(project\)/, 'Todo tracker should use the Todo project color');
+assert.match(options, /const color = reportProjectColor\(item\.projectId\)/, 'Todo tracker should use the report color of the Todo project');
 assert.match(options, /todo-tracker-label-meta"><i style="background:\$\{color\}"/, 'Todo tracker should show the project color beside the Todo name');
 assert.doesNotMatch(options, /showSegmentLabel/, 'Date cells should not display work duration labels');
 assert.match(options, /let todoTrackerFilter = ['"]worked['"]/, 'Todo tracker should default to items with work in view');

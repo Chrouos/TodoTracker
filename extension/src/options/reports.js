@@ -172,6 +172,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
   }
 
   function renderReport() {
+    syncReportProjects();
     renderRangeStep();
     renderReportFilters();
     const rows = inRange();
@@ -248,6 +249,17 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
   /* ---------------- 專案趨勢（完整資料 + highlight） ---------------- */
 
   let highlightProjectId = null;
+
+  // 同一個專案在趨勢、分配、明細、專案狀態和 Todo 追蹤都要同一個顏色：每次重畫算一次
+  const FALLBACK_PROJECT_COLOR = '#9a9898';
+  let reportProjects = [];
+  let reportColorById = new Map();
+  function syncReportProjects() {
+    reportProjects = reportProjectColors(getState().projects).map((project) => (
+      /^#[0-9a-f]{6}$/i.test(project.color || '') ? project : { ...project, color: FALLBACK_PROJECT_COLOR }));
+    reportColorById = new Map(reportProjects.map((project) => [project.id, project.color]));
+  }
+  const reportProjectColor = (projectId) => reportColorById.get(projectId) || FALLBACK_PROJECT_COLOR;
 
   let projectTrendState = null;
   let projectTrendSource = null;
@@ -335,7 +347,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
 
     const detail = buildProjectDetailData({
       ...projectTrendSource,
-      projects: getState().projects,
+      projects: reportProjects,
       tasks: getState().tasks,
       projectId,
       durationSec: db.durationSec,
@@ -506,8 +518,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     const projectMarkup = healthRows.length
       ? healthRows.map((row) => {
         const label = projectLabel(row.projectId);
-        const project = row.projectId && getState().projects.find((item) => item.id === row.projectId);
-        const projectColor = /^#[0-9a-f]{6}$/i.test(project?.color || '') ? project.color : '#9a9898';
+        const projectColor = reportProjectColor(row.projectId);
         const percentage = Math.round(Math.max(0, Math.min(1, row.completionRate)) * 100);
         const progressTooltip = `Todo ${row.done} / ${row.total} · ${translateText('report.completionRate')} ${percentage}% · ${translateText('report.overdue')} ${row.overdue}`;
         return `<div class="report-project-row">
@@ -547,10 +558,6 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       <div class="report-project-list">${projectMarkup}</div>
     </section>
     `;
-  }
-
-  function todoTrackerColor(project) {
-    return /^#[0-9a-f]{6}$/i.test(project?.color || '') ? project.color : '#6faed0';
   }
 
   function todoTrackerDateTime(value) {
@@ -730,8 +737,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     const dateHeaders = visibleDates.map((date) => `<span>${esc(shortDate(date))}</span>`).join('');
     const filterControl = `<label class="todo-tracker-filter"><span>${translateText('report.show')}</span><select data-todo-tracker-filter aria-label="${esc(translateText('report.filter'))}"><option value="worked"${todoTrackerFilter === 'worked' ? ' selected' : ''}>${translateText('report.withTrackedTime')}</option><option value="active"${todoTrackerFilter === 'active' ? ' selected' : ''}>${translateText('todo.status.active')}</option><option value="all"${todoTrackerFilter === 'all' ? ' selected' : ''}>${translateText('common.all')}</option><option value="done"${todoTrackerFilter === 'done' ? ' selected' : ''}>${translateText('todo.status.done')}</option></select></label>`;
     const rows = visibleItems.map((item) => {
-      const project = item.projectId && getState().projects.find((candidate) => candidate.id === item.projectId);
-      const color = todoTrackerColor(project);
+      const color = reportProjectColor(item.projectId);
       const lifecycleStart = new Date(item.openedAt);
       const lifecycleEnd = item.endedAt ? new Date(item.endedAt) : new Date();
       const lifecycleDates = visibleDates.map((date, day) => {
@@ -874,7 +880,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     const todoTrackerMount = report.querySelector('#todoTracker');
     const todoTrackerDetail = report.querySelector('#todoTrackerDetail');
     const neutralLabels = { unclassified: translateText('todo.unclassified'), other: translateText('report.otherProjects') };
-    const projects = reportProjectColors(getState().projects);
+    const projects = reportProjects;
     const data = buildProjectTrendData({
       entries,
       projects,
