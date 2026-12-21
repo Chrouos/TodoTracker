@@ -1,7 +1,7 @@
 import { fmtHM, fmtClock, fmtDate, durationSec } from './time';
 import { clipEntryToRange } from './report';
 import { pathOf } from './tree';
-import { taskMetrics, leadLabel } from './tasks';
+import { entriesByTask, taskMetrics, leadLabel } from './tasks';
 import type { Entry, Project, Task } from './types';
 
 /**
@@ -17,21 +17,47 @@ export function buildSummary({
   tasks?: Task[];
   includeTodos?: boolean;
 }): string {
-  const done = entries.filter((e) => e.endedAt && !e.deletedAt);
+  // 跨午夜的紀錄只取落在每一天的片段，跟報表與 extension 一致。
+  // 每筆只走自己涵蓋、又在輸出範圍內的那幾天，不必逐天掃全部紀錄
+  const sorted = [...dates].sort();
+  const from = dayStart(sorted[0]).getTime();
+  const to = dayStart(sorted.at(-1), 1).getTime();
+  const rowsByDate = new Map(dates.map((date) => [date, [] as Entry[]]));
+  for (const e of entries) {
+    if (!e.endedAt || e.deletedAt) continue;
+    const start = Date.parse(e.startedAt);
+    const end = Date.parse(e.endedAt);
+    if (!(end > start) || end <= from || start >= to) continue;
+    const first = new Date(start < from ? from : start);
+    for (let i = 0; ; i++) {
+      const day = new Date(first.getFullYear(), first.getMonth(), first.getDate() + i);
+      if (day.getTime() >= end || day.getTime() >= to) break;
+      const rows = rowsByDate.get(fmtDate(day));
+      const part = rows && clipEntryToRange(e, day, new Date(first.getFullYear(), first.getMonth(), first.getDate() + i + 1));
+      if (part) rows.push(part);
+    }
+  }
+  // 完成日看 completedAt；完成後再改備註會動到 updatedAt。舊資料沒有 completedAt 才退回
+  const todosByDate = new Map<string, Task[]>();
+  for (const t of includeTodos ? tasks : []) {
+    if (t.status !== 'done') continue;
+    const date = fmtDate(t.completedAt || t.updatedAt || '');
+    const list = todosByDate.get(date);
+    if (list) list.push(t);
+    else todosByDate.set(date, [t]);
+  }
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const byTask = entriesByTask(entries);
+  const pathNames = new Map<string, string>();
+  const projectPath = (id: string) => {
+    if (!pathNames.has(id)) pathNames.set(id, pathOf(projects, id).join(' / '));
+    return pathNames.get(id)!;
+  };
   const out: string[] = [];
 
   for (const date of dates) {
-    // 跨午夜的紀錄只取落在這一天的片段，跟報表與 extension 一致
-    const [y, m, d] = date.split('-').map(Number);
-    const rows = done
-      .map((e) => clipEntryToRange(e, new Date(y, m - 1, d), new Date(y, m - 1, d + 1)))
-      .filter((e): e is Entry => e !== null)
-      .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
-
-    // 完成日看 completedAt；完成後再改備註會動到 updatedAt。舊資料沒有 completedAt 才退回
-    const finishedTodos = includeTodos
-      ? tasks.filter((t) => t.status === 'done' && fmtDate(t.completedAt || t.updatedAt || '') === date)
-      : [];
+    const rows = [...rowsByDate.get(date)!].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
+    const finishedTodos = todosByDate.get(date) ?? [];
 
     if (!rows.length && !finishedTodos.length) continue;
 
@@ -49,14 +75,14 @@ export function buildSummary({
       .map(([key, list]) => ({
         list,
         seconds: list.reduce((s, e) => s + durationSec(e), 0),
-        name: key === '__none__' ? '未分類' : pathOf(projects, key).join(' / ') || '未分類',
+        name: key === '__none__' ? '未分類' : projectPath(key) || '未分類',
       }))
       .sort((a, b) => b.seconds - a.seconds);
 
     for (const g of ordered) {
       out.push(`### ${g.name} — ${fmtHM(g.seconds)}`, '');
       for (const e of g.list) {
-        const task = tasks.find((t) => t.id === e.taskId);
+        const task = e.taskId ? taskById.get(e.taskId) : undefined;
         const title = e.description || task?.title || '（無描述）';
         out.push(`- **${fmtClock(e.startedAt)}–${fmtClock(e.endedAt!)}** ${title} · ${fmtHM(durationSec(e))}`);
         for (const line of String(e.notes ?? '').split('\n')) {
@@ -70,8 +96,8 @@ export function buildSummary({
     if (finishedTodos.length) {
       out.push('### 完成的 Todo', '');
       for (const t of finishedTodos) {
-        const p = t.projectId ? pathOf(projects, t.projectId).join(' / ') : null;
-        const m = taskMetrics(t, entries);
+        const p = t.projectId ? projectPath(t.projectId) : null;
+        const m = taskMetrics(t, byTask.get(t.id) ?? []);
         const bits: string[] = [];
         if (t.openedAt) bits.push(`開單 ${fmtDate(t.openedAt)}`);
         if (t.dueDate) bits.push(`截止 ${t.dueDate}`);
@@ -84,6 +110,12 @@ export function buildSummary({
   }
 
   return out.length ? `${out.join('\n').trimEnd()}\n` : '';
+}
+
+/** YYYY-MM-DD 那天（往後 offset 天）的本機 00:00；不是日期就回 Invalid Date，比較時一律不成立 */
+function dayStart(date = '', offset = 0): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d + offset);
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {

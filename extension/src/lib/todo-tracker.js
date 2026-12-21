@@ -219,6 +219,7 @@ export function buildTodoTrackerData({
         .filter((entry) => entry && entry.seconds >= MIN_TRACKER_SECONDS);
       if (!itemEntries.length) return null;
       const workSegments = layoutWorkSegments(itemEntries);
+      const workedDates = workedDateKeys(itemEntries);
       const lastActivityAtMs = Math.max(
         ...itemEntries.map((entry) => new Date(entry.endedAt).getTime()).filter(Number.isFinite),
         -Infinity,
@@ -237,8 +238,8 @@ export function buildTodoTrackerData({
         visibleEnd: clampEnd(endedAt, windowEnd),
         lifecycleSeconds: Math.max(0, Math.round((endedAt - openedAt) / 1000)),
         lifecycleDays: calendarDays(openedAt, endedAt),
-        workedDays: workedDateKeys(itemEntries).size,
-        workedDates: [...workedDateKeys(itemEntries)].sort(),
+        workedDays: workedDates.size,
+        workedDates: [...workedDates].sort(),
         dailySeconds: dailyWorkSeconds(itemEntries),
         trackedSeconds: itemEntries.reduce((sum, entry) => sum + entry.seconds, 0),
         entries: itemEntries,

@@ -205,13 +205,13 @@ export function buildProjectDetailData({
   const taskIds = new Set(scopedTasks.map((task) => task.id));
   const taskProjectById = new Map(scopedTasks.map((task) => [task.id, task.projectId]));
   const relevant = entries
+    .filter((entry) => !entry.deletedAt && ((entry.projectId && projectIds.has(entry.projectId))
+      || (entry.taskId && taskIds.has(entry.taskId))))
     .flatMap((entry) => {
       const parts = splitEntryByDay(entry);
       return parts.length ? parts : [{ ...entry, seconds: durationSec(entry) }];
     })
-    .filter((entry) => !entry.deletedAt && dateSet.has(fmtDate(entry.startedAt)))
-    .filter((entry) => (entry.projectId && projectIds.has(entry.projectId))
-      || (entry.taskId && taskIds.has(entry.taskId)))
+    .filter((entry) => dateSet.has(fmtDate(entry.startedAt)))
     .map((entry) => ({
       ...entry,
       detailProjectId: projectIds.has(entry.projectId)
@@ -233,9 +233,12 @@ export function buildProjectDetailData({
     })
     .filter(Boolean)
     .sort((a, b) => b.seconds - a.seconds);
-  const dailyTotals = safeDates.map((date) => relevant
-    .filter((entry) => fmtDate(entry.startedAt) === date)
-    .reduce((sum, entry) => sum + entry.seconds, 0));
+  const secondsByDate = new Map();
+  for (const entry of relevant) {
+    const date = fmtDate(entry.startedAt);
+    secondsByDate.set(date, (secondsByDate.get(date) || 0) + entry.seconds);
+  }
+  const dailyTotals = safeDates.map((date) => secondsByDate.get(date) || 0);
 
   return {
     projectId,

@@ -155,6 +155,18 @@ export function dueTodoAlerts(tasks, today = fmtDate(new Date().toISOString()), 
   return alerts.slice(0, max);
 }
 
+/** 一次把紀錄按 todo 分好，逐張 Todo 算工時時用，免得每張都掃一遍全部紀錄 */
+export function entriesByTask(entries) {
+  const byTask = new Map();
+  for (const e of entries) {
+    if (!e.taskId) continue;
+    const list = byTask.get(e.taskId);
+    if (list) list.push(e);
+    else byTask.set(e.taskId, [e]);
+  }
+  return byTask;
+}
+
 export function taskMetrics(task, entries) {
   const worked = entries
     .filter((e) => e.taskId === task.id && e.endedAt && !e.deletedAt)
@@ -269,9 +281,10 @@ export function estimateSummary(tasks, entries, { from = null, to = null } = {})
     const time = new Date(value).getTime();
     return (!from || time >= from.getTime()) && (!to || time < to.getTime());
   };
+  const byTask = entriesByTask(entries);
   const rows = tasks
     .filter((task) => task.status !== 'archived' && normalizeEstimateMinutes(task.estimateMinutes))
-    .map((task) => ({ task, progress: estimateProgress(task.estimateMinutes, taskMetrics(task, entries).worked) }));
+    .map((task) => ({ task, progress: estimateProgress(task.estimateMinutes, taskMetrics(task, byTask.get(task.id) ?? []).worked) }));
   const doneRows = rows.filter(({ task }) => task.status === 'done' && inRange(task.completedAt));
   const estimateSeconds = doneRows.reduce((sum, row) => sum + row.progress.estimateSeconds, 0);
   const workedSeconds = doneRows.reduce((sum, row) => sum + row.progress.workedSeconds, 0);
