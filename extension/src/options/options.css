@@ -509,7 +509,7 @@ section[hidden] { display: none; }
 .row-item.done .main > div:first-child { color: var(--text-ash); text-decoration: line-through; }
 .badge.overdue { color: var(--danger-text); border-color: var(--danger); }
 .badge.priority-urgent { color: var(--danger-text); border-color: var(--danger); font-weight: 700; }
-.badge.priority-high { color: var(--warning); border-color: var(--warning); }
+.badge.priority-high { color: var(--warning-text); border-color: var(--warning); }
 .badge.priority-low { color: var(--text-mute); border-color: var(--hairline); }
 .row-item .act { display: flex; gap: var(--xs); opacity: 0; }
 .row-item:hover .act { opacity: 1; }
