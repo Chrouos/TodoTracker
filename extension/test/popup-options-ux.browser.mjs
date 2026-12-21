@@ -1334,9 +1334,21 @@ test('options: tags, JSON backup and CSV export work from their split modules', 
   await page.locator('#tagForm button[type="submit"]').click();
   await page.locator('#tagList', { hasText: '會議' }).waitFor();
   assert.deepEqual(storage.tags.map((tag) => tag.name), ['會議']);
+  // 刪標籤會把它從每筆紀錄拿掉，跟其他刪除一樣先問；第一次取消、第二次確定
+  const answers = [false, true];
+  const asked = [];
+  page.on('dialog', async (dialog) => {
+    asked.push(dialog.message());
+    await (answers.shift() ? dialog.accept() : dialog.dismiss());
+  });
+  await page.locator(`[data-del-t="${storage.tags[0].id}"]`).click();
+  await page.waitForTimeout(100);
+  assert.equal(storage.tags.length, 1);
   await page.locator(`[data-del-t="${storage.tags[0].id}"]`).click();
   await page.locator('#tagList .empty').waitFor();
   assert.equal(storage.tags.length, 0);
+  assert.equal(asked.length, 2);
+  assert.match(asked[0], /會議/);
   // 備份 JSON：內容是完整資料，並記下備份時間
   const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#backup').click()]);
   const data = JSON.parse(await (await import('node:fs/promises')).readFile(await backup.path(), 'utf8'));
