@@ -59,16 +59,13 @@ export function buildReportQuality(entries, tasks, today) {
     }
   }
 
-  const overdueTodoCount = tasks.filter((task) =>
-    task.status !== 'done' && task.status !== 'archived' && task.dueDate && task.dueDate < today,
-  ).length;
   const overdueTaskIds = tasks
     .filter((task) => task.status !== 'done' && task.status !== 'archived' && task.dueDate && task.dueDate < today)
     .map((task) => task.id);
 
   return {
     unclassifiedSeconds,
-    overdueTodoCount,
+    overdueTodoCount: overdueTaskIds.length,
     overdueTaskIds,
     unclassifiedEntryIds,
   };
@@ -153,10 +150,11 @@ export function buildProjectTaskMetrics(tasks, entries, today) {
     }
   }
 
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
   for (const entry of entries) {
     const valid = validEntry(entry);
     if (!valid) continue;
-    const task = entry.taskId ? tasks.find((item) => item.id === entry.taskId) : null;
+    const task = entry.taskId ? taskById.get(entry.taskId) ?? null : null;
     const projectId = task?.projectId || entry.projectId || null;
     if (task || entry.projectId) ensure(projectId).workedSeconds += Math.round((valid.end - valid.start) / 1000);
   }
