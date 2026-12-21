@@ -651,8 +651,11 @@ test('options: clearing all data downloads a backup, and declining keeps everyth
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#wipe').click()]);
   assert.match(download.suggestedFilename(), /^todotracker-before-wipe-/);
-  await page.waitForFunction(() => !document.querySelector('[data-check]'));
+  for (let i = 0; i < 40 && storage.tasks !== undefined; i += 1) await page.waitForTimeout(50);
   assert.equal(storage.tasks, undefined);
+  // 看不到的分頁切過去才重畫
+  await page.locator('[data-tab="todos"]').click();
+  await page.waitForFunction(() => !document.querySelector('[data-check]'));
   await context.close();
 });
 
@@ -683,6 +686,7 @@ test('options: [x] only marks delete and schedule toggles use words', async () =
   const storage = seed();
   storage.schedules = [{ id: 's1', title: 'Standup', projectId: 'web', priority: 'normal', weekdays: [1], createTime: '09:00', enabled: true }];
   const { context, page } = await open(OPTIONS, storage, { width: 1280, height: 860 });
+  await page.locator('[data-tab="todos"]').click();
   const rowButtons = await page.locator('#schList button').evaluateAll((buttons) => buttons.map((button) => button.textContent.trim()));
   assert.equal(rowButtons.filter((text) => text === '[x]').length, 1, rowButtons.join(' | '));
   assert.ok(!rowButtons.includes('[ ]'));
@@ -1113,6 +1117,16 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   await context.close();
 });
 
+test('options: a project workspace opens from the keyboard', async () => {
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, seed(), { width: 1280, height: 900 });
+  await page.locator('[data-workspace-p="web"] .project-name').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#projectWorkspace').waitFor();
+  assert.equal(await page.locator('#p-projects').evaluate((panel) => panel.classList.contains('is-project-view')), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('options: project notes sit right under the summary and a link-only note can be opened', async () => {
   const storage = seed();
   storage.projects[0].notes = [
@@ -1421,9 +1435,21 @@ test('options: tags, JSON backup and CSV export work from their split modules', 
   await page.locator('#tagForm button[type="submit"]').click();
   await page.locator('#tagList', { hasText: '會議' }).waitFor();
   assert.deepEqual(storage.tags.map((tag) => tag.name), ['會議']);
+  // 刪標籤會把它從每筆紀錄拿掉，跟其他刪除一樣先問；第一次取消、第二次確定
+  const answers = [false, true];
+  const asked = [];
+  page.on('dialog', async (dialog) => {
+    asked.push(dialog.message());
+    await (answers.shift() ? dialog.accept() : dialog.dismiss());
+  });
+  await page.locator(`[data-del-t="${storage.tags[0].id}"]`).click();
+  await page.waitForTimeout(100);
+  assert.equal(storage.tags.length, 1);
   await page.locator(`[data-del-t="${storage.tags[0].id}"]`).click();
   await page.locator('#tagList .empty').waitFor();
   assert.equal(storage.tags.length, 0);
+  assert.equal(asked.length, 2);
+  assert.match(asked[0], /會議/);
   // 備份 JSON：內容是完整資料，並記下備份時間
   const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#backup').click()]);
   const data = JSON.parse(await (await import('node:fs/promises')).readFile(await backup.path(), 'utf8'));

@@ -1,7 +1,5 @@
-import { groupCompletedTasks } from '../lib/workspace-history.js';
-import { orderProjectNotes, splitNoteTitle } from '../lib/project-notes.js';
 import * as db from '../lib/db.js';
-import { applyTheme, normalizeTheme } from '../lib/theme.js';
+import { applyTheme } from '../lib/theme.js';
 import { createCalendarController } from './calendar.js';
 import { createSchedulesController } from './schedules.js';
 import { createTagsController } from './tags.js';
@@ -17,33 +15,20 @@ import {
   formatDisplayTime,
   formatDuration,
   getBrowserLocale,
-  normalizeLanguagePreference,
   resolveLocale,
   translate,
 } from '../lib/i18n.js';
 import {
-  addDays, fmtDate, fmtClock, startOfDay, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
-  runningSecondsSince, toLocalInput, fromLocalInput,
-  clipEntryToRange, durationInRange, entryOverlapsRange, splitEntryByDay,
+  fmtDate, localDateRange, activeRange, rangeControlState, currentWeekDateRange,
+  toLocalInput, fromLocalInput, entryOverlapsRange,
 } from '../lib/time.js';
-import { stackedBarSVG, lineSVG } from '../lib/charts.js';
 import { initCollapse } from '../lib/collapse.js';
 import { transitionHeight } from '../lib/height-transition.js';
-import { childrenOf, flattenTree, rollup, pathOf, indentLabel } from '../lib/tree.js';
-import { buildSummary, copyToClipboard } from '../lib/summary.js';
+import { descendantIds, flattenTree, indentLabel } from '../lib/tree.js';
 import { createToast } from '../lib/toast.js';
-import { compareTodoTasks, dueTodoAlerts, flattenTodoTree, taskMetrics, entriesForTask, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress, estimateSummary, withRunningEntry } from '../lib/tasks.js';
 import { renderMarkdown, shouldShowMarkdownToggle } from '../lib/markdown.js';
-import {
-  TODO_PRIORITIES, TODO_STATUSES, filterTasks, normalizePriority, normalizeStatus,
-  priorityLabel, statusLabel, taskCountLabel,
-} from '../lib/todo-filter.js';
 import { projectIdForTask, tasksForProject, sortTasksForManualEntry } from '../lib/entry-relations.js';
-import { trackerLevel } from '../lib/todo-tracker.js';
-import { backupReminder, backupSnoozeUntil } from '../lib/backup.js';
-import { comparisonBounds, deltaPercent, reportRangeBounds, shiftRangeAnchor, trendDateBounds } from '../lib/report-range.js';
-import { buildProjectShare, buildProjectTrendData, buildProjectDetailData, reportProjectColors } from '../lib/project-trend.js';
-import { buildTodoTrackerData, syncTodoTrackerCollapseState } from '../lib/todo-tracker.js';
+import { reportRangeBounds, shiftRangeAnchor } from '../lib/report-range.js';
 import {
   clearReportFocus,
   hasReportFocus,
@@ -51,21 +36,10 @@ import {
   OPTIONS_NAV_KEY,
   OPTIONS_TAB_KEY,
   OPTIONS_TABS,
-  reportActionTarget,
   setReportFocus,
 } from '../lib/report-navigation.js';
 import { bindTabKeys, syncTabs } from '../lib/tabs.js';
-import {
-  buildProjectTaskMetrics,
-  buildProjectHealthRows,
-  buildReportActionItems,
-  buildReportQuality,
-  buildWorkspaceTodoProgress,
-  buildTagShare,
-  findUntrackedGaps,
-  matchesReportFilter,
-  NO_TAG,
-} from '../lib/report-metrics.js';
+import { matchesReportFilter } from '../lib/report-metrics.js';
 import {
   mountMarkdownEditor,
   isPreviewShortcut,
@@ -95,13 +69,17 @@ function renderMarkdownPreview(markdown, className = '', { interactiveTasks = fa
 }
 
 const markdownEditors = new Map();
+let markdownEditorMode = null;
 
 function initializeMarkdownEditors(mode = db.DEFAULT_SETTINGS.notesEditor) {
   const editorMode = normalizeMarkdownEditorMode(mode);
   markdownEditors.forEach((editor, textarea) => {
     if (!document.contains(textarea)) { editor.destroy(); markdownEditors.delete(textarea); }
   });
-  document.querySelectorAll('[data-markdown-editor-input]').forEach((textarea) => {
+  // 重掛會讓正在打字的欄位失焦，設定真的換了才做；專案筆記的編輯框由 projects.js 依自己的選項掛
+  if (editorMode === markdownEditorMode) return;
+  markdownEditorMode = editorMode;
+  document.querySelectorAll('[data-markdown-editor-input]:not([data-note-input])').forEach((textarea) => {
     markdownEditors.get(textarea)?.destroy();
     markdownEditors.set(textarea, mountMarkdownEditor(textarea, {
       mode: editorMode,
@@ -197,16 +175,7 @@ let S = { projects: [], tags: [], tasks: [], entries: [], schedules: [], calenda
 let calendarController = null;
 
 /** 某專案底下所有子孫專案的 id（報表、紀錄、Todo 篩選和專案工作區共用） */
-function descendantSet(id) {
-  const out = new Set();
-  const walk = (pid) => {
-    for (const c of S.projects) {
-      if ((c.parentId || null) === pid && !out.has(c.id)) { out.add(c.id); walk(c.id); }
-    }
-  };
-  walk(id);
-  return out;
-}
+const descendantSet = (id) => descendantIds(S.projects, id);
 function renderEntryTasks(selectedTaskId = '') {
   const projectId = $('enProject').value;
   const tasks = sortTasksForManualEntry(tasksForProject(S.tasks, projectId), S.entries);
@@ -289,12 +258,17 @@ function rangeEnd() {
   if (range === 'custom') return localDateRange(customRange.from, customRange.to)?.to || null;
   return reportRangeBounds(range, rangeAnchor(), S.settings.weekStartsOn).to;
 }
+// 專案範圍要走整棵樹；篩選或專案沒變就沿用，不必每筆紀錄重算一次
+let reportScopeCache = { projectId: null, projects: null, scope: null };
 function reportFilterOptions() {
   const { projectId, tagId } = reportFilter;
-  const projectScope = !projectId ? null
-    : projectId === UNCLASSIFIED ? new Set([''])
-      : new Set([projectId, ...descendantSet(projectId)]);
-  return { projectScope, tagId };
+  if (reportScopeCache.projectId !== projectId || reportScopeCache.projects !== S.projects) {
+    const scope = !projectId ? null
+      : projectId === UNCLASSIFIED ? new Set([''])
+        : new Set([projectId, ...descendantSet(projectId)]);
+    reportScopeCache = { projectId, projects: S.projects, scope };
+  }
+  return { projectScope: reportScopeCache.scope, tagId };
 }
 const reportFilterActive = () => Boolean(reportFilter.projectId || reportFilter.tagId);
 const reportMatches = (item) => matchesReportFilter(item, reportFilterOptions());
@@ -417,11 +391,29 @@ $('idleBannerDrop').addEventListener('click', async () => {
   await load();
 });
 
+// 清單多的分頁只畫看得到的那個，其他記著，切過去時再畫（selectTab）
+let currentTab = 'report';
+const dirtyTabs = new Set();
+const TAB_RENDERERS = {
+  report: () => reportsView.render(),
+  projects: () => projectsView.render(),
+  todos: () => { todosView.render(); schedules.render(); },
+  entries: () => entriesView.render(),
+};
+function renderTabIfDirty(name) {
+  if (dirtyTabs.delete(name)) TAB_RENDERERS[name]();
+}
+function renderDataLists() {
+  tagsView.render();
+  Object.keys(TAB_RENDERERS).forEach((name) => dirtyTabs.add(name));
+  renderTabIfDirty(currentTab);
+}
+
 function renderAll() {
   renderTimerTabState();
   calendarController?.update(S);
-  renderTimer(); reportsView.render(); projectsView.render(); todosView.render(); schedules.render();
-  tagsView.render(); entriesView.render(); settingsView.render();
+  renderTimer(); settingsView.render();
+  renderDataLists();
 }
 
 function timerClock(totalSeconds) {
@@ -736,6 +728,7 @@ function selectTab(name, preserveFocus = false) {
     clearFocusedReportTarget();
     if (hadFocusedTarget) { entriesView.render(); todosView.render(); }
   }
+  currentTab = name;
   syncTabs($('tabs'), name);
   // 窄寬度時分頁列會橫向捲動，把目前分頁捲到看得見的位置
   const tabs = $('tabs');
@@ -745,6 +738,7 @@ function selectTab(name, preserveFocus = false) {
     tabs.scrollLeft += offset - (tabs.clientWidth - activeTab.offsetWidth) / 2;
   }
   OPTIONS_TABS.forEach((n) => { $('p-' + n).hidden = n !== name; });
+  renderTabIfDirty(name);
   // 重新整理或下次打開時回到同一個分頁
   try { localStorage.setItem(OPTIONS_TAB_KEY, name); } catch {}
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
@@ -901,10 +895,6 @@ function isEditingRenderedList() {
   const active = document.activeElement;
   return Boolean(active?.matches('input, textarea, select, [contenteditable="true"]')
     && active.closest('#byProject, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));
-}
-
-function renderDataLists() {
-  reportsView.render(); projectsView.render(); todosView.render(); schedules.render(); tagsView.render(); entriesView.render();
 }
 
 // popup、web 或其他分頁改了資料時同步畫面；自己的寫入已由 load() 畫過，比對後不會重畫

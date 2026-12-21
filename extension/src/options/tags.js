@@ -29,7 +29,11 @@ export function createTagsController({ getState, getLocale, load }) {
   });
   $('tagList').addEventListener('click', async (e) => {
     const id = e.target.dataset.delT;
-    if (id) { await db.deleteTag(id); await load(); }
+    if (!id) return;
+    const tag = getState().tags.find((item) => item.id === id);
+    if (!confirm(translate(getLocale(), 'common.confirmDelete', { name: tag?.name || id }))) return;
+    await db.deleteTag(id);
+    await load();
   });
 
   return { render: renderTags };

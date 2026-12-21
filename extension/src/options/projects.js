@@ -5,7 +5,7 @@
 import * as db from '../lib/db.js';
 import { translate } from '../lib/i18n.js';
 import { fmtClock, fmtDate } from '../lib/time.js';
-import { childrenOf, flattenTree, indentLabel, pathOf, rollup } from '../lib/tree.js';
+import { childrenOf, flattenTree, indentLabel, rollup } from '../lib/tree.js';
 import { groupCompletedTasks } from '../lib/workspace-history.js';
 import { linkNoteHost, orderProjectNotes, splitNoteTitle } from '../lib/project-notes.js';
 import { projectListRows } from '../lib/project-list.js';
@@ -87,7 +87,7 @@ export function createProjectsController({ getState, getLocale, load, showToast,
                 : `<span class="tree-branch" aria-hidden="true">${p.depth ? '└' : ''}</span>`}
               <span class="project-color" aria-hidden="true"></span>
               <div class="main">
-                <div>${esc(p.name)} ${p.archivedAt ? `<span class="badge">${translateText('common.archived')}</span>` : ''}</div>
+                <div><button type="button" class="project-name" title="${esc(translateText('project.openWorkspace'))}">${esc(p.name)}</button> ${p.archivedAt ? `<span class="badge">${translateText('common.archived')}</span>` : ''}</div>
                 <div class="sub">
                   ${kids ? translateText('project.childCount', { count: kids }) + ' · ' : ''}${open > 0 ? translateText('project.openTodoCount', { count: open }) : translateText('project.noOpenTodos')}
                 </div>
@@ -529,8 +529,10 @@ export function createProjectsController({ getState, getLocale, load, showToast,
   }
 
   document.getElementById('projList').addEventListener('click', (event) => {
+    // 整列都能點開工作區；鍵盤從專案名稱的按鈕進去
     const row = event.target.closest('[data-workspace-p]');
-    if (row && !event.target.closest('button')) {
+    const button = event.target.closest('button');
+    if (row && (!button || button.classList.contains('project-name'))) {
       renderProjectWorkspace(row.dataset.workspaceP);
       showProjectList(false);
       measureNoteCards();
@@ -668,7 +670,7 @@ export function createProjectsController({ getState, getLocale, load, showToast,
   $('pjCancel').addEventListener('click', resetProjForm);
 
   $('projList').addEventListener('click', async (e) => {
-    const ed = e.target.dataset.editP, ar = e.target.dataset.archP, dl = e.target.dataset.delP;
+    const ed = e.target.dataset.editP, ar = e.target.dataset.archP;
     if (ed) {
       const p = getState().projects.find((x) => x.id === ed);
       $('pjId').value = p.id; $('pjName').value = p.name; $('pjColor').value = p.color;
@@ -681,11 +683,6 @@ export function createProjectsController({ getState, getLocale, load, showToast,
     } else if (ar) {
       const p = getState().projects.find((x) => x.id === ar);
       await db.upsertProject({ ...p, archivedAt: p.archivedAt ? null : new Date().toISOString() });
-      await load();
-    } else if (dl) {
-      const project = getState().projects.find((item) => item.id === dl);
-      if (!confirm(translate(getLocale(), 'common.confirmDelete', { name: project?.name || 'project' }))) return;
-      await db.deleteProject(dl);
       await load();
     }
   });
