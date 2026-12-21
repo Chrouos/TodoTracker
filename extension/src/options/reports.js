@@ -205,7 +205,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       lineFrom, lineTo, db.durationSec,
     );
     const trendDates = series.map((day) => day.date);
-    renderProjectTrend(trendEntries, trendDates, trackerEntries);
+    renderProjectTrend(trendEntries, trendDates, trackerEntries, rows);
   }
 
   function renderDueAlerts() {
@@ -817,12 +817,12 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     if (width && width !== trendChartWidth) paintTrendChart();
   }).observe($('byProject'));
 
-  function renderProjectShare(labels, projects) {
+  function renderProjectShare(rows, labels, projects) {
     const from = rangeStart();
     const to = rangeEnd();
     const now = new Date();
     // 和 KPI 總時數同一個算法，計時中的時間也算進去
-    const items = inRange().map((entry) => ({ projectId: entry.projectId, seconds: durationInRange(entry, from, to) }));
+    const items = rows.map((entry) => ({ projectId: entry.projectId, seconds: durationInRange(entry, from, to) }));
     const running = runningSecondsSince(reportTimer(), from, to && to < now ? to : now);
     if (running) items.push({ projectId: getState().timer.projectId, seconds: running });
     const share = buildProjectShare({ items, projects, labels });
@@ -833,7 +833,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     const rangeLabel = !lastDay
       ? translateText('common.all')
       : firstDay === lastDay ? slashDate(firstDay) : todoTrackerRangeLabel(firstDay, lastDay);
-    const rows = share.rows.map((row) => {
+    const shareRows = share.rows.map((row) => {
       const content = `<span class="report-share-name"><span class="swatch" style="background:${esc(row.color)}"></span><span>${esc(row.name)}</span></span>
         <span class="report-share-track"><span style="--bar-width:${Math.max(1, Math.round((row.seconds / maxSeconds) * 100))}%;--project-color:${esc(row.color)}"></span></span>
         <span class="num report-share-value">${fmtShort(row.seconds)}</span>
@@ -844,16 +844,16 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     }).join('');
     return `<section class="report-share" aria-label="${esc(translateText('report.projectShare'))}">
       <div class="project-trend-toolbar"><strong class="report-chart-heading">${esc(translateText('report.projectShare'))}</strong><span class="cap">${esc(rangeLabel)}</span></div>
-      ${rows}
+      ${shareRows}
     </section>`;
   }
 
-  function renderTagShare() {
+  function renderTagShare(rows) {
     if (!getState().tags.length) return '';
     const from = rangeStart();
     const to = rangeEnd();
     const now = new Date();
-    const items = inRange().map((entry) => ({ tagIds: entry.tagIds, seconds: durationInRange(entry, from, to) }));
+    const items = rows.map((entry) => ({ tagIds: entry.tagIds, seconds: durationInRange(entry, from, to) }));
     const timer = reportTimer();
     const running = runningSecondsSince(timer, from, to && to < now ? to : now);
     if (running) items.push({ tagIds: timer.tagIds, seconds: running });
@@ -861,7 +861,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     if (!share.total) return '';
     const maxSeconds = Math.max(...share.rows.map((row) => row.seconds));
     const multiTagged = items.some((item) => (item.tagIds || []).length > 1);
-    const rows = share.rows.map((row) => {
+    const shareRows = share.rows.map((row) => {
       const color = /^#[0-9a-f]{6}$/i.test(row.color || '') ? row.color : '#9a9898';
       return `<button class="report-share-row" type="button" data-report-tag="${esc(row.id)}" aria-pressed="${getReportFilter().tagId === row.id}">
         <span class="report-share-name"><span class="swatch" style="background:${esc(color)}"></span><span>${esc(row.name)}</span></span>
@@ -872,12 +872,12 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     }).join('');
     return `<section class="report-share" aria-label="${esc(translateText('report.tagShare'))}">
       <div class="project-trend-toolbar"><strong class="report-chart-heading">${esc(translateText('report.tagShare'))}</strong></div>
-      ${rows}
+      ${shareRows}
       ${multiTagged ? `<p class="cap report-share-note">${esc(translateText('report.tagShareNote'))}</p>` : ''}
     </section>`;
   }
 
-  function renderProjectTrend(entries, dates, trackerEntries = entries) {
+  function renderProjectTrend(entries, dates, trackerEntries, rangeRows) {
     const report = $('byProject');
     const todoTrackerMount = report.querySelector('#todoTracker');
     const todoTrackerDetail = report.querySelector('#todoTrackerDetail');
@@ -910,8 +910,8 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       <div id="projectTrend"></div>
       <div id="projectTrendTooltip" class="project-trend-tooltip"></div>
       <div class="trend-legend">${projectLinks || `<span class="mute">${translateText('report.noFocusableProject')}</span>`}</div>
-      <div id="projectShare">${renderProjectShare(neutralLabels, projects)}</div>
-      <div id="tagShare">${renderTagShare()}</div>
+      <div id="projectShare">${renderProjectShare(rangeRows, neutralLabels, projects)}</div>
+      <div id="tagShare">${renderTagShare(rangeRows)}</div>
       <div id="projectTrendDetail" class="project-trend-detail" hidden></div>
     </div>`;
     const trendDetail = report.querySelector('#projectTrendDetail');

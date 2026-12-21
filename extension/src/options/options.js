@@ -24,7 +24,7 @@ import {
 } from '../lib/time.js';
 import { initCollapse } from '../lib/collapse.js';
 import { transitionHeight } from '../lib/height-transition.js';
-import { flattenTree, indentLabel } from '../lib/tree.js';
+import { descendantIds, flattenTree, indentLabel } from '../lib/tree.js';
 import { createToast } from '../lib/toast.js';
 import { renderMarkdown, shouldShowMarkdownToggle } from '../lib/markdown.js';
 import { projectIdForTask, tasksForProject, sortTasksForManualEntry } from '../lib/entry-relations.js';
@@ -171,16 +171,7 @@ let S = { projects: [], tags: [], tasks: [], entries: [], schedules: [], calenda
 let calendarController = null;
 
 /** 某專案底下所有子孫專案的 id（報表、紀錄、Todo 篩選和專案工作區共用） */
-function descendantSet(id) {
-  const out = new Set();
-  const walk = (pid) => {
-    for (const c of S.projects) {
-      if ((c.parentId || null) === pid && !out.has(c.id)) { out.add(c.id); walk(c.id); }
-    }
-  };
-  walk(id);
-  return out;
-}
+const descendantSet = (id) => descendantIds(S.projects, id);
 function renderEntryTasks(selectedTaskId = '') {
   const projectId = $('enProject').value;
   const tasks = sortTasksForManualEntry(tasksForProject(S.tasks, projectId), S.entries);
@@ -263,12 +254,17 @@ function rangeEnd() {
   if (range === 'custom') return localDateRange(customRange.from, customRange.to)?.to || null;
   return reportRangeBounds(range, rangeAnchor(), S.settings.weekStartsOn).to;
 }
+// 專案範圍要走整棵樹；篩選或專案沒變就沿用，不必每筆紀錄重算一次
+let reportScopeCache = { projectId: null, projects: null, scope: null };
 function reportFilterOptions() {
   const { projectId, tagId } = reportFilter;
-  const projectScope = !projectId ? null
-    : projectId === UNCLASSIFIED ? new Set([''])
-      : new Set([projectId, ...descendantSet(projectId)]);
-  return { projectScope, tagId };
+  if (reportScopeCache.projectId !== projectId || reportScopeCache.projects !== S.projects) {
+    const scope = !projectId ? null
+      : projectId === UNCLASSIFIED ? new Set([''])
+        : new Set([projectId, ...descendantSet(projectId)]);
+    reportScopeCache = { projectId, projects: S.projects, scope };
+  }
+  return { projectScope: reportScopeCache.scope, tagId };
 }
 const reportFilterActive = () => Boolean(reportFilter.projectId || reportFilter.tagId);
 const reportMatches = (item) => matchesReportFilter(item, reportFilterOptions());
