@@ -144,6 +144,30 @@ test('todo notes: click outside previews, click preview edits, Ctrl+E toggles', 
   await context.close();
 });
 
+test('a data reload keeps focus in the notes editor unless the editor setting changes', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(storage);
+  await page.locator('[data-tab="todos"]').click();
+  await page.locator('#tdMore').click();
+  const notes = page.locator('#tdNotes');
+  await notes.fill('draft');
+  // 儲存設定會走 load()；click() 不會移動焦點
+  const reload = () => page.evaluate(async () => {
+    document.getElementById('saveSettings').click();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  await reload();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tdNotes');
+  assert.equal(await notes.inputValue(), 'draft');
+
+  await page.evaluate(() => { document.getElementById('stNotesEditor').value = 'source'; });
+  await reload();
+  assert.equal(storage.settings.notesEditor, 'source');
+  assert.equal(await page.locator('#tdNotes').evaluate((textarea) => textarea.closest('.markdown-editor')?.classList.contains('is-source')), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('dragging a selection out of the editor does not open the preview', async () => {
   const { context, page, errors } = await open(seed());
   await page.locator('[data-tab="todos"]').click();

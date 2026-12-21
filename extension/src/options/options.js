@@ -69,13 +69,17 @@ function renderMarkdownPreview(markdown, className = '', { interactiveTasks = fa
 }
 
 const markdownEditors = new Map();
+let markdownEditorMode = null;
 
 function initializeMarkdownEditors(mode = db.DEFAULT_SETTINGS.notesEditor) {
   const editorMode = normalizeMarkdownEditorMode(mode);
   markdownEditors.forEach((editor, textarea) => {
     if (!document.contains(textarea)) { editor.destroy(); markdownEditors.delete(textarea); }
   });
-  document.querySelectorAll('[data-markdown-editor-input]').forEach((textarea) => {
+  // 重掛會讓正在打字的欄位失焦，設定真的換了才做；專案筆記的編輯框由 projects.js 依自己的選項掛
+  if (editorMode === markdownEditorMode) return;
+  markdownEditorMode = editorMode;
+  document.querySelectorAll('[data-markdown-editor-input]:not([data-note-input])').forEach((textarea) => {
     markdownEditors.get(textarea)?.destroy();
     markdownEditors.set(textarea, mountMarkdownEditor(textarea, {
       mode: editorMode,
