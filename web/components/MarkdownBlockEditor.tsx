@@ -4,6 +4,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -192,6 +193,7 @@ const MarkdownBlockEditor = forwardRef<MarkdownEditorHandle, MarkdownBlockEditor
   }));
 
   const state = activeToolbarState(value, selection.start, selection.end);
+  const previewHtml = useMemo(() => preview ? renderMarkdown(value, { interactiveTasks: true }) : '', [preview, value]);
   const renderCommand = ([command, label]: [SourceCommand, string]) => (
     <button
       key={command}
@@ -247,7 +249,7 @@ const MarkdownBlockEditor = forwardRef<MarkdownEditorHandle, MarkdownBlockEditor
           focusSource();
         }}
         style={{ minHeight: Math.max(min, 160), outline: 'none' }}
-        dangerouslySetInnerHTML={{ __html: renderMarkdown(value, { interactiveTasks: true }) }}
+        dangerouslySetInnerHTML={{ __html: previewHtml }}
       />}
     </div>
   );

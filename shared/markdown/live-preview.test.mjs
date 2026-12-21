@@ -1,105 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseMarkdown, serializeMarkdown } from './index.js';
 import { livePreviewFixtures } from './live-preview-fixtures.js';
 import {
   activeToolbarState,
-  readActiveBlockSource,
-  replaceActiveBlockSource,
-  serializeWithActiveBlockSource,
   toggleBlockSource,
   toggleInlineSource,
 } from './live-preview.js';
-
-test('reads paragraph, heading, task item, quote, fenced code, table, and rule source by canonical path', () => {
-  const blocks = parseMarkdown([
-    'Paragraph',
-    '',
-    '## Heading',
-    '',
-    '- [ ] Task',
-    '',
-    '> Quote',
-    '',
-    '```js',
-    'const value = 1;',
-    '```',
-    '',
-    '| A | B |',
-    '| --- | --- |',
-    '| 1 | 2 |',
-    '',
-    '---',
-  ].join('\n'));
-
-  assert.equal(readActiveBlockSource(blocks, [0]), 'Paragraph');
-  assert.equal(readActiveBlockSource(blocks, [1]), '## Heading');
-  assert.equal(readActiveBlockSource(blocks, [2, 0]), '- [ ] Task');
-  assert.equal(readActiveBlockSource(blocks, [3]), '> Quote');
-  assert.equal(readActiveBlockSource(blocks, [4]), '```js\nconst value = 1;\n```');
-  assert.equal(readActiveBlockSource(blocks, [5]), '| A | B |\n| --- | --- |\n| 1 | 2 |');
-  assert.equal(readActiveBlockSource(blocks, [6]), '---');
-});
-
-test('serializes the full document with invalid active source without changing the valid AST', () => {
-  const blocks = parseMarkdown('Before\n\n```js\nvalid();\n```\n\nAfter');
-  const original = serializeMarkdown(blocks);
-  const activeSource = '```js\nvalid();\nnext();';
-
-  assert.equal(
-    serializeWithActiveBlockSource(blocks, [1], activeSource),
-    `Before\n\n${activeSource}\n\nAfter`,
-  );
-  assert.equal(serializeMarkdown(blocks), original);
-  assert.deepEqual(replaceActiveBlockSource(blocks, [1], activeSource), {
-    blocks,
-    valid: false,
-    nextPath: [1],
-  });
-});
-
-test('replaces one nested task source without changing its parent, siblings, children, or checked states', () => {
-  const blocks = parseMarkdown([
-    '- [x] Parent',
-    '  - [ ] Nested',
-    '    - Child',
-    '- [ ] Sibling',
-  ].join('\n'));
-  const result = replaceActiveBlockSource(blocks, [0, 0, 0, 0], '- [x] Updated');
-
-  assert.equal(result.valid, true);
-  assert.deepEqual(result.nextPath, [0, 0, 0, 0]);
-  assert.equal(
-    serializeMarkdown(result.blocks),
-    '- [x] Parent\n  - [x] Updated\n    - Child\n- [ ] Sibling',
-  );
-  assert.equal(
-    serializeMarkdown(blocks),
-    '- [x] Parent\n  - [ ] Nested\n    - Child\n- [ ] Sibling',
-  );
-});
-
-test('accepts multiple same-kind task items but rejects unrelated blocks inside one active task item', () => {
-  const blocks = parseMarkdown('- [ ] First\n- [x] Last');
-  const accepted = replaceActiveBlockSource(blocks, [0, 0], '- [x] First\n- [ ] Inserted');
-  const rejected = replaceActiveBlockSource(blocks, [0, 0], '## Heading');
-
-  assert.equal(accepted.valid, true);
-  assert.deepEqual(accepted.nextPath, [0, 1]);
-  assert.equal(serializeMarkdown(accepted.blocks), '- [x] First\n- [ ] Inserted\n- [x] Last');
-  assert.equal(rejected.valid, false);
-  assert.equal(rejected.blocks, blocks);
-  assert.deepEqual(rejected.nextPath, [0, 0]);
-});
-
-test('keeps blank lines and incomplete fences in active raw source', () => {
-  const blocks = parseMarkdown('```\nfirst\nsecond\n```');
-  const source = '```\nfirst\n\nsecond';
-
-  assert.equal(readActiveBlockSource(blocks, [0]), '```\nfirst\nsecond\n```');
-  assert.equal(serializeWithActiveBlockSource(blocks, [0], source), source);
-  assert.equal(replaceActiveBlockSource(blocks, [0], source).valid, false);
-});
 
 test('toggles bold, italic, and inline code around a source selection', () => {
   for (const [command, expected] of [
@@ -190,21 +96,6 @@ test('inserts a complete table template and reports active toolbar state', () =>
 });
 
 test('keeps shared live preview parity fixtures executable', () => {
-  for (const fixture of livePreviewFixtures.activeSource) {
-    assert.equal(readActiveBlockSource(parseMarkdown(fixture.markdown), fixture.path), fixture.expected);
-  }
-  for (const fixture of livePreviewFixtures.composition) {
-    assert.equal(
-      serializeWithActiveBlockSource(parseMarkdown(fixture.markdown), fixture.path, fixture.source),
-      fixture.expected,
-    );
-  }
-  for (const fixture of livePreviewFixtures.replacement) {
-    const result = replaceActiveBlockSource(parseMarkdown(fixture.markdown), fixture.path, fixture.source);
-    assert.equal(result.valid, fixture.expected.valid);
-    assert.deepEqual(result.nextPath, fixture.expected.nextPath);
-    assert.equal(serializeMarkdown(result.blocks), fixture.expected.markdown);
-  }
   for (const fixture of livePreviewFixtures.inlineToggle) {
     assert.deepEqual(
       toggleInlineSource(fixture.source, fixture.start, fixture.end, fixture.command),

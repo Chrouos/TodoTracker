@@ -1,47 +1,4 @@
-import { cloneBlocks } from './ast.js';
 import { parseMarkdown } from './parser.js';
-import { serializeInlines, serializeMarkdown } from './serializer.js';
-
-export function readActiveBlockSource(blocks, path) {
-  const location = locate(blocks, path);
-  if (!location) return null;
-  if (location.kind === 'item') return serializeItem(location.block, location.item, location.index);
-  return serializeMarkdown([location.block]);
-}
-
-export function replaceActiveBlockSource(blocks, path, source) {
-  const location = locate(blocks, path);
-  if (!location || hasUnclosedFence(source)) return invalidReplacement(blocks, path);
-  const parsed = source === '' ? [emptyParagraph()] : parseMarkdown(source);
-  if (!parsed.length) return invalidReplacement(blocks, path);
-  const next = cloneBlocks(blocks);
-  const nextLocation = locate(next, path);
-
-  if (nextLocation.kind === 'item') {
-    if (parsed.length !== 1 || parsed[0].type !== nextLocation.block.type) {
-      return invalidReplacement(blocks, path);
-    }
-    if (parsed[0].type === 'list' && parsed[0].ordered !== nextLocation.block.ordered) {
-      return invalidReplacement(blocks, path);
-    }
-    const replacements = parsed[0].items;
-    if (!replacements.length) return invalidReplacement(blocks, path);
-    if (!replacements[0].children.length) replacements[0].children = nextLocation.item.children;
-    nextLocation.container.splice(nextLocation.index, 1, ...replacements);
-    const nextPath = [...path];
-    nextPath[nextPath.length - 1] += replacements.length - 1;
-    return { blocks: next, valid: true, nextPath };
-  }
-
-  nextLocation.container.splice(nextLocation.index, 1, ...parsed);
-  const nextPath = [...path];
-  nextPath[nextPath.length - 1] += parsed.length - 1;
-  return { blocks: next, valid: true, nextPath };
-}
-
-export function serializeWithActiveBlockSource(blocks, path, source) {
-  return blocks.map((block, index) => serializeBlockWithActive(block, [index], path, source)).join('\n\n');
-}
 
 export function toggleInlineSource(source, selectionStart, selectionEnd, command, url = 'https://example.com') {
   const text = String(source);
@@ -128,28 +85,6 @@ export function activeToolbarState(source, selectionStart, selectionEnd) {
   };
 }
 
-function serializeBlockWithActive(block, path, activePath, source) {
-  if (samePath(path, activePath)) return source;
-  if (block.type === 'quote') {
-    return block.blocks.map((child, index) => serializeBlockWithActive(child, [...path, index], activePath, source))
-      .join('\n\n').split('\n').map((line) => line ? `> ${line}` : '>').join('\n');
-  }
-  if (block.type === 'list' || block.type === 'taskList') {
-    return block.items.map((item, index) => {
-      const itemPath = [...path, index];
-      if (samePath(itemPath, activePath)) return source;
-      const marker = block.type === 'taskList'
-        ? `- [${item.checked ? 'x' : ' '}] `
-        : `${block.ordered ? `${index + 1}.` : '-'} `;
-      const children = item.children.flatMap((child, childIndex) =>
-        serializeBlockWithActive(child, [...itemPath, childIndex], activePath, source)
-          .split('\n').map((line) => `  ${line}`));
-      return [marker + serializeInlines(item.inlines), ...children].join('\n');
-    }).join('\n');
-  }
-  return serializeMarkdown([block]);
-}
-
 function locate(blocks, path) {
   if (!validPath(path)) return null;
   const block = blocks[path[0]];
@@ -176,34 +111,9 @@ function locateBlock(block, remaining, container, index) {
   return child ? locateBlock(child, remaining.slice(2), item.children, childIndex) : null;
 }
 
-function serializeItem(block, item, index) {
-  const marker = block.type === 'taskList'
-    ? `- [${item.checked ? 'x' : ' '}] `
-    : `${block.ordered ? `${index + 1}.` : '-'} `;
-  const children = item.children.flatMap((child) =>
-    serializeMarkdown([child]).split('\n').map((line) => `  ${line}`));
-  return [marker + serializeInlines(item.inlines), ...children].join('\n');
-}
-
-function hasUnclosedFence(source) {
-  return String(source).split('\n').filter((line) => /^```(?:[^`]*)$/.test(line)).length % 2 === 1;
-}
-
-function invalidReplacement(blocks, path) {
-  return { blocks, valid: false, nextPath: [...path] };
-}
-
-function emptyParagraph() {
-  return { type: 'paragraph', inlines: [] };
-}
-
 function validPath(path) {
   return Array.isArray(path) && path.length > 0
     && path.every((index) => Number.isInteger(index) && index >= 0);
-}
-
-function samePath(left, right) {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 function inlineFormat(command) {
@@ -263,7 +173,7 @@ function isTableSource(source) {
   const lines = source.split('\n');
   return lines.length >= 2
     && /^\s*\|.*\|\s*$/.test(lines[0])
-    && /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[1]);
+    && /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/.test(lines[1]);
 }
 
 function clampOffset(value, maximum, minimum = 0) {

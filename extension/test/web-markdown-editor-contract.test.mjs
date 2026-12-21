@@ -34,9 +34,6 @@ test('Extension and Web editors expose whole-document source editing and optiona
     'utf8',
   );
 
-  assert.match(extensionEditor, /renderPreviewBlocks\(content, blocks\)/);
-  assert.match(extensionEditor, /content\.dataset\.markdownEditorRoot = 'true'/);
-  assert.match(extensionEditor, /markdown-editor-active-source/);
   assert.match(extensionEditor, /aria-pressed/);
   assert.match(extensionEditor, /formatSourceSelection/);
   assert.match(webEditor, /AutoTextarea/);
@@ -60,38 +57,6 @@ test('Extension and Web editors both preview on an outside click and toggle with
 });
 
 test('Extension and shared live preview APIs produce identical fixture output', () => {
-  for (const fixture of livePreviewFixtures.activeSource) {
-    assert.equal(
-      extensionLivePreview.readActiveBlockSource(parseExtensionMarkdown(fixture.markdown), fixture.path),
-      sharedLivePreview.readActiveBlockSource(parseSharedMarkdown(fixture.markdown), fixture.path),
-    );
-  }
-  for (const fixture of livePreviewFixtures.composition) {
-    assert.equal(
-      extensionLivePreview.serializeWithActiveBlockSource(
-        parseExtensionMarkdown(fixture.markdown),
-        fixture.path,
-        fixture.source,
-      ),
-      sharedLivePreview.serializeWithActiveBlockSource(
-        parseSharedMarkdown(fixture.markdown),
-        fixture.path,
-        fixture.source,
-      ),
-    );
-  }
-  for (const fixture of livePreviewFixtures.replacement) {
-    const extensionResult = extensionLivePreview.replaceActiveBlockSource(
-      parseExtensionMarkdown(fixture.markdown), fixture.path, fixture.source,
-    );
-    const sharedResult = sharedLivePreview.replaceActiveBlockSource(
-      parseSharedMarkdown(fixture.markdown), fixture.path, fixture.source,
-    );
-    assert.deepEqual(
-      { ...extensionResult, blocks: serializeExtensionMarkdown(extensionResult.blocks) },
-      { ...sharedResult, blocks: serializeSharedMarkdown(sharedResult.blocks) },
-    );
-  }
   for (const fixture of livePreviewFixtures.inlineToggle) {
     assert.deepEqual(
       extensionLivePreview.toggleInlineSource(fixture.source, fixture.start, fixture.end, fixture.command),
@@ -109,5 +74,29 @@ test('Extension and shared live preview APIs produce identical fixture output', 
       extensionLivePreview.activeToolbarState(fixture.source, fixture.start, fixture.end),
       sharedLivePreview.activeToolbarState(fixture.source, fixture.start, fixture.end),
     );
+  }
+});
+
+test('Extension and shared parsers accept GFM table separators of any dash length', () => {
+  const tables = [
+    '| a | b |\n|-|-|\n| 1 | 2 |',
+    '| a | b |\n|--|--|\n| 1 | 2 |',
+    '| a | b |\n|:-|-:|\n| 1 | 2 |',
+    '| a | b |\n| :---: | --- |\n| 1 | 2 |',
+  ];
+  for (const markdown of tables) {
+    const extension = parseExtensionMarkdown(markdown);
+    const shared = parseSharedMarkdown(markdown);
+    assert.equal(extension[0]?.type, 'table', markdown);
+    assert.equal(shared[0]?.type, 'table', markdown);
+    assert.equal(serializeExtensionMarkdown(extension), serializeSharedMarkdown(shared));
+    assert.equal(extensionLivePreview.activeToolbarState(markdown, 0, 0).table, true, markdown);
+    assert.equal(sharedLivePreview.activeToolbarState(markdown, 0, 0).table, true, markdown);
+  }
+  for (const markdown of ['| a | b |\n|:|:|\n| 1 | 2 |', '| a | b |\n| | |']) {
+    assert.notEqual(parseExtensionMarkdown(markdown)[0]?.type, 'table', markdown);
+    assert.notEqual(parseSharedMarkdown(markdown)[0]?.type, 'table', markdown);
+    assert.equal(extensionLivePreview.activeToolbarState(markdown, 0, 0).table, false, markdown);
+    assert.equal(sharedLivePreview.activeToolbarState(markdown, 0, 0).table, false, markdown);
   }
 });

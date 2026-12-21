@@ -350,8 +350,6 @@ for (const key of ['todoCreated', 'todoUpdated', 'todoCompleted', 'todoReopened'
 assert.match(options, /showToast\(translateText\(/, 'Options Todo actions should display translated toast feedback');
 assert.match(css, /\.app-toast\s*\{[^}]*position:\s*fixed[^}]*right:/s,
   'Options toast should stay compact in the lower-right viewport');
-assert.match(editor, /dataset\.markdownEditorRoot\s*=\s*'true'/,
-  'Options Markdown editors should mount one delegated preview root');
 assert.doesNotMatch(editor, /data-editor-surface|editorSurface|activeSurface/,
   'Options Markdown editors should not reintroduce independent editable surfaces');
 assert.match(editor, /\['todo',/, 'Markdown editor should expose a Todo command');
