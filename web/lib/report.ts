@@ -137,10 +137,11 @@ export function buildProjectTaskMetrics(tasks: Task[], entries: Entry[], today: 
     }
   }
 
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
   for (const entry of entries) {
     const valid = validEntry(entry);
     if (!valid) continue;
-    const task = entry.taskId ? tasks.find((candidate) => candidate.id === entry.taskId) : null;
+    const task = entry.taskId ? taskById.get(entry.taskId) ?? null : null;
     const projectId = task?.projectId ?? entry.projectId ?? null;
     if (task || entry.projectId) ensure(projectId).workedSeconds += Math.round((valid.end.getTime() - valid.start.getTime()) / 1000);
   }

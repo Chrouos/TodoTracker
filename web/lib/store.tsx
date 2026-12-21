@@ -43,20 +43,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // 寫入失敗的訊息要一直留著，不能被下一次輪詢成功清掉
   const [actionError, setActionError] = useState<string | null>(null);
   const busy = useRef(false);
+  // 輪詢中又有人要求重新載入（例如寫入後），等這輪結束再抓一次，免得讀到寫入前的資料
+  const again = useRef(false);
+  // 內容沒變就不換 data，免得每 5 秒整頁重算
+  const lastSnap = useRef('');
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(async () => {
-    if (busy.current) return;
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
     busy.current = true;
     try {
-      const snap = await call<Snapshot>('getAll');
-      setData({ ...EMPTY_SNAPSHOT, ...snap });
-      setStatus('ok');
-      setError(null);
-    } catch (e) {
-      setStatus('disconnected');
-      setError(e instanceof Error ? e.message : String(e));
+      do {
+        again.current = false;
+        try {
+          const snap = await call<Snapshot>('getAll');
+          const json = JSON.stringify(snap);
+          if (json !== lastSnap.current) {
+            lastSnap.current = json;
+            setData({ ...EMPTY_SNAPSHOT, ...snap });
+          }
+          setStatus('ok');
+          setError(null);
+        } catch (e) {
+          setStatus('disconnected');
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      } while (again.current);
     } finally {
       busy.current = false;
     }
@@ -106,10 +122,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refresh();
-    const id = setInterval(refresh, POLL_MS);
+    // 分頁在背景時不輪詢，切回來立刻補抓
+    const id = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
     const onFocus = () => refresh();
+    const onVisible = () => { if (!document.hidden) refresh(); };
     window.addEventListener('focus', onFocus);
-    return () => { clearInterval(id); window.removeEventListener('focus', onFocus); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refresh]);
 
   const value = useMemo(

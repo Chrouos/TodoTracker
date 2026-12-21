@@ -19,6 +19,7 @@ import {
   type ReportFilters,
 } from '@/lib/report';
 import type { Entry } from '@/lib/types';
+import { paginateItems } from '@/lib/projectWorkspace';
 
 type Range = 'today' | 'week' | 'month' | 'all' | 'custom';
 const RANGES: { key: Exclude<Range, 'custom'>; label: string }[] = [
@@ -186,11 +187,12 @@ export default function ReportsPage() {
     ),
     [filters.projectId, clippedRows, tasks],
   );
-  const shownRows = useMemo(() => rows
-    .slice()
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-    .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [rows, page]);
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  // 換範圍後頁數可能變少，paginateItems 會把頁碼夾回範圍內
+  const { items: shownRows, page: shownPage, pageCount } = useMemo(() => paginateItems(
+    rows.slice().sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+    page,
+    PAGE_SIZE,
+  ), [rows, page]);
   const timelineDates = daily.map((day) => day.date).slice(-14);
   const timeline = timelineData(rows, timelineDates);
 
@@ -312,7 +314,7 @@ export default function ReportsPage() {
           return <div className="item" key={entry.id}><span className="swatch" style={{ background: project?.color ?? '#9a9898' }} /><div className="grow"><div className="ellipsis">{entry.description || task?.title || '未命名工作'} {entry.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter(Boolean).map((tag) => <span className="badge" key={tag!.id}>{tag!.name}</span>)}</div><div className="sub">{project ? pathOf(projects, project.id).join(' / ') : '未分類'} · {fmtDate(entry.startedAt)} {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}</div></div><span className="num">{fmtHM(secondsInRange(entry, bounds.from, bounds.to))}</span><div className="act"><button className="btn-sm" onClick={() => setEditing({ id: entry.id, description: entry.description, notes: entry.notes ?? '', projectId: entry.projectId ?? '', taskId: entry.taskId ?? '', startedAt: entry.startedAt, endedAt: entry.endedAt! })}>編輯</button><button className="btn-sm btn-danger" onClick={() => removeEntry(entry.id)}>刪除</button></div></div>;
         })}
         {!shownRows.length && <div className="empty">目前範圍沒有工作紀錄</div>}
-        {rows.length > PAGE_SIZE && <div className="report-pagination"><button className="btn-sm" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>上一頁</button><span>第 {page} / {pageCount} 頁</span><button className="btn-sm" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>下一頁</button></div>}
+        {rows.length > PAGE_SIZE && <div className="report-pagination"><button className="btn-sm" disabled={shownPage <= 1} onClick={() => setPage(shownPage - 1)}>上一頁</button><span>第 {shownPage} / {pageCount} 頁</span><button className="btn-sm" disabled={shownPage >= pageCount} onClick={() => setPage(shownPage + 1)}>下一頁</button></div>}
       </Section>
 
       {editing && <EntryDialog draft={editing} onClose={() => setEditing(null)} />}

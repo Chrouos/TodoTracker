@@ -1,13 +1,13 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
 import Section from '@/components/Section';
 import MarkdownBlockEditor from '@/components/MarkdownBlockEditor';
 import { fmtHM } from '@/lib/time';
-import { isDueIn, type DueScope, taskMetrics, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress } from '@/lib/tasks';
+import { entriesByTask, isDueIn, type DueScope, taskMetrics, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress } from '@/lib/tasks';
 import { flattenTree, indentLabel, descendantIds, pathOf } from '@/lib/tree';
 import type { Task, TaskStatus } from '@/lib/types';
 import AttachmentPicker from '@/components/AttachmentPicker';
@@ -38,6 +38,7 @@ function Todos() {
   // 總覽的數字點進來會帶 ?due=
   const params = useSearchParams();
   const [due, setDue] = useState(() => toDueScope(params.get('due')));
+  const byTask = useMemo(() => entriesByTask(entries), [entries]);
 
   if (status === 'disconnected') return <Disconnected />;
 
@@ -83,7 +84,7 @@ function Todos() {
   });
 
   const editing = form.id ? tasks.find((t) => t.id === form.id) : undefined;
-  const editingMetrics = editing ? taskMetrics(editing, entries) : null;
+  const editingMetrics = editing ? taskMetrics(editing, byTask.get(editing.id) ?? []) : null;
 
   return (
     <>
@@ -176,7 +177,7 @@ function Todos() {
         {list.length ? list.map((t) => {
           const p = projects.find((x) => x.id === t.projectId);
           const done = t.status === 'done';
-          const m = taskMetrics(t, entries);
+          const m = taskMetrics(t, byTask.get(t.id) ?? []);
           const dl = dueLabel(m, done);
           const est = estimateProgress(t.estimateMinutes, m.worked);
           return (

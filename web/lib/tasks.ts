@@ -75,6 +75,18 @@ export type TaskMetrics = {
   isLate: boolean;
 };
 
+/** 一次把紀錄按 todo 分好，清單逐列算工時時用，免得每列都掃一遍全部紀錄 */
+export function entriesByTask(entries: Entry[]): Map<string, Entry[]> {
+  const byTask = new Map<string, Entry[]>();
+  for (const e of entries) {
+    if (!e.taskId) continue;
+    const list = byTask.get(e.taskId);
+    if (list) list.push(e);
+    else byTask.set(e.taskId, [e]);
+  }
+  return byTask;
+}
+
 export function taskMetrics(task: Task, entries: Entry[]): TaskMetrics {
   const worked = entries
     .filter((e) => e.taskId === task.id && e.endedAt && !e.deletedAt)

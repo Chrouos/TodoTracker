@@ -110,7 +110,7 @@ export default function ProjectDetail() {
   const doneTasks = scopedTasks.filter((t) => t.status === 'done');
   const openTasks = scopedTasks.filter((t) => t.status !== 'done');
   const pagedTasks = paginateItems([...openTasks, ...doneTasks], taskPage, PAGE_SIZE);
-  const overdue = openTasks.filter((t) => taskMetrics(t, entries).isLate);
+  const overdue = openTasks.filter((t) => taskMetrics(t, []).isLate);
   const pct = scopedTasks.length ? Math.round((doneTasks.length / scopedTasks.length) * 100) : null;
 
   const lastAt = scoped.length ? scoped[0].startedAt : null;
