@@ -247,60 +247,6 @@ section[hidden] { display: none; }
 .markdown-editor-toolbar [data-markdown-command="bold"] { font-weight: 700; }
 .markdown-editor-toolbar [data-markdown-command="italic"] { font-style: italic; }
 .markdown-editor.is-source .markdown-editor-toolbar { display: none; }
-.markdown-editor-content {
-  min-height: 80px;
-  padding: 10px 12px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r);
-  background: var(--canvas);
-  overflow-wrap: anywhere;
-}
-.markdown-editor-block { margin: 0 0 10px; }
-.markdown-editor-block:last-child { margin-bottom: 0; }
-.markdown-editor-active-source {
-  display: block;
-  width: 100%;
-  min-height: 2.9em;
-  margin: 0 0 10px;
-  padding: 6px 8px;
-  border: 1px solid var(--ink);
-  border-radius: 3px;
-  background: var(--surface-soft);
-  color: var(--text-ink);
-  font: inherit;
-  line-height: 1.45;
-  resize: vertical;
-  white-space: pre-wrap;
-}
-.markdown-editor-active-source:focus {
-  outline: 0;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 18%, transparent);
-}
-.markdown-editor-content hr {
-  min-height: 16px;
-  border: 0;
-  border-top: 1px solid var(--hairline-strong);
-  cursor: text;
-}
-.markdown-editor-content ul,
-.markdown-editor-content ol { margin: 6px 0 10px 22px; }
-.markdown-editor-content .markdown-task-list { list-style: none; margin-left: 0; padding-left: 0; }
-.markdown-editor-content .markdown-task-list > li { display: flex; align-items: flex-start; gap: 6px; }
-.markdown-editor-content .markdown-task-list input[type="checkbox"] {
-  width: 13px;
-  height: 13px;
-  flex: 0 0 13px;
-  padding: 0;
-  margin: 5px 0 0;
-}
-.markdown-editor-content .markdown-task-list ul,
-.markdown-editor-content .markdown-task-list ol { flex: 1 0 100%; }
-.markdown-editor-content table { min-width: 420px; width: 100%; border-collapse: collapse; }
-.markdown-editor-content th,
-.markdown-editor-content td { border: 1px solid var(--hairline-strong); padding: 5px 8px; vertical-align: top; }
-.markdown-editor-content pre { overflow-x: auto; margin: 12px 0; padding: 14px 18px; line-height: 1.7; background: var(--surface-card); border: 1px solid var(--hairline); }
-.markdown-editor.is-source .markdown-editor-content { display: none; }
-.timer-notes-field .markdown-editor-content { min-height: 300px; }
 .timer-notes-preview-actions { margin-top: var(--xs); }
 .timer-notes-preview {
   min-height: 300px;

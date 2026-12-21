@@ -145,8 +145,6 @@ assert.match(css, /\.project-trend-tooltip\s*\{[^}]*height:\s*\d+px/s, 'Trend to
 assert.match(css, /\.project-trend-tooltip\s*\{[^}]*overflow:\s*hidden/s, 'Trend tooltip should hide overflow instead of growing');
 assert.match(css, /\.project-trend-tooltip\s*>\s*(?:strong|span)[^{]*\{[^}]*white-space:\s*nowrap/s, 'Trend tooltip summary lines should not wrap');
 assert.match(css, /\.project-trend-tooltip\s*>\s*(?:strong|span)[^{]*\{[^}]*text-overflow:\s*ellipsis/s, 'Trend tooltip summary lines should ellipsize');
-assert.match(css, /\.markdown-editor-content \.markdown-task-list input\[type="checkbox"\]\s*\{[^}]*width:\s*13px[^}]*height:\s*13px[^}]*flex:\s*0 0 13px/s,
-  'Editable Markdown task checkboxes should remain compact');
 assert.match(options, /filterTasks/, 'Todo should apply the shared task filter');
 assert.match(options, /taskCountLabel/, 'Todo should use the informative task count');
 assert.match(options, /compareTodoTasks/, 'Todo should use the shared priority and recency ordering');
@@ -354,10 +352,7 @@ assert.doesNotMatch(editor, /data-editor-surface|editorSurface|activeSurface/,
   'Options Markdown editors should not reintroduce independent editable surfaces');
 assert.match(editor, /\['todo',/, 'Markdown editor should expose a Todo command');
 assert.match(editor, /\['table',/, 'Markdown editor should expose a table command');
-assert.match(css, /\.markdown-editor-content\s*\{/, 'Markdown editor should expose a block content surface');
 assert.match(css, /\.markdown-editor\.is-source\s*>\s*textarea/,
   'Source mode should keep the original textarea discoverable');
-assert.match(css, /\.markdown-editor-active-source\s*\{/,
-  'Toolbar mode should visibly expose one active Markdown source textarea');
 assert.match(options, /data-note-input="[^"]*" data-markdown-editor-input/, 'Dynamic Project Notes should mount the Markdown editor');
 console.log('options layout contract passed');

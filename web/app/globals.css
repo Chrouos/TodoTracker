@@ -96,53 +96,6 @@
   background: var(--accent);
   color: var(--canvas);
 }
-.markdown-editor-content { min-height: 80px; padding: var(--sm) var(--md); }
-.markdown-editor-content:empty::before {
-  content: attr(data-placeholder);
-  color: var(--text-ash);
-  pointer-events: none;
-}
-.markdown-editor-block { margin: 0 0 var(--sm); }
-.markdown-editor-block:last-child { margin-bottom: 0; }
-.markdown-editor-active-source {
-  display: block;
-  width: 100%;
-  min-height: 3em;
-  margin: 0 0 var(--sm);
-  padding: 6px 8px;
-  border: 1px solid var(--accent);
-  border-radius: 3px;
-  background: var(--canvas);
-  color: var(--text-ink);
-  font: inherit;
-  line-height: 1.5;
-  resize: vertical;
-  white-space: pre-wrap;
-}
-.markdown-editor-active-source:focus {
-  outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-.markdown-editor-content hr {
-  min-height: 16px;
-  border: 0;
-  border-top: 1px solid var(--hairline-strong);
-  cursor: text;
-}
-.markdown-editor-surface { min-width: 1px; outline: none; white-space: pre-wrap; }
-.markdown-editor-surface:focus { background: var(--canvas); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
-.markdown-editor-content ul, .markdown-editor-content ol { margin: 0 0 var(--sm) 22px; }
-.markdown-editor-content li > .markdown-editor-surface { display: inline; }
-.markdown-editor-content li ul, .markdown-editor-content li ol { margin-top: 6px; }
-.markdown-editor-content .markdown-task-list { margin-left: 0; list-style: none; }
-.markdown-editor-content .markdown-task-list input { width: auto; height: auto; margin: 0 6px 0 0; vertical-align: middle; }
-.markdown-editor-content blockquote { border-left: 3px solid var(--hairline-strong); padding-left: var(--md); color: var(--text-mute); }
-.markdown-editor-content pre { margin: 12px 0; padding: 14px 18px; line-height: 1.7; overflow-x: auto; background: var(--surface-card); }
-.markdown-editor-code { font-family: var(--font); color: var(--text-ink); }
-.markdown-editor-table-wrap { overflow-x: auto; }
-.markdown-editor-table-wrap table { width: max-content; min-width: 100%; border-collapse: collapse; }
-.markdown-editor-table-wrap th, .markdown-editor-table-wrap td { min-width: 120px; padding: 6px 8px; border: 1px solid var(--hairline); text-align: left; }
-.markdown-block-editor-source { display: block; width: 100%; }
 .markdown-text-editor { overflow: visible; min-width: 0; background: var(--canvas); }
 .markdown-text-editor:focus-within { border-color: var(--ink); }
 .markdown-text-editor .markdown-editor-toolbar { align-items: center; background: transparent; }
