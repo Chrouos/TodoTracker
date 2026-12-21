@@ -1656,14 +1656,22 @@ function displayDateValue(value) {
   return new Date(value);
 }
 
+// 建 Intl.DateTimeFormat 很貴（摘要每筆紀錄都要格式化兩次），每個語系建一次就重用
+const formatters = new Map();
+function formatter(kind, locale, options) {
+  const key = `${kind}:${intlLocale(locale)}`;
+  if (!formatters.has(key)) formatters.set(key, new Intl.DateTimeFormat(intlLocale(locale), options));
+  return formatters.get(key);
+}
+
 export function formatDisplayDate(value, locale) {
-  return new Intl.DateTimeFormat(intlLocale(locale), {
+  return formatter('date', locale, {
     year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short',
   }).format(displayDateValue(value));
 }
 
 export function formatDisplayTime(value, locale) {
-  return new Intl.DateTimeFormat(intlLocale(locale), {
+  return formatter('time', locale, {
     hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(new Date(value));
 }
