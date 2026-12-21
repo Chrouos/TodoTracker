@@ -310,6 +310,7 @@ function mountSimpleMarkdownEditor(textarea, onChange, onEmptyParagraphEnter, op
     ['table', '表格'],
     ['rule', '分隔線'],
   ];
+  const insertCommands = new Set(['code', 'table', 'rule']);
   const more = document.createElement('details');
   more.className = 'markdown-editor-more';
   const summary = document.createElement('summary');
@@ -324,7 +325,7 @@ function mountSimpleMarkdownEditor(textarea, onChange, onEmptyParagraphEnter, op
     button.textContent = options.translate?.(command) ?? label;
     button.title = button.textContent;
     button.setAttribute('aria-label', button.textContent);
-    button.setAttribute('aria-pressed', 'false');
+    if (!insertCommands.has(command)) button.setAttribute('aria-pressed', 'false');
     (index < 4 ? toolbar : menu).appendChild(button);
   }
   toolbar.appendChild(more);
@@ -391,6 +392,7 @@ function mountSimpleMarkdownEditor(textarea, onChange, onEmptyParagraphEnter, op
     const blockState = activeToolbarState(textarea.value.slice(lineStart, lineEnd < 0 ? undefined : lineEnd), 0, 0);
     const stateKeys = { heading: 'heading', 'unordered-list': 'unorderedList', 'ordered-list': 'orderedList', todo: 'task', quote: 'quote' };
     commands.forEach(([command]) => {
+      if (insertCommands.has(command)) return;
       const pressed = stateKeys[command] ? blockState[stateKeys[command]] : state[command];
       toolbar.querySelector(`[data-markdown-command="${command}"]`)?.setAttribute('aria-pressed', String(Boolean(pressed)));
     });

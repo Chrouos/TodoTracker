@@ -1127,6 +1127,22 @@ test('toolbar formatting changes only selected text across paragraphs and toggle
   } finally { fixture.restore(); }
 });
 
+test('toolbar insert actions carry no pressed state while toggles still do', () => {
+  for (const markdown of ['| a | b |\n| --- | --- |\n| 1 | 2 |', '---', '```\ncode\n```']) {
+    const fixture = editorFixture(markdown);
+    try {
+      const editor = mountMarkdownEditor(fixture.textarea, { mode: 'toolbar' });
+      fixture.textarea.setSelectionRange(0, 0);
+      fixture.textarea.dispatchEvent(new EditorFixtureEvent('select', { bubbles: true }));
+      for (const command of ['code', 'table', 'rule']) {
+        assert.equal(fixture.host.querySelector(`[data-markdown-command="${command}"]`)['aria-pressed'], undefined, `${command} on ${markdown}`);
+      }
+      assert.equal(fixture.host.querySelector('[data-markdown-command="bold"]')['aria-pressed'], 'false');
+      editor.destroy();
+    } finally { fixture.restore(); }
+  }
+});
+
 test('toolbar editor grows with pasted or externally synchronized long notes', () => {
   const fixture = editorFixture('Short');
   try {
