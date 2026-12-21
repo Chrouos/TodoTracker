@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import TimerPanel from '@/components/TimerPanel';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
 import Section from '@/components/Section';
-import { durationSec, groupByProject, fmtHM, fmtClock, fmtDate } from '@/lib/time';
+import { durationSec, groupByProject, fmtHM, fmtClock, fmtDate, UNCLASSIFIED_COLOR } from '@/lib/time';
 import { buildDashboard } from '@/lib/dashboard';
 import { dueLabel, estimateProgress, taskMetrics } from '@/lib/tasks';
 import { pathOf } from '@/lib/tree';
@@ -26,7 +27,7 @@ export default function Home() {
 
   if (status === 'disconnected') return <Disconnected />;
   // 還沒拿到資料前不顯示數字，免得先閃一下「今天沒有待辦」
-  if (status === 'loading') return <><TimerPanel /><div className="empty">連線中…</div></>;
+  if (status === 'loading') return <><TimerPanel /><Loading /></>;
 
   const now = new Date();
   const recent = entries.filter((e) => e.endedAt).slice(0, 12);
@@ -50,7 +51,7 @@ export default function Home() {
       <div className="item" key={task.id}>
         <button className="btn-ghost btn-sm" style={{ width: 32 }} title="標記完成"
           aria-label={`標記完成：${task.title}`} onClick={() => complete(task)}>[ ]</button>
-        <span className="swatch" style={{ background: project ? project.color : '#9a9898' }} />
+        <span className="swatch" style={{ background: project ? project.color : UNCLASSIFIED_COLOR }} />
         <div className="grow">
           <div className="ellipsis" title={task.title}>{task.title}</div>
           <div className="sub ellipsis">{project ? pathOf(projects, project.id).join(' / ') : '未分類'}</div>
@@ -205,7 +206,7 @@ export default function Home() {
         const p = projects.find((x) => x.id === e.projectId);
         return (
           <div className="item" key={e.id}>
-            <span className="swatch" style={{ background: p ? p.color : '#9a9898' }} />
+            <span className="swatch" style={{ background: p ? p.color : UNCLASSIFIED_COLOR }} />
             <div className="grow">
               <div className="ellipsis">{e.description || '（無描述）'}</div>
               <div className="sub">

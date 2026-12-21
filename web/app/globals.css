@@ -522,7 +522,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 .report-toolbar,
 .report-filters,
 .report-custom-range,
-.report-pagination {
+.pager {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -584,7 +584,7 @@ dialog::backdrop { background: rgba(15, 0, 0, 0.35); }
 .report-heatmap { min-width: 560px; width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 11px; }
 .report-heatmap th { padding: 6px; color: var(--text-mute); font-weight: 500; text-align: left; white-space: nowrap; }
 .report-heatmap td { padding: 8px 6px; min-width: 54px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 85%), var(--surface-soft)); color: var(--text-ink); /* 最深 85%，深色字才有 4.5:1 */ text-align: center; font-variant-numeric: tabular-nums; }
-.report-pagination { justify-content: center; margin-top: 16px; color: var(--text-mute); font-size: 12px; }
+.pager { justify-content: center; margin-top: 16px; color: var(--text-mute); font-size: 12px; }
 
 
 /* RPC 寫入失敗：固定在畫面底部，使用者關掉前都看得到 */

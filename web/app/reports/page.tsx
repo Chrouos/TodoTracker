@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
+import Pager from '@/components/Pager';
 import EntryDialog, { type EntryDraft } from '@/components/EntryDialog';
 import Section from '@/components/Section';
 import CopyButton from '@/components/CopyButton';
@@ -10,9 +12,9 @@ import { buildSummary } from '@/lib/summary';
 import { DonutChart, LineChart, TimelineChart } from '@/components/Charts';
 import {
   dailySeries, durationSec, fmtClock, fmtDate, fmtHM, startOfDay, startOfMonth, startOfWeek,
-  timelineData,
+  timelineData, UNCLASSIFIED_COLOR,
 } from '@/lib/time';
-import { flattenTree, pathOf } from '@/lib/tree';
+import { flattenTree, indentLabel, pathOf } from '@/lib/tree';
 import {
   buildProjectTaskMetrics, buildReportQuality, clipEntryToRange, compareSeconds, comparisonBounds,
   filterReportEntries, splitEntryByDay,
@@ -147,7 +149,7 @@ export default function ReportsPage() {
         return {
           key: id ?? '__none__',
           name: project ? pathOf(projects, id).join(' / ') : '未分類',
-          color: project?.color ?? '#9a9898',
+          color: project?.color ?? UNCLASSIFIED_COLOR,
           seconds,
         };
       })
@@ -197,6 +199,7 @@ export default function ReportsPage() {
   const timeline = timelineData(rows, timelineDates);
 
   if (status === 'disconnected') return <Disconnected />;
+  if (status === 'loading') return <Loading />;
 
   const updateFilter = (key: keyof ReportFilters, value: string) => {
     setPage(1);
@@ -261,7 +264,7 @@ export default function ReportsPage() {
         <input value={query} placeholder="搜尋描述或 notes" onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
         <select aria-label="依專案篩選" value={filters.projectId ?? ''} onChange={(event) => updateFilter('projectId', event.target.value)}>
           <option value="">全部專案</option>
-          {flattenTree(projects).map((project) => <option key={project.id} value={project.id}>{'　'.repeat(project.depth)}{project.name}</option>)}
+          {flattenTree(projects).map((project) => <option key={project.id} value={project.id}>{indentLabel(project.name, project.depth)}</option>)}
         </select>
         <select aria-label="依 Todo 篩選" value={filters.taskId ?? ''} onChange={(event) => updateFilter('taskId', event.target.value)}>
           <option value="">全部 Todo</option>
@@ -300,7 +303,7 @@ export default function ReportsPage() {
       </Section>
 
       <Section id="rep-timeline" title={`時間軸 · ${timelineDates.length ? `${timelineDates[0]} ～ ${timelineDates[timelineDates.length - 1]}` : '沒有資料'}`}>
-        <div className="chart-box scroll-x"><TimelineChart tl={timeline} meta={(entry) => ({ color: projects.find((project) => project.id === entry.projectId)?.color ?? '#9a9898', label: entry.description || projects.find((project) => project.id === entry.projectId)?.name || '未分類' })} /></div>
+        <div className="chart-box scroll-x"><TimelineChart tl={timeline} meta={(entry) => ({ color: projects.find((project) => project.id === entry.projectId)?.color ?? UNCLASSIFIED_COLOR, label: entry.description || projects.find((project) => project.id === entry.projectId)?.name || '未分類' })} /></div>
       </Section>
 
       <Section id="rep-performance" title="Todo／專案績效">
@@ -311,10 +314,10 @@ export default function ReportsPage() {
         {shownRows.map((entry) => {
           const project = projects.find((item) => item.id === entry.projectId);
           const task = tasks.find((item) => item.id === entry.taskId);
-          return <div className="item" key={entry.id}><span className="swatch" style={{ background: project?.color ?? '#9a9898' }} /><div className="grow"><div className="ellipsis">{entry.description || task?.title || '未命名工作'} {entry.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter(Boolean).map((tag) => <span className="badge" key={tag!.id}>{tag!.name}</span>)}</div><div className="sub">{project ? pathOf(projects, project.id).join(' / ') : '未分類'} · {fmtDate(entry.startedAt)} {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}</div></div><span className="num">{fmtHM(secondsInRange(entry, bounds.from, bounds.to))}</span><div className="act"><button className="btn-sm" onClick={() => setEditing({ id: entry.id, description: entry.description, notes: entry.notes ?? '', projectId: entry.projectId ?? '', taskId: entry.taskId ?? '', startedAt: entry.startedAt, endedAt: entry.endedAt! })}>編輯</button><button className="btn-sm btn-danger" onClick={() => removeEntry(entry.id)}>刪除</button></div></div>;
+          return <div className="item" key={entry.id}><span className="swatch" style={{ background: project?.color ?? UNCLASSIFIED_COLOR }} /><div className="grow"><div className="ellipsis">{entry.description || task?.title || '（無描述）'} {entry.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter(Boolean).map((tag) => <span className="badge" key={tag!.id}>{tag!.name}</span>)}</div><div className="sub">{project ? pathOf(projects, project.id).join(' / ') : '未分類'} · {fmtDate(entry.startedAt)} {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}</div></div><span className="num">{fmtHM(secondsInRange(entry, bounds.from, bounds.to))}</span><div className="act"><button className="btn-sm" onClick={() => setEditing({ id: entry.id, description: entry.description, notes: entry.notes ?? '', projectId: entry.projectId ?? '', taskId: entry.taskId ?? '', startedAt: entry.startedAt, endedAt: entry.endedAt! })}>[編輯]</button><button className="btn-sm btn-danger" onClick={() => removeEntry(entry.id)}>[x]</button></div></div>;
         })}
         {!shownRows.length && <div className="empty">目前範圍沒有工作紀錄</div>}
-        {rows.length > PAGE_SIZE && <div className="report-pagination"><button className="btn-sm" disabled={shownPage <= 1} onClick={() => setPage(shownPage - 1)}>上一頁</button><span>第 {shownPage} / {pageCount} 頁</span><button className="btn-sm" disabled={shownPage >= pageCount} onClick={() => setPage(shownPage + 1)}>下一頁</button></div>}
+        <Pager label="明細" page={shownPage} pageCount={pageCount} onChange={setPage} />
       </Section>
 
       {editing && <EntryDialog draft={editing} onClose={() => setEditing(null)} />}

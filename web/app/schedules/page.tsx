@@ -3,10 +3,12 @@
 import { useState } from 'react';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
 import Section from '@/components/Section';
 import MarkdownBlockEditor from '@/components/MarkdownBlockEditor';
 import MarkdownPreview from '@/components/MarkdownPreview';
 import { flattenTree, indentLabel, pathOf } from '@/lib/tree';
+import { UNCLASSIFIED_COLOR } from '@/lib/time';
 import type { Schedule } from '@/lib/types';
 
 const DOW = [
@@ -35,6 +37,7 @@ export default function SchedulesPage() {
   const [form, setForm] = useState(blank);
 
   if (status === 'disconnected') return <Disconnected />;
+  if (status === 'loading') return <Loading />;
 
   const tree = flattenTree(projects);
   const days = new Set(form.weekdays);
@@ -169,7 +172,7 @@ export default function SchedulesPage() {
                 onClick={() => act('upsertSchedule', { ...s, enabled: !s.enabled })}>
                 {s.enabled ? '[x]' : '[ ]'}
               </button>
-              <span className="swatch" style={{ background: p ? p.color : '#9a9898' }} />
+              <span className="swatch" style={{ background: p ? p.color : UNCLASSIFIED_COLOR }} />
               <div className="grow">
                 <div className="ellipsis">
                   {s.title} {!s.enabled && <span className="badge">已停用</span>}

@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
+import Pager from '@/components/Pager';
 import Section from '@/components/Section';
 import CopyButton from '@/components/CopyButton';
 import EntryDialog, { type EntryDraft } from '@/components/EntryDialog';
@@ -14,7 +16,7 @@ import { LineChart, DonutChart } from '@/components/Charts';
 import { buildSummary } from '@/lib/summary';
 import {
   durationSec, dailySeries, fmtHM, fmtDate, fmtClock, daysBetween,
-  startOfDay, startOfWeek, startOfMonth,
+  startOfDay, startOfWeek, startOfMonth, UNCLASSIFIED_COLOR,
 } from '@/lib/time';
 import { taskMetrics, dueLabel } from '@/lib/tasks';
 import { paginateItems } from '@/lib/projectWorkspace';
@@ -89,6 +91,7 @@ export default function ProjectDetail() {
   }, [pagedEntries]);
 
   if (status === 'disconnected') return <Disconnected />;
+  if (status === 'loading') return <Loading />;
   if (!project) {
     return (
       <>
@@ -139,7 +142,7 @@ export default function ProjectDetail() {
   if (r.own > 0 && slices.length) {
     slices.push({
       key: '__self__', id: project.id, name: '（直接記在本層）',
-      color: '#9a9898', seconds: r.own, canDrill: false,
+      color: UNCLASSIFIED_COLOR, seconds: r.own, canDrill: false,
     });
   }
 
@@ -279,6 +282,7 @@ export default function ProjectDetail() {
             <div className="item" key={t.id}>
               <button className="btn-ghost btn-sm" style={{ width: 32 }}
                 title={done ? '重新打開' : '標記完成'}
+                aria-label={`${done ? '重新打開' : '標記完成'}：${t.title}`}
                 onClick={() => act('upsertTask', { ...t, status: done ? 'todo' : 'done' })}>
                 {done ? '[x]' : '[ ]'}
               </button>
@@ -295,11 +299,7 @@ export default function ProjectDetail() {
             </div>
           );
         }) : <div className="empty">這個專案還沒有 todo</div>}
-        {pagedTasks.pageCount > 1 && <nav className="workspace-pagination" aria-label="Todo分頁">
-          <button type="button" className="btn-sm" onClick={() => setTaskPage(pagedTasks.page - 1)} disabled={pagedTasks.page === 1}>上一頁</button>
-          <span>第 {pagedTasks.page} / {pagedTasks.pageCount} 頁</span>
-          <button type="button" className="btn-sm" onClick={() => setTaskPage(pagedTasks.page + 1)} disabled={pagedTasks.page === pagedTasks.pageCount}>下一頁</button>
-        </nav>}
+        <Pager label="Todo" page={pagedTasks.page} pageCount={pagedTasks.pageCount} onChange={setTaskPage} />
       </Section>
 
       {/* ── 紀錄：這個專案做過的每一段時間 ── */}
@@ -349,7 +349,7 @@ export default function ProjectDetail() {
                       <span className="num mute" style={{ width: 100, flex: '0 0 100px' }}>
                         {fmtClock(e.startedAt)}–{fmtClock(e.endedAt!)}
                       </span>
-                      <span className="swatch" style={{ background: ep ? ep.color : '#9a9898' }} />
+                      <span className="swatch" style={{ background: ep ? ep.color : UNCLASSIFIED_COLOR }} />
                       <div className="grow">
                         <div className="ellipsis">
                           {e.description || '（無描述）'}
@@ -376,11 +376,7 @@ export default function ProjectDetail() {
               </div>
             ))}
 
-            {pagedEntries.pageCount > 1 && <nav className="workspace-pagination" aria-label="工作紀錄分頁">
-              <button type="button" className="btn-sm" onClick={() => setEntryPage(pagedEntries.page - 1)} disabled={pagedEntries.page === 1}>上一頁</button>
-              <span>第 {pagedEntries.page} / {pagedEntries.pageCount} 頁</span>
-              <button type="button" className="btn-sm" onClick={() => setEntryPage(pagedEntries.page + 1)} disabled={pagedEntries.page === pagedEntries.pageCount}>下一頁</button>
-            </nav>}
+            <Pager label="工作紀錄" page={pagedEntries.page} pageCount={pagedEntries.pageCount} onChange={setEntryPage} />
           </>
         ) : (
           <div className="empty">

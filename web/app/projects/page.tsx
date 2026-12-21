@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
 import Section from '@/components/Section';
 import { fmtHM } from '@/lib/time';
 import {
@@ -19,6 +20,7 @@ export default function ProjectsPage() {
   const [form, setForm] = useState({ ...BLANK });
 
   if (status === 'disconnected') return <Disconnected />;
+  if (status === 'loading') return <Loading />;
 
   const roll = rollup(projects, secondsByProject(entries.filter((e) => e.endedAt)));
   const tree = flattenTree(projects);

@@ -3,19 +3,25 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
+import Pager from '@/components/Pager';
 import Section from '@/components/Section';
 import CopyButton from '@/components/CopyButton';
 import AutoTextarea from '@/components/AutoTextarea';
 import { buildSummary } from '@/lib/summary';
-import { durationSec, fmtHM, fmtDate, fmtClock, startOfDay } from '@/lib/time';
-import type { Entry } from '@/lib/types';
+import { durationSec, fmtHM, fmtDate, fmtClock, startOfDay, UNCLASSIFIED_COLOR } from '@/lib/time';
+import { paginateItems } from '@/lib/projectWorkspace';
+import type { Entry, Project } from '@/lib/types';
 import MarkdownPreview from '@/components/MarkdownPreview';
+
+const DAYS_PER_PAGE = 14;
 
 /** 工作結束後補紀錄的地方：按日期分組，每筆直接就地寫。 */
 export default function LogPage() {
   const { status, data } = useStore();
   const { entries, projects, tasks } = data;
   const [onlyEmpty, setOnlyEmpty] = useState(false);
+  const [page, setPage] = useState(1);
 
   const summaryFor = (dates: string[]) => () =>
     buildSummary({ dates, entries, projects, tasks });
@@ -37,16 +43,21 @@ export default function LogPage() {
       }));
   }, [entries]);
 
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+
   if (status === 'disconnected') return <Disconnected />;
+  if (status === 'loading') return <Loading />;
 
   const today = startOfDay().toISOString();
   const missingToday = entries.filter(
-    (e) => e.endedAt && e.startedAt >= today && !e.notes?.trim(),
+    (e) => e.endedAt && !e.deletedAt && e.startedAt >= today && !e.notes?.trim(),
   ).length;
 
   const shown = onlyEmpty
     ? days.map((d) => ({ ...d, list: d.list.filter((e) => !e.notes?.trim()) })).filter((d) => d.list.length)
     : days;
+  const paged = paginateItems(shown, page, DAYS_PER_PAGE);
+  const turnPage = (next: number) => { setPage(next); window.scrollTo({ top: 0 }); };
 
   return (
     <>
@@ -61,12 +72,12 @@ export default function LogPage() {
         )}
         <div className="grow" />
         <CopyButton build={summaryFor([fmtDate(new Date())])} label="複製今日總結" />
-        <button onClick={() => setOnlyEmpty((v) => !v)}>
+        <button onClick={() => { setOnlyEmpty((v) => !v); setPage(1); }}>
           {onlyEmpty ? '[x] 只看未填寫' : '[ ] 只看未填寫'}
         </button>
       </div>
 
-      {shown.length ? shown.map((d) => (
+      {paged.items.length ? paged.items.map((d) => (
         <Section
           key={d.date}
           id={`log-${d.date}`}
@@ -82,18 +93,16 @@ export default function LogPage() {
           }
         >
           {d.list.map((e) => (
-            <LogRow key={e.id} entry={e} projectName={projects.find((p) => p.id === e.projectId)?.name}
-              color={projects.find((p) => p.id === e.projectId)?.color} />
+            <LogRow key={e.id} entry={e} project={e.projectId ? projectById.get(e.projectId) : undefined} />
           ))}
         </Section>
       )) : <div className="empty">沒有符合的紀錄</div>}
+      <Pager label="工作日誌" page={paged.page} pageCount={paged.pageCount} onChange={turnPage} />
     </>
   );
 }
 
-function LogRow({ entry, projectName, color }: {
-  entry: Entry; projectName?: string; color?: string;
-}) {
+function LogRow({ entry, project }: { entry: Entry; project?: Project }) {
   const { actOrThrow } = useStore();
   const [text, setText] = useState(entry.notes ?? '');
   const [saved, setSaved] = useState(false);
@@ -115,13 +124,13 @@ function LogRow({ entry, projectName, color }: {
   return (
     <div style={{ padding: '12px 0', borderBottom: '1px solid var(--hairline)' }}>
       <div className="row" style={{ marginBottom: 8 }}>
-        <span className="swatch" style={{ background: color ?? '#9a9898' }} />
+        <span className="swatch" style={{ background: project?.color ?? UNCLASSIFIED_COLOR }} />
         <span className="num mute" style={{ width: 110, flex: '0 0 110px' }}>
           {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}
         </span>
         <span className="grow ellipsis">
           {entry.description || '（無描述）'}
-          <span className="ash">　{projectName ?? '未分類'}</span>
+          <span className="ash">　{project?.name ?? '未分類'}</span>
         </span>
         <span className="num mute">{fmtHM(durationSec(entry))}</span>
         {saved && <span className="badge">已儲存</span>}

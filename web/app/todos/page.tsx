@@ -4,9 +4,10 @@ import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
 import Section from '@/components/Section';
 import MarkdownBlockEditor from '@/components/MarkdownBlockEditor';
-import { fmtHM } from '@/lib/time';
+import { fmtHM, UNCLASSIFIED_COLOR } from '@/lib/time';
 import { entriesByTask, isDueIn, type DueScope, taskMetrics, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress } from '@/lib/tasks';
 import { flattenTree, indentLabel, descendantIds, pathOf } from '@/lib/tree';
 import type { Task, TaskStatus } from '@/lib/types';
@@ -41,6 +42,7 @@ function Todos() {
   const byTask = useMemo(() => entriesByTask(entries), [entries]);
 
   if (status === 'disconnected') return <Disconnected />;
+  if (status === 'loading') return <Loading />;
 
   const tree = flattenTree(projects);
 
@@ -184,10 +186,11 @@ function Todos() {
             <div className="item" key={t.id}>
               <button className="btn-ghost btn-sm" style={{ width: 32 }}
                 title={done ? '重新打開' : '標記完成'}
+                aria-label={`${done ? '重新打開' : '標記完成'}：${t.title}`}
                 onClick={() => act('upsertTask', { ...t, status: done ? 'todo' : 'done' })}>
                 {done ? '[x]' : '[ ]'}
               </button>
-              <span className="swatch" style={{ background: p ? p.color : '#9a9898' }} />
+              <span className="swatch" style={{ background: p ? p.color : UNCLASSIFIED_COLOR }} />
               <div className="grow">
                 <div className="ellipsis" style={{
                   color: done ? 'var(--text-ash)' : undefined,

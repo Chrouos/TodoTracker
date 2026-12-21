@@ -156,6 +156,9 @@ export function dailySeries(
   return [...bucket.entries()].map(([date, seconds]) => ({ date, seconds }));
 }
 
+/** 沒有專案（或專案已刪除）的時間用的色塊顏色 */
+export const UNCLASSIFIED_COLOR = '#9a9898';
+
 export function groupByProject(entries: Entry[], projects: Project[]): ProjectGroup[] {
   const map = new Map<string, { projectId: string | null; seconds: number }>();
   for (const e of entries) {
@@ -166,7 +169,7 @@ export function groupByProject(entries: Entry[], projects: Project[]): ProjectGr
   return [...map.values()]
     .map((g) => {
       const p = projects.find((x) => x.id === g.projectId);
-      return { ...g, name: p ? p.name : '（未分類）', color: p ? p.color : '#9a9898' };
+      return { ...g, name: p ? p.name : '未分類', color: p ? p.color : UNCLASSIFIED_COLOR };
     })
     .sort((a, b) => b.seconds - a.seconds);
 }

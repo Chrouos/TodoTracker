@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
+import Loading from '@/components/Loading';
 import Section from '@/components/Section';
 import { EXTENSION_ID } from '@/lib/bridge';
 import { fmtDate } from '@/lib/time';
@@ -21,6 +22,7 @@ export default function SettingsPage() {
   }, [settingsKey, dirty]);
 
   if (status === 'disconnected') return <Disconnected />;
+  if (status === 'loading') return <Loading />;
 
   const backup = async () => {
     const dump = await act<Record<string, unknown>>('exportAll');
