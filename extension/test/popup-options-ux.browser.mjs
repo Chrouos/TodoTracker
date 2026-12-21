@@ -69,10 +69,12 @@ test.after(async () => {
   server.close();
 });
 
-async function open(url, storage, viewport = { width: 380, height: 600 }, { now } = {}) {
+async function open(url, storage, viewport = { width: 380, height: 600 }, { now, install } = {}) {
   const context = await browser.newContext({ viewport });
   // 固定頁面時間，讓依「今天幾點」判斷的測試不受執行時間影響
   if (now) await context.clock.setFixedTime(now);
+  // 計時器也換成假的，測試自己推進時間
+  if (install) await context.clock.install({ time: install });
   await context.exposeBinding('__get', (_, key) => {
     if (key == null) return structuredClone(storage);
     const keys = Array.isArray(key) ? key : [key];
@@ -135,6 +137,91 @@ test('popup: Space on a focused button does that button\'s job, not the timer', 
   await page.waitForFunction(() => !document.querySelector('[data-check="other"]'));
   assert.equal(storage.tasks.find((task) => task.id === 'other').status, 'done');
   assert.equal(storage.timer, undefined);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('popup: the description is written once typing pauses and before the timer starts or stops', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(POPUP, storage);
+  await page.evaluate(() => {
+    window.__draftWrites = 0;
+    const { set } = chrome.storage.local;
+    chrome.storage.local.set = (patch) => { if ('draft' in patch) window.__draftWrites += 1; return set(patch); };
+  });
+  await page.locator('#desc').pressSequentially('Write docs');
+  await page.waitForFunction(() => window.__draftWrites > 0);
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => window.__draftWrites), 1, 'one write for the whole phrase');
+  assert.equal(storage.draft.description, 'Write docs');
+
+  await page.locator('#desc').pressSequentially(' now');
+  await page.locator('#toggle').click();
+  await page.waitForFunction(() => document.getElementById('toggle').dataset.state === 'running');
+  assert.equal(storage.timer.description, 'Write docs now');
+
+  const { entryId } = storage.timer;
+  await page.locator('#toggleDetails').click();
+  await page.locator('#desc').fill('Renamed while running');
+  await page.locator('#toggle').click();
+  await page.locator('#logText').waitFor();
+  assert.equal(storedEntries(storage).find((entry) => entry.id === entryId).description, 'Renamed while running');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('popup: a description typed right before leaving the field or closing is saved', async () => {
+  const storage = seed();
+  // 假時鐘不推進，500ms 後的自動存檔不會發生，只剩離開欄位與關閉時的存檔
+  const { context, page } = await open(POPUP, storage, undefined, { install: new Date() });
+  const stored = async (text) => {
+    for (let i = 0; i < 100 && storage.draft?.description !== text; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(storage.draft?.description, text);
+  };
+  await page.locator('#desc').fill('kept on blur');
+  await page.locator('#desc').blur();
+  await stored('kept on blur');
+  await page.locator('#desc').fill('kept on close');
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await stored('kept on close');
+  await context.close();
+});
+
+test('popup: finishing a Todo from the keyboard keeps focus on it', async () => {
+  const storage = { ...seed(), popupUi: { tab: 'todo', project: '', priority: '', status: 'all' } };
+  const { context, page } = await open(POPUP, storage);
+  await page.locator('[data-check="parent"]').focus();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.querySelector('[data-check="parent"]')?.getAttribute('aria-checked') === 'true');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.check), 'parent');
+  await context.close();
+});
+
+test('popup: tag chips announce their state and keep focus when toggled', async () => {
+  const storage = { ...seed(), tags: [{ id: 'dev', name: 'Dev', color: '#427bba' }] };
+  const { context, page } = await open(POPUP, storage);
+  const chip = page.locator('[data-tag="dev"]');
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false');
+  await chip.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-tag="dev"]').getAttribute('aria-pressed') === 'true');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.tag), 'dev');
+  assert.deepEqual(storage.draft.tagIds, ['dev']);
+  await context.close();
+});
+
+test('side panel: the minute tick leaves the Todo list alone until the date changes', async () => {
+  const storage = { ...seed(), popupUi: { tab: 'todo', project: '', priority: '', status: 'active' } };
+  const start = new Date();
+  start.setHours(23, 58, 0, 0);
+  const { context, page, errors } = await open(`${POPUP}?view=panel`, storage, { width: 520, height: 900 }, { install: start });
+  await page.locator('[data-check="other"]').focus();
+  await page.evaluate(() => { window.__row = document.querySelector('[data-check="other"]'); });
+  await page.clock.runFor(60_000);
+  assert.equal(await page.evaluate(() => window.__row.isConnected), true, 'same day: the list is not rebuilt');
+  await page.clock.runFor(60_000);
+  await page.waitForFunction(() => !window.__row.isConnected);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.check), 'other', 'the rebuilt list keeps focus');
   assert.deepEqual(errors, []);
   await context.close();
 });

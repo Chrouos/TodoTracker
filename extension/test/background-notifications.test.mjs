@@ -148,3 +148,31 @@ test('the toggle shortcut copes with a timer another page already stopped', asyn
   process.off('unhandledRejection', onError);
   assert.deepEqual(errors, []);
 });
+
+test('the badge resyncs when a timer starts, stops or moves its start, not when its text is saved', async () => {
+  const badge = [];
+  const { setBadgeText } = chrome.action;
+  chrome.action.setBadgeText = ({ text }) => { badge.push(text); };
+  try {
+    const timer = { entryId: 'badge', startedAt: new Date(Date.now() - 120e3).toISOString(), description: 'a' };
+    storage.timer = timer;
+    listeners.storage({ timer: { newValue: timer } }, 'local');
+    await settle();
+    assert.equal(badge.length, 1);
+    storage.timer = { ...timer, description: 'ab', notes: 'typing' };
+    listeners.storage({ timer: { oldValue: timer, newValue: storage.timer } }, 'local');
+    await settle();
+    assert.equal(badge.length, 1, 'saving text does not touch the badge');
+    const moved = { ...storage.timer, startedAt: new Date(Date.now() - 3600e3).toISOString() };
+    storage.timer = moved;
+    listeners.storage({ timer: { oldValue: timer, newValue: moved } }, 'local');
+    await settle();
+    assert.equal(badge.length, 2);
+    delete storage.timer;
+    listeners.storage({ timer: { oldValue: moved } }, 'local');
+    await settle();
+    assert.deepEqual(badge.slice(2), ['']);
+  } finally {
+    chrome.action.setBadgeText = setBadgeText;
+  }
+});

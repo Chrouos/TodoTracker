@@ -80,13 +80,16 @@ test('a reminder is not marked sent if the due time changed after it was picked 
   assert.equal(await reminded(task.id), null, 'the new due time can still be reminded');
 });
 
-test('reading Todos never overwrites a write made at the same time', async () => {
-  // 有工作紀錄的待辦會在讀取時升為進行中，這個寫入不能蓋掉同時新增的 Todo
+test('fixing old recorded Todos on update never overwrites a write made at the same time', async () => {
+  // 舊版留下有紀錄卻還是待辦的 Todo；安裝／更新時改成進行中，這個寫入不能蓋掉同時新增的 Todo
   const stuck = await db.upsertTask({ title: 'Recorded', status: 'todo' });
   await db.upsertEntry({ taskId: stuck.id, description: 'x', startedAt: new Date(Date.now() - 60000).toISOString(), endedAt: new Date().toISOString() });
   const tasks = await chrome.storage.local.get('tasks');
   await chrome.storage.local.set({ tasks: tasks.tasks.map((t) => (t.id === stuck.id ? { ...t, status: 'todo' } : t)) });
-  const [, added] = await Promise.all([db.listTasks(), db.upsertTask({ title: 'Added meanwhile' })]);
+  const before = structuredClone(storage.tasks);
+  await db.listTasks();
+  assert.deepEqual(storage.tasks, before, 'reading writes nothing');
+  const [, added] = await Promise.all([db.migrateEntryStorage(), db.upsertTask({ title: 'Added meanwhile' })]);
   const all = await db.listTasks();
   assert.ok(all.some((t) => t.id === added.id), 'the concurrent write survives');
   assert.equal(all.find((t) => t.id === stuck.id).status, 'doing');

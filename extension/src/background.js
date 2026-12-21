@@ -228,9 +228,9 @@ chrome.notifications.onButtonClicked.addListener(async (id, index) => {
   }
 });
 
-// popup / options 改了 timer 就重新同步 badge 與 alarm
+// 開始、停止或改了開始時間才要重新同步 badge 與 alarm；打字存描述、筆記不用
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && 'timer' in changes) sync();
+  if (area === 'local' && 'timer' in changes && changes.timer.oldValue?.startedAt !== changes.timer.newValue?.startedAt) sync();
   if (area === 'local' && 'settings' in changes) {
     const s = changes.settings.newValue;
     if (s?.idleThresholdMin) {

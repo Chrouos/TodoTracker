@@ -67,21 +67,36 @@ export function entryMonth(entry) {
 // 最近一次讀到的每月陣列；寫入時元素全部是同一批物件的月份就不用重寫
 let entryShardCache = new Map();
 
-async function readEntries() {
+/**
+ * since（YYYY-MM）只讀這個月以後的月份，加上沒有有效開始時間的 none。
+ * 只讀一部分時不更新快取，寫入靠快取判斷哪些月份沒變；舊 key 還有資料時照樣全部讀，
+ * 舊 key 的重複紀錄要和按月的比過才知道誰留下。
+ */
+async function readEntries(since = null) {
   const stored = await chrome.storage.local.get([ENTRY_INDEX, K.entries]);
   const months = stored[ENTRY_INDEX];
+  const legacy = Array.isArray(stored[K.entries]) ? stored[K.entries] : [];
+  const partial = Boolean(since) && !legacy.length;
   if (!Array.isArray(months)) {
-    entryShardCache = new Map();
-    return Array.isArray(stored[K.entries]) ? [...stored[K.entries]] : [];
+    if (!partial) entryShardCache = new Map();
+    return [...legacy];
   }
-  const shards = months.length ? await chrome.storage.local.get(months.map((month) => ENTRY_PREFIX + month)) : {};
-  entryShardCache = new Map(months.map((month) => [month, shards[ENTRY_PREFIX + month] || []]));
-  const entries = [...entryShardCache.values()].flat();
-  if (Array.isArray(stored[K.entries]) && stored[K.entries].length) {
+  const wanted = partial ? months.filter((month) => month === 'none' || month >= since) : months;
+  const shards = wanted.length ? await chrome.storage.local.get(wanted.map((month) => ENTRY_PREFIX + month)) : {};
+  const byMonth = new Map(wanted.map((month) => [month, shards[ENTRY_PREFIX + month] || []]));
+  if (!partial) entryShardCache = byMonth;
+  const entries = [...byMonth.values()].flat();
+  if (legacy.length) {
     const ids = new Set(entries.map((entry) => entry.id));
-    entries.push(...stored[K.entries].filter((entry) => !ids.has(entry.id)));
+    entries.push(...legacy.filter((entry) => !ids.has(entry.id)));
   }
   return entries;
+}
+
+/** startedAt >= from 的紀錄最早落在哪個 UTC 月份；往前多抓一天，帶時區的字串（例如 +14:00）也不會漏 */
+function firstMonthFrom(from) {
+  const start = new Date(Date.parse(from) - 864e5);
+  return Number.isNaN(start.getTime()) ? null : start.toISOString().slice(0, 7);
 }
 
 function sameShard(next, previous) {
@@ -112,12 +127,16 @@ async function writeEntries(entries, extra = {}) {
   entryShardCache = grouped;
 }
 
-/** 舊 entries key 還在就搬進按月存；background 安裝／更新時呼叫，沒呼叫的話第一次寫入也會搬 */
+/**
+ * background 安裝／更新時呼叫。舊 entries key 還在就搬進按月存（沒呼叫的話第一次寫入也會搬），
+ * 舊版只在讀取時才把有紀錄的待辦改成進行中，留下來的這裡一次改好。回傳有沒有搬家。
+ */
 async function migrateEntryStorage() {
-  const stored = await chrome.storage.local.get([ENTRY_INDEX, K.entries]);
-  if (stored[K.entries] === undefined) return false;
-  await writeEntries(await readEntries());
-  return true;
+  const legacy = (await chrome.storage.local.get(K.entries))[K.entries] !== undefined;
+  const entries = await readEntries();
+  if (legacy) await writeEntries(entries);
+  await promoteRecordedTasks(entries);
+  return legacy;
 }
 
 /* ---------------- settings ---------------- */
@@ -148,10 +167,9 @@ async function upsertProject(p) {
     id: p.id || uid(),
     parentId: p.parentId || null,   // 專案可以無限往下掛
     name: (p.name || '').trim(),
-    notes: p.notes || '',
-    color: p.color || '#201d1d',
     // 目標／筆記是 append 式的時間軸，只能透過下面三個函式動
     notes: prev?.notes || p.notes || [],
+    color: p.color || '#201d1d',
     archivedAt: p.archivedAt || null,
     createdAt: p.createdAt || nowISO(),
   };
@@ -254,12 +272,6 @@ async function deleteTag(id) {
 
 export async function listTasks({ projectId = null, includeDone = true } = {}) {
   let all = await read(K.tasks, []);
-  const entries = await readEntries();
-  const promoted = promoteTodoTasksWithEntries(all, entries);
-  if (promoted.some((task, index) => task.status !== all[index].status)) {
-    // 寫入要在鎖裡重新讀過再寫，否則會用這份舊資料蓋掉同時間其他頁面的寫入
-    all = await locked_promoteRecordedTasks();
-  }
   if (projectId) all = all.filter((t) => t.projectId === projectId);
   if (!includeDone) all = all.filter((t) => t.status !== 'done');
   return all.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
@@ -269,7 +281,11 @@ async function upsertTask(t) {
   const all = await read(K.tasks, []);
   const i = all.findIndex((x) => x.id === t.id);
   const prev = i >= 0 ? all[i] : null;
-  const status = t.status || 'todo';   // todo | doing | done | archived
+  let status = t.status || 'todo';   // todo | doing | done | archived
+  // 有工作紀錄的 Todo 不會是待辦。原本就是待辦的一定沒有紀錄，只有剛變成待辦才要查
+  if (status === 'todo' && t.id && prev?.status !== 'todo') {
+    status = promoteTodoTasksWithEntries([{ id: t.id, status }], await readEntries())[0].status;
+  }
   const isDone = status === 'done';
   const wasDone = prev?.status === 'done';
 
@@ -452,12 +468,11 @@ export async function pendingReminders(now = new Date()) {
   }));
 }
 
-/** 有工作紀錄的 Todo 從「待辦」升為「進行中」；在鎖裡讀寫，回傳最新的 Todo 清單 */
-async function promoteRecordedTasks() {
+/** 這些紀錄掛著的待辦 Todo 改成進行中；只在鎖裡呼叫 */
+async function promoteRecordedTasks(entries) {
   const all = await read(K.tasks, []);
-  const promoted = promoteTodoTasksWithEntries(all, await readEntries());
+  const promoted = promoteTodoTasksWithEntries(all, entries);
   if (promoted.some((task, index) => task.status !== all[index].status)) await write(K.tasks, promoted);
-  return promoted;
 }
 
 /**
@@ -503,7 +518,7 @@ function fmtDateLocal(d) {
 /* ---------------- entries ---------------- */
 
 export async function listEntries({ from = null, to = null, limit = null } = {}) {
-  let all = (await readEntries()).filter((e) => !e.deletedAt);
+  let all = (await readEntries(from && firstMonthFrom(from))).filter((e) => !e.deletedAt);
   if (from) all = all.filter((e) => e.startedAt >= from);
   if (to) all = all.filter((e) => e.startedAt <= to);
   all.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
@@ -546,8 +561,9 @@ async function deleteEntry(id) {
 }
 
 async function restoreEntry(id) {
-  const all = await readEntries();
-  await writeEntries(all.map((e) => (e.id === id ? { ...e, deletedAt: null } : e)));
+  const all = (await readEntries()).map((e) => (e.id === id ? { ...e, deletedAt: null } : e));
+  await writeEntries(all);
+  await promoteRecordedTasks(all.filter((e) => e.id === id));
 }
 
 /* ---------------- timer ---------------- */
@@ -589,7 +605,6 @@ async function patchTimer(patch, { expectedEntryId } = {}) {
   return next;
 }
 
-/** A notes draft belongs to one timer, even after another interface stops it. */
 /** 補救忘記按開始。開始時間要早於現在；閒置點落在新的開始之前就不用再問。無效時回傳 null */
 async function setTimerStart(startedAt) {
   const t = await getTimer();
@@ -599,6 +614,7 @@ async function setTimerStart(startedAt) {
   return patchTimer({ startedAt: new Date(start).toISOString(), ...(idleBeforeStart ? { idleSince: null } : {}) });
 }
 
+/** A notes draft belongs to one timer, even after another interface stops it. */
 async function saveTimerNotes({ entryId, notes }) {
   if (typeof entryId !== 'string' || !entryId || typeof notes !== 'string') throw new Error('Invalid timer note owner');
   const timer = await patchTimer({ notes }, { expectedEntryId: entryId });
@@ -753,11 +769,12 @@ async function importAll(data) {
   const settings = data.settings && typeof data.settings === 'object'
     ? { ...DEFAULT_SETTINGS, ...data.settings }
     : await getSettings();
+  const entries = (data.entries || []).map((entry) => clean(entry, true));
   await readEntries(); // 讓 writeEntries 知道原本有哪些月份要清掉
-  await writeEntries((data.entries || []).map((entry) => clean(entry, true)), {
+  await writeEntries(entries, {
     [K.projects]: projects,
     [K.tags]: data.tags || [],
-    [K.tasks]: tasks,
+    [K.tasks]: promoteTodoTasksWithEntries(tasks, entries),
     [K.calendarPlans]: calendarPlans.map((plan) => clean(plan)),
     ...(timer ? { [K.timer]: clean(timer, true) } : {}),
     [K.schedules]: schedules,
@@ -797,7 +814,6 @@ const locked_upsertSchedule = locked(upsertSchedule);
 const locked_deleteSchedule = locked(deleteSchedule);
 const locked_runDueSchedules = locked(runDueSchedules);
 const locked_markReminded = locked(markReminded);
-const locked_promoteRecordedTasks = locked(promoteRecordedTasks);
 const locked_snoozeReminder = locked(snoozeReminder);
 const locked_markDigestSent = locked(markDigestSent);
 const locked_upsertEntry = locked(upsertEntry);
