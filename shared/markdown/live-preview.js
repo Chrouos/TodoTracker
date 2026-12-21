@@ -263,7 +263,7 @@ function isTableSource(source) {
   const lines = source.split('\n');
   return lines.length >= 2
     && /^\s*\|.*\|\s*$/.test(lines[0])
-    && /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[1]);
+    && /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/.test(lines[1]);
 }
 
 function clampOffset(value, maximum, minimum = 0) {

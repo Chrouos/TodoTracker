@@ -111,3 +111,27 @@ test('Extension and shared live preview APIs produce identical fixture output', 
     );
   }
 });
+
+test('Extension and shared parsers accept GFM table separators of any dash length', () => {
+  const tables = [
+    '| a | b |\n|-|-|\n| 1 | 2 |',
+    '| a | b |\n|--|--|\n| 1 | 2 |',
+    '| a | b |\n|:-|-:|\n| 1 | 2 |',
+    '| a | b |\n| :---: | --- |\n| 1 | 2 |',
+  ];
+  for (const markdown of tables) {
+    const extension = parseExtensionMarkdown(markdown);
+    const shared = parseSharedMarkdown(markdown);
+    assert.equal(extension[0]?.type, 'table', markdown);
+    assert.equal(shared[0]?.type, 'table', markdown);
+    assert.equal(serializeExtensionMarkdown(extension), serializeSharedMarkdown(shared));
+    assert.equal(extensionLivePreview.activeToolbarState(markdown, 0, 0).table, true, markdown);
+    assert.equal(sharedLivePreview.activeToolbarState(markdown, 0, 0).table, true, markdown);
+  }
+  for (const markdown of ['| a | b |\n|:|:|\n| 1 | 2 |', '| a | b |\n| | |']) {
+    assert.notEqual(parseExtensionMarkdown(markdown)[0]?.type, 'table', markdown);
+    assert.notEqual(parseSharedMarkdown(markdown)[0]?.type, 'table', markdown);
+    assert.equal(extensionLivePreview.activeToolbarState(markdown, 0, 0).table, false, markdown);
+    assert.equal(sharedLivePreview.activeToolbarState(markdown, 0, 0).table, false, markdown);
+  }
+});

@@ -208,7 +208,7 @@ function isEscapedPipe(value, index) {
 function isTableSeparator(line) {
   if (!line || !line.includes('|')) return false;
   const cells = splitTableRow(line);
-  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+  return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
 }
 
 function tableAlignment(cell) {
