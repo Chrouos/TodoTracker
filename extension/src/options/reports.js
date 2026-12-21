@@ -710,7 +710,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
         now: new Date(),
         durationSec: db.durationSec,
         untitled: translateText('report.dueAlertsNoTitle'),
-    }, getLocale());
+      });
     todoTrackerState = data;
     todoTrackerSource = { entries };
     const collapseState = syncTodoTrackerCollapseState(todoTrackerCollapsedIds, todoTrackerKnownIds, data.items);

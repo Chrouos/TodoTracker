@@ -1,7 +1,5 @@
-import { groupCompletedTasks } from '../lib/workspace-history.js';
-import { orderProjectNotes, splitNoteTitle } from '../lib/project-notes.js';
 import * as db from '../lib/db.js';
-import { applyTheme, normalizeTheme } from '../lib/theme.js';
+import { applyTheme } from '../lib/theme.js';
 import { createCalendarController } from './calendar.js';
 import { createSchedulesController } from './schedules.js';
 import { createTagsController } from './tags.js';
@@ -17,33 +15,20 @@ import {
   formatDisplayTime,
   formatDuration,
   getBrowserLocale,
-  normalizeLanguagePreference,
   resolveLocale,
   translate,
 } from '../lib/i18n.js';
 import {
-  addDays, fmtDate, fmtClock, startOfDay, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
-  runningSecondsSince, toLocalInput, fromLocalInput,
-  clipEntryToRange, durationInRange, entryOverlapsRange, splitEntryByDay,
+  fmtDate, localDateRange, activeRange, rangeControlState, currentWeekDateRange,
+  toLocalInput, fromLocalInput, entryOverlapsRange,
 } from '../lib/time.js';
-import { stackedBarSVG, lineSVG } from '../lib/charts.js';
 import { initCollapse } from '../lib/collapse.js';
 import { transitionHeight } from '../lib/height-transition.js';
-import { childrenOf, flattenTree, rollup, pathOf, indentLabel } from '../lib/tree.js';
-import { buildSummary, copyToClipboard } from '../lib/summary.js';
+import { flattenTree, indentLabel } from '../lib/tree.js';
 import { createToast } from '../lib/toast.js';
-import { compareTodoTasks, dueTodoAlerts, flattenTodoTree, taskMetrics, entriesForTask, dueLabel, leadLabel, stampLabel, estimateHoursInput, estimateMinutesFromHours, estimateProgress, estimateSummary, withRunningEntry } from '../lib/tasks.js';
 import { renderMarkdown, shouldShowMarkdownToggle } from '../lib/markdown.js';
-import {
-  TODO_PRIORITIES, TODO_STATUSES, filterTasks, normalizePriority, normalizeStatus,
-  priorityLabel, statusLabel, taskCountLabel,
-} from '../lib/todo-filter.js';
 import { projectIdForTask, tasksForProject, sortTasksForManualEntry } from '../lib/entry-relations.js';
-import { trackerLevel } from '../lib/todo-tracker.js';
-import { backupReminder, backupSnoozeUntil } from '../lib/backup.js';
-import { comparisonBounds, deltaPercent, reportRangeBounds, shiftRangeAnchor, trendDateBounds } from '../lib/report-range.js';
-import { buildProjectShare, buildProjectTrendData, buildProjectDetailData, reportProjectColors } from '../lib/project-trend.js';
-import { buildTodoTrackerData, syncTodoTrackerCollapseState } from '../lib/todo-tracker.js';
+import { reportRangeBounds, shiftRangeAnchor } from '../lib/report-range.js';
 import {
   clearReportFocus,
   hasReportFocus,
@@ -51,21 +36,10 @@ import {
   OPTIONS_NAV_KEY,
   OPTIONS_TAB_KEY,
   OPTIONS_TABS,
-  reportActionTarget,
   setReportFocus,
 } from '../lib/report-navigation.js';
 import { bindTabKeys, syncTabs } from '../lib/tabs.js';
-import {
-  buildProjectTaskMetrics,
-  buildProjectHealthRows,
-  buildReportActionItems,
-  buildReportQuality,
-  buildWorkspaceTodoProgress,
-  buildTagShare,
-  findUntrackedGaps,
-  matchesReportFilter,
-  NO_TAG,
-} from '../lib/report-metrics.js';
+import { matchesReportFilter } from '../lib/report-metrics.js';
 import {
   mountMarkdownEditor,
   isPreviewShortcut,
