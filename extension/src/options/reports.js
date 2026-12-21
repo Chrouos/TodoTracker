@@ -435,15 +435,17 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
         ? issueEntryIds[item.kind]
         : target?.type === 'todo' ? quality.overdueTaskIds : null;
       if (!ids?.length) return '';
+      const idSet = new Set(ids);
+      const matchingEntries = target.type === 'entry' ? rows.filter((entry) => idSet.has(entry.id)) : [];
       const details = target.type === 'entry'
-        ? rows.filter((entry) => ids.includes(entry.id)).slice(0, 2).map((entry) =>
+        ? matchingEntries.slice(0, 2).map((entry) =>
           `<button type="button" class="report-action-detail" data-report-entry-id="${esc(entry.id)}">${esc(entry.description || translateText('common.unnamedWork'))} · ${esc(slashDate(fmtDate(entry.startedAt)))} · ${esc(fmtShort(durationInRange(entry, from, to)))}</button>`
         ).join('')
         : ids.map((id) => getState().tasks.find((task) => task.id === id)).filter(Boolean).slice(0, 2).map((task) =>
           `<button type="button" class="report-action-detail" data-report-task-id="${esc(task.id)}">${esc(task.title)} · ${translateText('todo.dueDate')} ${esc(task.dueDate ? slashDate(task.dueDate) : translateText('common.notSet'))}</button>`
         ).join('');
-    const matchingCount = target.type === 'entry'
-        ? rows.filter((entry) => ids.includes(entry.id)).length
+      const matchingCount = target.type === 'entry'
+        ? matchingEntries.length
         : ids.filter((id) => getState().tasks.some((task) => task.id === id)).length;
       const rest = matchingCount - Math.min(2, matchingCount);
       return details + (rest > 0 ? `<div>${translateText('report.moreCount', { count: rest })}</div>` : '');
@@ -487,13 +489,16 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     ].map((item) => `<div class="report-status-metric report-status-metric-${item.tone}"><span>${esc(item.label)}</span><strong class="num">${esc(item.value)}</strong></div>`).join('');
     // 逾期已經在上方的截止提醒列出，這裡只放資料品質問題
     const attentionItems = actionItems.filter((item) => !['overdue', 'clear'].includes(item.kind));
-    const actionMarkup = attentionItems.map((item) => `
+    const actionMarkup = attentionItems.map((item) => {
+      const details = actionDetails(item);
+      return `
       <div class="report-action report-action-${item.tone}">
         <span class="report-action-label">${esc(translateText(actionLabels[item.kind]))}</span>
         <strong>${esc(actionValue(item))}</strong>
         <span class="report-action-hint">${item.kind === 'clear' ? translateText('report.canContinue') : translateText('report.organize')}</span>
-        ${actionDetails(item) ? `<div class="report-action-details">${actionDetails(item)}</div>` : ''}
-      </div>`).join('');
+        ${details ? `<div class="report-action-details">${details}</div>` : ''}
+      </div>`;
+    }).join('');
     const attentionMarkup = !attentionItems.length ? '' : `
     <section class="report-attention" aria-label="${esc(translateText('report.attention'))}">
       <div class="report-section-heading"><strong>${translateText('report.attention')}</strong></div>
