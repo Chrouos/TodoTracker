@@ -87,7 +87,7 @@ export function createProjectsController({ getState, getLocale, load, showToast,
                 : `<span class="tree-branch" aria-hidden="true">${p.depth ? '└' : ''}</span>`}
               <span class="project-color" aria-hidden="true"></span>
               <div class="main">
-                <div>${esc(p.name)} ${p.archivedAt ? `<span class="badge">${translateText('common.archived')}</span>` : ''}</div>
+                <div><button type="button" class="project-name" title="${esc(translateText('project.openWorkspace'))}">${esc(p.name)}</button> ${p.archivedAt ? `<span class="badge">${translateText('common.archived')}</span>` : ''}</div>
                 <div class="sub">
                   ${kids ? translateText('project.childCount', { count: kids }) + ' · ' : ''}${open > 0 ? translateText('project.openTodoCount', { count: open }) : translateText('project.noOpenTodos')}
                 </div>
@@ -529,8 +529,10 @@ export function createProjectsController({ getState, getLocale, load, showToast,
   }
 
   document.getElementById('projList').addEventListener('click', (event) => {
+    // 整列都能點開工作區；鍵盤從專案名稱的按鈕進去
     const row = event.target.closest('[data-workspace-p]');
-    if (row && !event.target.closest('button')) {
+    const button = event.target.closest('button');
+    if (row && (!button || button.classList.contains('project-name'))) {
       renderProjectWorkspace(row.dataset.workspaceP);
       showProjectList(false);
       measureNoteCards();

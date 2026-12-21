@@ -1026,6 +1026,16 @@ test('options: project notes open a composer on demand, pin, search and fold lon
   await context.close();
 });
 
+test('options: a project workspace opens from the keyboard', async () => {
+  const { context, page, errors } = await open(`${OPTIONS}#projects`, seed(), { width: 1280, height: 900 });
+  await page.locator('[data-workspace-p="web"] .project-name').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#projectWorkspace').waitFor();
+  assert.equal(await page.locator('#p-projects').evaluate((panel) => panel.classList.contains('is-project-view')), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('options: project notes sit right under the summary and a link-only note can be opened', async () => {
   const storage = seed();
   storage.projects[0].notes = [

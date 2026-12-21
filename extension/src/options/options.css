@@ -581,6 +581,12 @@ section[hidden] { display: none; }
 }
 .project-fold:hover { background: var(--surface-card); color: var(--text-ink); }
 .project-row .main > div:first-child { color: var(--text-ink); font-weight: 700; }
+.project-name {
+  height: auto; padding: 0; border: 0; border-radius: 0; background: none;
+  color: inherit; font: inherit; line-height: inherit; text-align: left; overflow-wrap: anywhere;
+}
+.project-name:hover { background: none; text-decoration: underline; }
+.project-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .project-row .sub { color: var(--text-body); }
 .project-color {
   width: 10px;
