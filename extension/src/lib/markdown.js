@@ -131,32 +131,6 @@ export function shouldShowMarkdownToggle(text, scrollHeight, collapsedHeight) {
   return String(text ?? '').trim().length > 120 && scrollHeight > collapsedHeight + 24;
 }
 
-/** Compatibility entry point for existing Extension previews. */
-export const markdownToHTML = renderMarkdown;
-
-export function detectMarkdownShortcut(value) {
-  if (typeof value !== 'string' || !/^.* $/.test(value)) return null;
-  if (/^#{1,6} $/.test(value)) return { type: 'heading', level: value.length - 1 };
-  if (/^[-+*] \[ \] $/.test(value)) return { type: 'task', checked: false };
-  if (/^[-+*] \[[xX]\] $/.test(value)) return { type: 'task', checked: true };
-  if (/^[-+*] $/.test(value)) return { type: 'list', ordered: false };
-  if (/^\d+[.)] $/.test(value)) return { type: 'list', ordered: true };
-  if (value === '> ') return { type: 'quote' };
-  if (value === '``` ') return { type: 'codeBlock' };
-  return null;
-}
-
-export function toggleTaskItem(blocks, path) {
-  const next = cloneBlocks(blocks);
-  const item = taskAtPath(next, path);
-  item.checked = !item.checked;
-  return next;
-}
-
-export function cloneBlocks(blocks) {
-  return JSON.parse(JSON.stringify(blocks));
-}
-
 function renderBlock(block, options, path) {
   if (block.type === 'mathBlock') return katex.renderToString(block.value, { displayMode: true, throwOnError: false, trust: false });
   if (block.type === 'heading') return `<h${Math.min(6, Math.max(1, block.level ?? 1))}>${renderInlines(block.inlines)}</h${Math.min(6, Math.max(1, block.level ?? 1))}>`;
@@ -276,28 +250,3 @@ function splitTableRow(line) {
 function isEscapedPipe(value, index) { let backslashes = 0; for (let cursor = index - 1; cursor >= 0 && value[cursor] === '\\'; cursor -= 1) backslashes += 1; return backslashes % 2 === 1; }
 function isTableStart(lines, index) { return Boolean(lines[index]?.includes('|') && lines[index + 1]?.includes('|') && splitTableRow(lines[index + 1]).every((cell) => /^:?-+:?$/.test(cell))); }
 function parseTable(lines, start) { const header = splitTableRow(lines[start]).map(parseInlines); const alignments = splitTableRow(lines[start + 1]).map((cell) => cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : 'left'); const rows = []; let index = start + 2; while (index < lines.length && lines[index].includes('|') && lines[index].trim()) { const row = splitTableRow(lines[index++]).slice(0, header.length); while (row.length < header.length) row.push(''); rows.push(row.map(parseInlines)); } return { block: { type: 'table', header, alignments, rows }, next: index }; }
-function taskAtPath(blocks, path) {
-  if (!Array.isArray(path) || path.length < 2) throw new RangeError('Path does not reference a task item');
-  return taskInBlock(blocks[path[0]], path.slice(1));
-}
-
-function taskInBlock(block, path) {
-  if (block?.type === 'quote') {
-    const [blockIndex, ...nestedPath] = path;
-    const child = block.blocks?.[blockIndex];
-    if (!child || !nestedPath.length) throw new RangeError('Path does not reference a task item');
-    return taskInBlock(child, nestedPath);
-  }
-  if (!block || !['list', 'taskList'].includes(block.type)) throw new RangeError('Path does not reference a task item');
-  const [itemIndex, ...nestedPath] = path;
-  const item = block.items[itemIndex];
-  if (!item) throw new RangeError('Path does not reference a task item');
-  if (!nestedPath.length) {
-    if (block.type !== 'taskList') throw new RangeError('Path does not reference a task item');
-    return item;
-  }
-  const [childIndex, ...childPath] = nestedPath;
-  const child = item.children[childIndex];
-  if (!child || !childPath.length) throw new RangeError('Path does not reference a task item');
-  return taskInBlock(child, childPath);
-}

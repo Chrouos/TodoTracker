@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown, pathToItem, renderBlocks, renderMarkdown, serializeMarkdown, updateAtPath } from './index.js';
+import { parseMarkdown, renderBlocks, renderMarkdown, serializeMarkdown, toggleTaskSource } from './index.js';
 
 const source = [
   '# Title', '',
@@ -98,37 +98,23 @@ test('preserves escaped table pipes and round-trips their semantic AST', () => {
   assert.deepEqual(parseMarkdown(serializeMarkdown(blocks)), blocks);
 });
 
-test('renders normal-list and quote task paths consumable by AST helpers', () => {
-  const normalListBlocks = parseMarkdown(['- Parent', '  - [ ] Nested task'].join('\n'));
-  const normalListPath = [0, 0, 0, 0];
-  const normalListHtml = renderBlocks(normalListBlocks, { interactiveTasks: true });
+test('renders normal-list and quote task paths consumable by the source toggle', () => {
+  const normalList = '- Parent\n  - [ ] Nested task';
+  assert.match(renderMarkdown(normalList, { interactiveTasks: true }), /data-markdown-task-path="0\.0\.0\.0"/);
+  assert.equal(toggleTaskSource(normalList, [0, 0, 0, 0]), '- Parent\n  - [x] Nested task');
 
-  assert.match(normalListHtml, /data-markdown-task-path="0\.0\.0\.0"/);
-  assert.equal(pathToItem(normalListBlocks, normalListPath).inlines[0].value, 'Nested task');
-  assert.equal(updateAtPath(normalListBlocks, normalListPath, (item) => ({ ...item, checked: true }))[0].items[0].children[0].items[0].checked, true);
-
-  const quoteBlocks = parseMarkdown('> - [x] Quoted task');
-  const quotePath = [0, 0, 0];
-  const quoteHtml = renderBlocks(quoteBlocks, { interactiveTasks: true });
-
-  assert.match(quoteHtml, /data-markdown-task-path="0\.0\.0"/);
-  assert.equal(pathToItem(quoteBlocks, quotePath).inlines[0].value, 'Quoted task');
-  assert.equal(updateAtPath(quoteBlocks, quotePath, (item) => ({ ...item, checked: false }))[0].blocks[0].items[0].checked, false);
+  const quote = '> - [x] Quoted task';
+  assert.match(renderMarkdown(quote, { interactiveTasks: true }), /data-markdown-task-path="0\.0\.0"/);
+  assert.equal(toggleTaskSource(quote, [0, 0, 0]), '> - [ ] Quoted task');
 });
 
 test('renders unique canonical paths for mixed child blocks and resolves task B only', () => {
-  const blocks = [{ type: 'list', ordered: false, items: [{ inlines: [{ type: 'text', value: 'Parent' }], children: [
-    { type: 'taskList', items: [{ checked: false, inlines: [{ type: 'text', value: 'Task A' }], children: [] }] },
-    { type: 'paragraph', inlines: [{ type: 'text', value: 'Plain child block' }] },
-    { type: 'taskList', items: [{ checked: false, inlines: [{ type: 'text', value: 'Task B' }], children: [] }] },
-  ] }] }];
-  const html = renderBlocks(blocks, { interactiveTasks: true });
+  const source = '- Parent\n  - [ ] Task A\n  - Plain child\n  - [ ] Task B';
+  const html = renderMarkdown(source, { interactiveTasks: true });
 
   assert.match(html, /data-markdown-task-path="0\.0\.0\.0"/);
   assert.match(html, /data-markdown-task-path="0\.0\.2\.0"/);
-  const next = updateAtPath(blocks, [0, 0, 2, 0], (item) => ({ ...item, checked: true }));
-  assert.equal(next[0].items[0].children[0].items[0].checked, false);
-  assert.equal(next[0].items[0].children[2].items[0].checked, true);
+  assert.equal(toggleTaskSource(source, [0, 0, 2, 0]), '- Parent\n  - [ ] Task A\n  - Plain child\n  - [x] Task B');
 });
 
 test('renders nested quote, list, and task paths with accessible escaped context', () => {
@@ -144,7 +130,6 @@ test('renders nested quote, list, and task paths with accessible escaped context
 
   assert.match(html, /data-markdown-task-path="0\.0\.0\.0\.0\.0"/);
   assert.match(html, /aria-label="Toggle task Ship &lt;now&gt; &amp; &quot;later&quot; \(0\.0\.0\.0\.0\.0\)"/);
-  assert.equal(pathToItem(blocks, [0, 0, 0, 0, 0, 0]).inlines[0].value, 'Ship <now> & "later"');
 });
 
 test('renders Inline-array code with one escaping pass', () => {

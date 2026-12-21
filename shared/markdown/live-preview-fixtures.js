@@ -1,31 +1,4 @@
 export const livePreviewFixtures = {
-  activeSource: [
-    {
-      markdown: 'Before\n\n- [ ] Task\n\n```js\nvalue();\n```',
-      path: [1, 0],
-      expected: '- [ ] Task',
-    },
-  ],
-  composition: [
-    {
-      markdown: 'Before\n\n```js\nvalue();\n```\n\nAfter',
-      path: [1],
-      source: '```js\nvalue();\nnext();',
-      expected: 'Before\n\n```js\nvalue();\nnext();\n\nAfter',
-    },
-  ],
-  replacement: [
-    {
-      markdown: '- [x] Parent\n  - [ ] Nested\n    - Child\n- [ ] Sibling',
-      path: [0, 0, 0, 0],
-      source: '- [x] Updated',
-      expected: {
-        valid: true,
-        nextPath: [0, 0, 0, 0],
-        markdown: '- [x] Parent\n  - [x] Updated\n    - Child\n- [ ] Sibling',
-      },
-    },
-  ],
   inlineToggle: [
     {
       source: '**Bold** plain',

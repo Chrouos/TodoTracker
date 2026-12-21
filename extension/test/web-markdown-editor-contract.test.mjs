@@ -34,9 +34,6 @@ test('Extension and Web editors expose whole-document source editing and optiona
     'utf8',
   );
 
-  assert.match(extensionEditor, /renderPreviewBlocks\(content, blocks\)/);
-  assert.match(extensionEditor, /content\.dataset\.markdownEditorRoot = 'true'/);
-  assert.match(extensionEditor, /markdown-editor-active-source/);
   assert.match(extensionEditor, /aria-pressed/);
   assert.match(extensionEditor, /formatSourceSelection/);
   assert.match(webEditor, /AutoTextarea/);
@@ -60,38 +57,6 @@ test('Extension and Web editors both preview on an outside click and toggle with
 });
 
 test('Extension and shared live preview APIs produce identical fixture output', () => {
-  for (const fixture of livePreviewFixtures.activeSource) {
-    assert.equal(
-      extensionLivePreview.readActiveBlockSource(parseExtensionMarkdown(fixture.markdown), fixture.path),
-      sharedLivePreview.readActiveBlockSource(parseSharedMarkdown(fixture.markdown), fixture.path),
-    );
-  }
-  for (const fixture of livePreviewFixtures.composition) {
-    assert.equal(
-      extensionLivePreview.serializeWithActiveBlockSource(
-        parseExtensionMarkdown(fixture.markdown),
-        fixture.path,
-        fixture.source,
-      ),
-      sharedLivePreview.serializeWithActiveBlockSource(
-        parseSharedMarkdown(fixture.markdown),
-        fixture.path,
-        fixture.source,
-      ),
-    );
-  }
-  for (const fixture of livePreviewFixtures.replacement) {
-    const extensionResult = extensionLivePreview.replaceActiveBlockSource(
-      parseExtensionMarkdown(fixture.markdown), fixture.path, fixture.source,
-    );
-    const sharedResult = sharedLivePreview.replaceActiveBlockSource(
-      parseSharedMarkdown(fixture.markdown), fixture.path, fixture.source,
-    );
-    assert.deepEqual(
-      { ...extensionResult, blocks: serializeExtensionMarkdown(extensionResult.blocks) },
-      { ...sharedResult, blocks: serializeSharedMarkdown(sharedResult.blocks) },
-    );
-  }
   for (const fixture of livePreviewFixtures.inlineToggle) {
     assert.deepEqual(
       extensionLivePreview.toggleInlineSource(fixture.source, fixture.start, fixture.end, fixture.command),
