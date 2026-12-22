@@ -1,199 +1,126 @@
-# TodoTracker — 架構規劃
+# TodoTracker 架構
 
-Chrome 擴充（計時）+ Next.js 網頁（登入 / team / 報表），資料層 Supabase。
+這份文件說明目前的運作方式。使用方式見[使用說明](../extension/README.md)。
 
----
-
-## 1. 元件切分
-
-```
-┌─────────────────────────┐        ┌──────────────────────────┐
-│  Chrome Extension (MV3) │        │  Next.js Web (App Router)│
-│  ─ popup: React 計時 UI │        │  ─ 登入 / 註冊           │
-│  ─ SW: 狀態單一來源     │        │  ─ Team 建立 / 邀請      │
-│  ─ storage: 離線佇列    │        │  ─ 專案 / 標籤 / Todo    │
-│  ─ idle: 閒置偵測       │        │  ─ 報表 dashboard        │
-└───────────┬─────────────┘        └────────────┬─────────────┘
-            │  supabase-js (同一把 anon key)     │
-            └───────────────┬────────────────────┘
-                            ▼
-              ┌──────────────────────────────┐
-              │  Supabase                    │
-              │  Auth (JWT) · Postgres + RLS │
-              │  RPC: start/stop/accept      │
-              │  Edge Function: 寄邀請信     │
-              └──────────────────────────────┘
+```mermaid
+flowchart LR
+    UI["popup、側邊欄、管理頁"] --> DB["db.js"]
+    WEB["網頁版"] -->|sendMessage| BG["background.js"]
+    BG --> DB
+    DB --> STORE[("chrome.storage.local")]
+    BG -->|選用| DRIVE["Google Drive"]
 ```
 
-**重點：擴充不需要自己的後端。** 直接用 `supabase-js` 打 Supabase，權限由 RLS 擋住。網頁端只多了 SSR 那層。
+擴充擁有所有資料。網頁版沒有自己的資料庫，也沒有登入。
 
----
+## 資料儲存
 
-## 2. Auth Bridge（擴充怎麼拿到登入狀態）
+專案、Todo 與工作紀錄都經過 `extension/src/lib/db.js` 讀寫。每種資料在 `chrome.storage.local` 有一個 key：
 
-擴充不做自己的登入頁，session 從網頁「遞」過去：
-
-1. `manifest.json` 加 `externally_connectable: { matches: ["https://你的網域/*"] }`
-   → 意思是只有你的網站能對擴充發訊息。
-2. 使用者在網頁登入 → 網頁拿到 Supabase session（含 `access_token` / `refresh_token`）。
-3. 網頁呼叫 `chrome.runtime.sendMessage(EXTENSION_ID, { type: 'AUTH', session })`。
-4. 擴充 SW 收到後存進 `chrome.storage.local`，再 `supabase.auth.setSession(session)`。
-5. 之後 refresh token 由 supabase-js 自動續期，不用再回網頁。
-
-> 備案：`chrome.identity.launchWebAuthFlow` 走 OAuth。乾淨但要多設一個 redirect URL，MVP 先用上面那條。
-
-登出：網頁發 `{ type: 'SIGN_OUT' }`，擴充清 storage。
-
----
-
-## 3. 計時器狀態機（MV3 的坑）
-
-MV3 的 service worker **閒置約 30 秒就被殺掉**，所以：
-
-- ❌ 不要用 `setInterval` 在 SW 裡累加秒數
-- ✅ 只存 `started_at` 這個時間戳到 `chrome.storage.local`，經過時間都用 `Date.now() - started_at` 現算
-
-```
-IDLE ──start()──► RUNNING ──stop()──► IDLE
-                    │
-                    └─ chrome.idle 偵測到 15 分鐘沒動
-                       → popup 開啟時詢問「要扣掉這段嗎？」
-```
-
-- Badge 顯示分鐘數：用 `chrome.alarms`（最小週期 1 分鐘）更新，SW 被叫醒才寫 badge。
-- Popup 開著時自己跑 `setInterval` 顯示秒數，關掉就停。
-- 開機/重載時從 storage 復原狀態。
-
-### 本機儲存的 key
-
-`extension/src/lib/db.js` 是唯一讀寫 `chrome.storage.local` 的地方。每種資料一個 key（`projects`、`tasks`、`tags`、`schedules`、`calendarPlans`、`timer`、`settings`…），只有時間紀錄例外：
-
-- 按 `startedAt` 的 **UTC 月份**存在 `entries:YYYY-MM`（沒有有效開始時間的放 `entries:none`），`entryMonths` 是排序好的月份索引。
-- 改一筆只重寫那個月，不用寫回全部（10 年 4.4 萬筆時新增一筆從約 1.5 秒降到約 0.4 秒，剩下的時間是寫入前讀全部）。
-- 舊版的單一 `entries` key 在安裝／更新時（`migrateEntryStorage`）或第一次寫入時搬過去；讀取不寫入。兩種格式同時存在時以按月的為準，舊 key 裡沒見過的 id 會併進來，避免降版再升版時遺失紀錄。
-- 寫入都在 Web Locks 的同一把鎖裡「讀、改、寫」。監聽 `storage.onChanged` 的頁面用 `db.isEntryStorageKey()` 判斷紀錄有沒有變。
-- 匯出／匯入的 JSON 格式不變，仍是一個 `entries` 陣列。
-
----
-
-## 4. 離線 & 同步策略（local-first）
-
-擴充的網路不能假設一直通，所以計時**先寫本機、再補送**：
-
-| 步驟 | 做什麼 |
+| Key | 內容 |
 |---|---|
-| 1 | 按下 start，前端產一個 `client_entry_id = crypto.randomUUID()` |
-| 2 | 立刻寫 `chrome.storage.local` 的 `pendingQueue` |
-| 3 | 呼叫 RPC `start_timer(...)`，成功就從佇列移除 |
-| 4 | 失敗（離線／401）→ 留在佇列，`chrome.alarms` 每 5 分鐘重送 |
-| 5 | 重送用 `on conflict (user_id, client_entry_id) do update` → **重複送不會產生重複資料** |
+| `projects`、`tags`、`tasks`、`schedules`、`calendarPlans` | 專案（含筆記）、標籤、Todo、排程、日曆安排 |
+| `entries:YYYY-MM`、`entries:none`、`entryMonths` | 工作紀錄與月份索引 |
+| `timer` | 正在執行的計時 |
+| `settings` | 設定 |
+| `backupState`、`notificationState` | 上次備份與通知的狀態 |
 
-DB 那邊還加了一條保險：`one_running_per_user` 這個 partial unique index，確保一個人同時只有一筆 `ended_at is null`。
+介面狀態與草稿（例如 `draft`、`popupUi`、`uiCollapsed`）由各自的模組讀寫。Drive 的連線狀態由 `drive-backup-worker.js` 讀寫。
 
----
+### 工作紀錄按月儲存
 
-## 5. 資料模型（詳見 `supabase/schema.sql`）
+- 紀錄依 `startedAt` 的 UTC 月份存在 `entries:YYYY-MM`。沒有有效開始時間的紀錄放在 `entries:none`。
+- `entryMonths` 是排序好的月份索引。
+- 修改一筆紀錄只重寫那個月。`listEntries({ from })` 只讀需要的月份。
+- 舊版把所有紀錄存在 `entries`。安裝或更新時，`migrateEntryStorage` 會把它搬到按月的 key。沒有搬過時，第一次寫入也會搬。讀取不會寫入。
+- 兩種格式同時存在時，以按月的紀錄為準，並補上舊 key 裡沒見過的紀錄。這樣降版後再升版不會遺失紀錄。
+- 監聽 `storage.onChanged` 的頁面用 `db.isEntryStorageKey()` 判斷紀錄有沒有改變。
 
-```
-auth.users ─1:1─ profiles
-teams ─1:N─ team_members ─N:1─ auth.users
-      ├─1:N─ team_invites      (email + token，14 天過期)
-      ├─1:N─ projects
-      ├─1:N─ tags
-      ├─1:N─ tasks             (todo：title / status / assignee / due_date)
-      └─1:N─ time_entries ─N:N─ tags  (透過 time_entry_tags)
-```
+### 同時寫入
 
-`time_entries` 的幾個設計決定：
+popup、管理頁與 `background.js` 可能同時寫入。`db.js` 的每次修改都在同一把 Web Lock（`todotracker-db`）裡讀取、修改再寫回。
 
-- `duration_seconds` 是 **generated column**，不用前端算、不會不一致。
-- `ended_at is null` 就代表「計時中」，不另外開狀態欄位。
-- `deleted_at` 軟刪除，報表可以排除但保留稽核。
-- `meta jsonb` 留給之後塞來源網址、瀏覽器分頁標題那類東西。
-- `source` 記錄是擴充、網頁還是手動補登。
+### 資料規則
 
-**筆記放哪**：不開獨立 table。臨時筆記 → `time_entries.description`；長期筆記 → `tasks.notes`。等真的需要獨立筆記再開。
+- 專案用 `parentId` 組成樹。子專案的時數累加到上層。
+- 刪除專案時，直接屬於它的 Todo 會刪除，工作紀錄改為未分類，子專案移到上一層。
+- Todo 的 `openedAt` 建立後不變。`completedAt` 在完成時寫入，重新打開時清除，`reopenCount` 加一。
+- 有工作紀錄的待辦 Todo 會自動變成進行中。
+- 刪除工作紀錄只寫入 `deletedAt`，所以可以復原。
+- 紀錄的 `planId` 指向日曆安排。刪除安排只會清除這個連結。
 
----
+### JSON 備份格式
 
-## 6. 權限模型（RLS）
+`exportAll` 輸出 `version: 1` 的 JSON，包含 `projects`、`tags`、`tasks`、`entries`、`schedules`、`settings` 與 `calendarPlans`。`entries` 是一個陣列，和儲存時的月份無關。計時器與備份狀態不在檔案裡。
 
-角色三層：`owner` / `admin` / `member`。
+匯入只接受 version 1。它會修正指向不存在資料的連結，並保留正在執行的計時。沒有 `calendarPlans` 的舊備份也能匯入。
 
-| 資源 | member | admin | owner |
-|---|---|---|---|
-| 看 team 全部時間紀錄 | ✅ | ✅ | ✅ |
-| 改／刪自己的時間紀錄 | ✅ | ✅ | ✅ |
-| 改別人的時間紀錄 | ❌ | ❌ | ❌ |
-| 專案 / 標籤 / Todo CRUD | ✅ | ✅ | ✅ |
-| 邀請、移除成員 | ❌ | ✅ | ✅ |
-| 刪除 team | ❌ | ❌ | ✅ |
+## 計時器
 
-實作重點：policy 裡查 `team_members` 會**遞迴觸發自己的 RLS**，所以包成 `is_team_member()` / `team_role_of()` 兩個 `SECURITY DEFINER` 函式來繞過。這是 Supabase 多租戶最常踩的雷。
+瀏覽器會在閒置時停止 MV3 的 service worker，所以計時器不在記憶體裡累加秒數。`timer` 只存 `startedAt`，經過的時間用目前時間減去它。同一時間只有一個計時。
 
----
+`background.js` 用 `chrome.alarms` 執行定期工作：
 
-## 7. 邀請流程
-
-```
-admin 在網頁輸入 email
-  → insert team_invites（自動產生 token）
-  → Edge Function 寄信，連結 https://app/invite?token=xxx
-  → 對方點連結
-      ├─ 未註冊 → 先註冊（email 必須一致）
-      └─ 已登入 → 呼叫 RPC accept_invite(token)
-  → 寫入 team_members，invite 標記 accepted_at
-```
-
-`accept_invite` 會驗證 email 相符 + 未過期，所以 token 外洩也不能被別人用。
-
----
-
-## 8. 目錄結構
-
-```
-TodoTracker/
-├── docs/ARCHITECTURE.md
-├── supabase/
-│   ├── schema.sql          ← 目前這份
-│   └── migrations/
-├── web/                    ← Next.js 15 App Router
-│   ├── app/(auth)/login
-│   ├── app/(app)/[team]/{dashboard,projects,todos,reports,settings}
-│   ├── app/invite/page.tsx
-│   └── lib/supabase/{client,server}.ts
-└── extension/              ← Vite + CRXJS + React
-    ├── manifest.json
-    ├── src/background/     ← SW：計時狀態、同步佇列、alarms
-    ├── src/popup/          ← React UI
-    └── src/lib/supabase.ts
-```
-
-兩邊共用 DB 型別：`supabase gen types typescript` 產出後複製到兩個專案（或抽成 `packages/types`）。
-
----
-
-## 9. 分階段里程碑
-
-| 階段 | 範圍 | 驗收標準 |
+| Alarm | 週期 | 工作 |
 |---|---|---|
-| **P0** | Supabase 專案 + `schema.sql` + RLS | 用兩個帳號手測：A 看不到 B 的 team 資料 |
-| **P1** | 網頁登入 / 建 team / 邀請 | 第二個人能收信、點連結、進到 team |
-| **P2** | 擴充計時 MVP + auth bridge | 網頁登入後，popup 能 start/stop，紀錄出現在 DB |
-| **P3** | 專案 / 標籤 / Todo CRUD（網頁 + popup 下拉） | 計時能綁專案與 tag |
-| **P4** | 報表 dashboard | 日/週視圖、依人與專案彙總、CSV 匯出 |
-| **P5** | 進階 | 閒置偵測、離線佇列、自動偵測網站→專案、Pomodoro |
+| `tt-tick` | 計時中每分鐘 | 更新工具列的 badge |
+| `tt-sched` | 每分鐘 | 建立排程的 Todo、檢查到期提醒與每日摘要 |
+| `tt-drive-backup` | 每小時 | 檢查 Drive 備份 |
 
-先做 P0→P2 就能自己天天用了，其餘按需求補。
+`chrome.idle` 偵測到閒置或鎖定時，計時會繼續。使用者回來後，介面會詢問要保留還是扣除那段時間。
 
----
+## 網頁橋接
 
-## 10. 已知風險
+網頁用 `chrome.runtime.sendMessage` 呼叫擴充，`background.js` 再呼叫 `db.js` 的對應函式。
 
-| 風險 | 對策 |
-|---|---|
-| MV3 SW 被殺導致計時遺失 | 狀態只存 timestamp 在 storage，不放記憶體 |
-| 跨裝置同時計時衝突 | `one_running_per_user` unique index 擋住；`start_timer` 會先關掉舊的 |
-| 時區 | DB 一律 `timestamptz`（UTC），只有報表 view 才轉 `Asia/Taipei` |
-| Supabase anon key 曝露在擴充裡 | 這是設計上就可公開的 key，安全性完全靠 RLS，所以 RLS 必須逐條測 |
-| 擴充上架審核 | `externally_connectable` 要在說明頁講清楚用途，權限只申請 `storage`/`alarms`/`idle` |
+- `manifest.json` 的 `externally_connectable` 允許 `localhost` 與 `127.0.0.1`。Chrome 的這個設定不限制埠。
+- `background.js` 會再檢查來源，只接受這兩個主機的 3000 埠。
+- 通過檢查的網頁可以讀寫全部資料，包含匯出與匯入。
+- 網頁在分頁可見時每 5 秒呼叫 `getAll`，切回分頁時也會更新。
+
+網頁端的進入點是 `web/lib/bridge.ts`。擴充 ID 的設定見 [web/README.md](../web/README.md#連線到擴充)。
+
+## 共用邏輯
+
+擴充以未封裝的資料夾載入，不能讀取 `extension/` 外面的檔案，所以部分邏輯有兩份：
+
+- 時間、專案樹、Todo、總結與報表的函式在 `extension/src/lib/` 與 `web/lib/` 各有一份。`web/lib/parity.test.mjs` 用相同的隨機輸入比對兩邊的結果。
+- Markdown 解析在 `shared/markdown/`，由網頁直接匯入。擴充在 `extension/src/lib/` 有自己的版本，由測試確認行為一致。
+
+修改其中一份時，要一起修改另一份並擴充測試。
+
+## 工時計算規則
+
+擴充與網頁的報表使用這些規則：
+
+- 日期使用電腦的本機時區。
+- 跨午夜的紀錄依實際時間分到每一天。例如 23:30 到 01:30 會分成前一天 30 分鐘與隔天 90 分鐘。
+- 紀錄超出選取的區間時，只計算區間內的部分。
+- 已刪除的紀錄不計入。筆數與平均每筆只計算已結束的紀錄。
+- 擴充的總時數包含正在執行的計時，網頁不包含。
+- 今天、本週與本月和上一期的相同進度比較。例如週三中午的本週，和上週一到週三中午比較。
+- 本月和上一個日曆月比較。上個月沒有對應的日期時，算到上個月底。
+- 自訂區間和前一段相同天數的期間比較。「全部」不比較。上一期沒有工時時，不顯示百分比。
+- 未分類工時是沒有專案的紀錄。沒有連結 Todo 或沒有寫工作紀錄不算問題。
+- 一筆紀錄有多個標籤時，每個標籤都算整段時間，所以比例加總可能超過 100%。
+- 預估與實際只計算有預估工時的 Todo，並分成區間內完成的 Todo 與已超出預估的未完成 Todo。
+- 每筆進位在停止計時時套用，往上進位並改變紀錄的結束時間。
+
+CSV 是含 BOM 的 UTF-8，Excel 可以直接開啟。欄位是 `date`、`start`、`end`、`seconds`、`hours`、`project`、`task`、`description`、`notes` 與 `tags`。
+
+## Google Drive 備份
+
+- 備份內容和 JSON 匯出相同，由擴充直接上傳到使用者的 Drive。
+- 擴充使用 `drive.file` 權限範圍，只能存取自己建立的檔案。
+- 自動備份會比較內容的雜湊值，沒有變更就不上傳。手動備份一定會上傳。
+- 上傳後保留最近 7 份，更舊的移到 Drive 垃圾桶。
+- Supabase Edge Function `drive-oauth` 用密鑰交換與更新 Google 權杖。它不接收備份內容。
+- 連線狀態與更新權杖存在 `chrome.storage.local`，中斷連結時清除。
+
+授權設定見 [google-drive-backup.md](google-drive-backup.md)。
+
+## 未實作：雲端同步與團隊
+
+`supabase/schema.sql` 與 `supabase/migrations/` 是早期規劃的資料表，擴充與網頁的一般功能沒有使用它們。規劃內容有登入、團隊與邀請、以 RLS 限制的權限，以及離線時先寫本機再補送的佇列。目前沒有實作時程。
+
+網頁程式裡的附件與公開分享也需要 Supabase，由 `web/lib/features.ts` 的 `workNoteImagesAndSharing` 關閉。

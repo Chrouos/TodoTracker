@@ -10,7 +10,7 @@
 
 ### alarms
 
-用來每分鐘更新工作計時器狀態，並檢查 Todo 的排程與提醒時間。提醒需要在 Chrome 背景執行時準時觸發。
+用來每分鐘更新工作計時器狀態，並檢查 Todo 的排程、提醒時間與每日摘要。使用者連結 Google Drive 後，也用來每小時檢查是否需要備份。這些工作需要在 Chrome 背景執行時準時觸發。
 
 ### idle
 
@@ -18,13 +18,23 @@
 
 ### notifications
 
-用來在 Todo 到達設定的提醒時間時顯示 Chrome 桌面通知，讓使用者知道該處理哪一項工作。
+用來顯示 Chrome 桌面通知，包含 Todo 到期提醒、排程建立的 Todo、每日摘要、計時過長、閒置後返回，以及用快捷鍵開始或停止計時。
+
+### sidePanel
+
+用來在 Chrome 側邊欄顯示與 popup 相同的計時與 Todo 畫面。使用者主動開啟時才會顯示。側邊欄不會讀取使用者瀏覽的網頁。
+
+### unlimitedStorage
+
+用來在本機保存使用者多年累積的工作紀錄與筆記。資料量可能超過 Chrome 預設的本機儲存上限，超過後新的紀錄會無法儲存。
 
 ### identity 和 Google Drive API 網域
 
-使用者主動連結 Google Drive 時，向 Chrome 取得 Google 授權，並呼叫 Drive API 儲存和還原使用者自己的 TodoTracker 備份。使用 `drive.file` 權限範圍。
+使用者主動連結 Google Drive 時，用來開啟 Google 登入視窗取得授權，並呼叫 Drive API 儲存和還原使用者自己的 TodoTracker 備份。使用 `drive.file` 權限範圍，只能存取 TodoTracker 建立的檔案。
 
-啟用跨瀏覽器授權的版本也會向 TodoTracker 的 Supabase Edge Function 交換及更新 Google OAuth 權杖。備份內容由擴充套件直接傳給 Google Drive。
+### Supabase 網域
+
+用來向 TodoTracker 的 Supabase Edge Function 交換及更新 Google OAuth 權杖。只有使用者連結 Google Drive 後才會連線。備份內容由擴充套件直接傳給 Google Drive，不會經過 Supabase。
 
 ### Remote code
 
@@ -42,7 +52,7 @@ Used to store Todos, work logs, timer state, reminder settings, and user prefere
 
 ### alarms
 
-Used to update the work timer in the background and check scheduled Todo reminders. This allows reminders to trigger at the expected time while Chrome is running.
+Used to update the work timer every minute and to check Todo schedules, reminders, and the daily digest. After the user connects Google Drive, it also checks every hour whether a backup is needed. These tasks must run on time while Chrome is in the background.
 
 ### idle
 
@@ -50,13 +60,23 @@ Used to detect when the user is away from the computer or the screen is locked, 
 
 ### notifications
 
-Used to show a Chrome desktop notification when a Todo reaches its reminder time, so the user knows which task needs attention.
+Used to show Chrome desktop notifications for due Todos, Todos created by a schedule, the daily digest, a timer that has run too long, a return from idle, and a timer started or stopped by keyboard shortcut.
+
+### sidePanel
+
+Used to show the same timer and Todo view as the popup in Chrome's side panel. It opens only when the user asks for it. The side panel does not read the pages the user visits.
+
+### unlimitedStorage
+
+Used to keep years of the user's work logs and notes on the device. This data can grow past Chrome's default local storage limit, after which new entries could not be saved.
 
 ### identity and Google Drive API host
 
-Used to authorize Google Drive through Chrome after the user connects their account, then call the Drive API to save and restore the user's TodoTracker backups with the `drive.file` scope.
+Used to open the Google sign-in window when the user connects Google Drive, then call the Drive API to save and restore the user's TodoTracker backups. The `drive.file` scope limits access to files that TodoTracker created.
 
-Builds with cross-browser authorization also use TodoTracker's Supabase Edge Function to exchange and refresh Google OAuth tokens. The extension sends backup contents directly to Google Drive.
+### Supabase host
+
+Used to exchange and refresh Google OAuth tokens through TodoTracker's Supabase Edge Function. The extension connects to it only after the user connects Google Drive. The extension sends backup contents directly to Google Drive, never through Supabase.
 
 ### Remote code
 

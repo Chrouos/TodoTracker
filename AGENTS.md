@@ -4,8 +4,9 @@
 
 - `extension/` contains the Chrome Manifest V3 extension and has no build step. `src/background.js` handles the service worker; `src/popup/` and `src/options/` contain UI; shared logic lives in `src/lib/`.
 - `web/` is the Next.js 16 App Router application. Routes are under `web/app/`, reusable UI is in `web/components/`, and bridge/state/domain helpers are in `web/lib/`.
-- `extension/src/lib/` and `web/lib/` contain parallel domain logic; keep their data shapes and behavior aligned.
-- `docs/` holds architecture, design, image, and Superpowers planning documents. `supabase/` contains the current schema and migrations.
+- `extension/src/lib/` and `web/lib/` contain parallel domain logic; keep their data shapes and behavior aligned. `shared/markdown/` holds the Markdown code that `web/` imports.
+- `docs/` holds the architecture document, the Google Drive setup guide, calendar screenshots, and past Superpowers planning documents. `DESIGN.md` holds the interface rules.
+- `supabase/functions/drive-oauth/` serves the Google Drive sign-in. `supabase/schema.sql` and `supabase/migrations/` belong to a cloud plan that is not built.
 
 ## Build, Test, and Development Commands
 
@@ -23,10 +24,10 @@ npm run start           # serve the production build
 Run the extension tests from the repository root with Node’s built-in runner:
 
 ```bash
-node --test extension/src/lib/*.test.js extension/test/*.test.mjs
+node --test shared/markdown/*.test.mjs extension/src/lib/*.test.js extension/test/*.test.mjs
 ```
 
-Browser tests (`extension/test/*.browser.mjs`) need Playwright; point `PLAYWRIGHT_MODULE` at an installed copy if it is not resolvable. GitHub Actions (`.github/workflows/ci.yml`) runs the unit tests in four time zones, the web checks and build, and the browser tests. Time logic must not assume `Asia/Taipei`: build test times with local constructors (`new Date(y, m, d, h)`), not `+08:00` strings. `web/lib/parity.test.mjs` feeds the same random inputs to `extension/src/lib` and `web/lib`; extend it when you change shared logic. `extension/test/audit.browser.mjs` (with `AXE_PATH`) checks every view for console errors and serious axe problems.
+Browser tests (`extension/test/*.browser.mjs`) need Playwright; [extension/README.md](extension/README.md#瀏覽器測試) lists the commands and requirements. GitHub Actions (`.github/workflows/ci.yml`) runs the unit tests in four time zones, the web checks and build, and the browser tests. Time logic must not assume `Asia/Taipei`: build test times with local constructors (`new Date(y, m, d, h)`), not `+08:00` strings. `web/lib/parity.test.mjs` feeds the same random inputs to `extension/src/lib` and `web/lib`; extend it when you change shared logic. `extension/test/audit.browser.mjs` (with `AXE_PATH`) checks every view for console errors and serious axe problems.
 
 Load `extension/` through `chrome://extensions` to manually verify popup and options changes.
 
@@ -44,4 +45,4 @@ Use concise Conventional Commit-style subjects such as `feat: ...`, `fix: ...`, 
 
 ## Security & Configuration Tips
 
-Keep `extension-key.pem` private; it determines the extension ID. Store local web overrides in uncommitted `web/.env.local`. The web app must run on `localhost` or `127.0.0.1` at port 3000 because the extension’s external messaging allowlist is intentionally restricted.
+Keep `extension-key.pem` private and backed up; it determines the ID of the unpacked extension. Store local web overrides in uncommitted `web/.env.local`. The web app must run on `localhost` or `127.0.0.1` at port 3000 because `extension/src/background.js` rejects messages from any other origin.

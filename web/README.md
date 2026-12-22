@@ -1,15 +1,10 @@
-# TodoTracker — 網頁端
+# TodoTracker 網頁版
 
-Next.js 16（App Router）。**沒有後端、沒有資料庫、沒有登入。**
+在本機執行的 Next.js 16 網頁，用較大的畫面管理 TodoTracker 擴充裡的資料。資料都在擴充的 `chrome.storage.local`，網頁沒有自己的資料庫，也不需要登入。關閉網頁不影響計時。
 
-資料真正的家是 Chrome 擴充的 `chrome.storage.local`。網頁只是第二個介面，
-透過 `chrome.runtime.sendMessage` 打進擴充讀寫。所以：
+## 啟動
 
-- 網頁建立的專案 → 擴充 popup 的下拉立刻出現
-- 擴充按下的計時 → 網頁 5 秒內同步顯示
-- 關掉網頁不影響計時（計時狀態在擴充裡）
-
-## 跑起來
+先在 Chrome [安裝擴充](../README.md#安裝)，再執行：
 
 ```bash
 cd web
@@ -17,63 +12,60 @@ npm install
 npm run dev
 ```
 
-開 <http://localhost:3000>。右上角要顯示「已連線擴充」才代表橋接成功。
+用同一個 Chrome 開啟 <http://localhost:3000>。右上角顯示「已連線擴充」就完成了。
 
-## 前置條件
+網址必須是 `localhost` 或 `127.0.0.1` 的 3000 埠，擴充會拒絕其他來源。
 
-1. `extension/` 已在 `chrome://extensions` 載入且**啟用**
-2. Chrome Web Store 商品 ID 是 `ifgemlmkijpnmeiniemmpmchpibicgon`
-3. 本機載入未封裝 extension 時，manifest 的開發用 `key` 會產生 ID
-   `lpjffffopipgkkodjjljkhnfdpppbgml`；請在 `web/.env.local` 設定：
-   ```
-   NEXT_PUBLIC_EXTENSION_ID=lpjffffopipgkkodjjljkhnfdpppbgml
-   ```
-4. 網址必須是 `localhost` 或 `127.0.0.1` 的 3000 埠，換埠會連不上 —— 擴充的 `externally_connectable` 只信任這兩個來源
+## 連線到擴充
 
-要換 ID 的話建 `.env.local`：
+網頁用擴充 ID 找到擴充。預設是 Chrome Web Store 版本的 ID，定義在 `lib/bridge.ts`。
+
+載入未封裝的 `extension/` 時，ID 是 `lpjffffopipgkkodjjljkhnfdpppbgml`。請在 `web/.env.local` 設定，再重新啟動網頁：
 
 ```
-NEXT_PUBLIC_EXTENSION_ID=你的擴充ID
+NEXT_PUBLIC_EXTENSION_ID=lpjffffopipgkkodjjljkhnfdpppbgml
 ```
+
+這是一般使用唯一需要的環境變數。連線的運作方式見[網頁橋接](../docs/ARCHITECTURE.md#網頁橋接)。
 
 ## 頁面
 
 | 路徑 | 內容 |
 |---|---|
-| `/` | 計時面板、今日/本週統計、本週依專案、最近紀錄（可一鍵續計時） |
-| `/log` | **工作日誌** —— 按日期分組，每筆直接就地補寫紀錄，移開游標就存 |
-| `/projects` | 專案 CRUD（名稱、顏色、封存）+ 標籤管理 |
-| `/todos` | Todo CRUD、可直接對某個 todo 計時、累積時數 |
-| `/reports` | 區間報表、依專案與每日長條、明細編輯、手動補登、CSV |
-| `/settings` | 閒置門檻 / 每筆進位、備份匯出匯入 |
+| `/` | 計時、今日焦點、進行中的專案、完成節奏、即將到期與最近紀錄 |
+| `/log` | 依日期列出工作紀錄，可以直接補寫 |
+| `/projects` | 專案樹與標籤 |
+| `/projects/[id]` | 單一專案的時數、筆記、趨勢、Todo 與紀錄 |
+| `/project-workspace/[projectId]` | 單一專案的 Todo、工作日誌與每日工時，目前沒有頁面連到這裡 |
+| `/todos` | 新增、編輯 Todo 與開始計時 |
+| `/schedules` | 定期建立 Todo 的排程 |
+| `/reports` | 依區間與篩選條件查看工時，可以複製 Markdown 或匯出 CSV |
+| `/settings` | 閒置提醒、每筆進位、每日目標、JSON 備份與連線狀態 |
 
-## Markdown 編輯器
+`/share/[token]` 與 `app/api/` 屬於[已關閉的附件與分享功能](../docs/ARCHITECTURE.md#未實作雲端同步與團隊)。
 
-- 預設直接編輯整篇純文字，保留換行、連續空白與空白行，支援 Markdown 語法及跨段落選取。
-- 編輯區隨內容增高，只保留單一外框。常用格式直接顯示，其餘收進「更多」。
-- `Ctrl/Cmd+B`、`Ctrl/Cmd+I`、`Ctrl/Cmd+K` 可插入格式；格式按鈕只修改選取範圍。
-- 關閉「自動換行」可橫向閱讀寬表格。
-- 編輯時點擊編輯器外面會自動切到預覽（內容為空時維持編輯），點預覽文字即可回到編輯；也可以按 `Ctrl/⌘+E` 切換。
-- 預覽保留段內換行與空白；勾選待辦只修改該項的 `[ ]`／`[x]`，不會重新排版整篇筆記。
+網頁沒有日曆頁面。網頁會保留紀錄與日曆安排的連結，計時面板會顯示來源安排，也可以解除連結。
 
 ## 結構
 
-```
-app/            App Router 頁面（全部 'use client'，資料來自擴充）
-components/     TopBar / TimerPanel / EntryDialog / Disconnected
+```text
+app/                頁面與 API 路由，globals.css 是共用樣式
+components/         共用元件
 lib/
-├── bridge.ts   sendMessage 封裝，唯一的 I/O 邊界
-├── store.tsx   React Context：getAll 輪詢 + act() 寫入後自動 refresh
-├── time.ts     格式化與統計（跟擴充的 time.js 同一套邏輯）
-└── types.ts    對應 extension/src/lib/db.js 的欄位
-app/globals.css DESIGN.md 的 CSS 變數
+├── bridge.ts       和擴充溝通
+├── store.tsx       定期讀取資料，寫入後重新整理
+├── types.ts        資料型別，對應 extension/src/lib/db.js
+└── 其他檔案        時間、專案樹、Todo、報表與 Markdown
 ```
 
-## 之後要接雲端
+`lib/` 的計算邏輯要和擴充保持一致，見[共用邏輯](../docs/ARCHITECTURE.md#共用邏輯)。工作紀錄編輯器的操作和[擴充相同](../extension/README.md#工作紀錄編輯器)。
 
-只需要換掉 `lib/bridge.ts`（改打 Supabase）跟擴充的 `src/lib/db.js`。
-頁面與元件完全不用動 —— 兩邊的欄位命名早就跟 `supabase/schema.sql` 對齊了。
+## 檢查
 
-## 日曆資料相容
+在 `web/` 執行：
 
-日曆規劃介面位於 extension 管理頁。web 的共用 snapshot 包含 `calendarPlans`，計時器與工作紀錄可帶 `planId`；編輯或停止計時時保留安排來源，計時面板也可解除來源連結。舊版 extension 沒有日曆資料時使用空陣列。這次沒有新增 web 日曆頁面，也沒有新增雲端同步。
+```bash
+npm run typecheck
+npm test
+npm run build
+```

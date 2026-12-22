@@ -1,272 +1,235 @@
-# TodoTracker
+# TodoTracker 使用說明
 
-TodoTracker 是一個放在 Chrome 工具列的工作追蹤工具，集中處理：
+安裝方式見[儲存庫首頁](../README.md#安裝)。前半部依畫面順序說明各分頁的用法，後半部是[開發](#開發)與[測試](#測試)。
 
-- 工作時間記錄
-- Todo 與專案管理
-- 工作筆記與 Markdown
-- 報表與工作回顧
-- 固定週期排程與提醒
+## Popup 與側邊欄
 
-目前版本：`0.3.7 beta`
-
-## 功能總覽
-
-### 側邊欄與快捷鍵
-
-Popup 的「側邊欄」按鈕可以把同樣的畫面開在瀏覽器側邊，工作時一直留著，其他頁面改了資料也會自動更新。
+點工具列圖示開啟 popup。按 popup 的「側邊欄」，可以把同樣的畫面固定在瀏覽器側邊。按「管理與報表」會開啟完整的管理頁。
 
 | 預設按鍵 | 動作 |
 |---|---|
-| `Alt+Shift+K` | 開始／停止計時 |
-| `Alt+Shift+J` | 開啟 Popup |
+| `Alt+Shift+K` | 開始或停止計時 |
+| `Alt+Shift+J` | 開啟 popup |
 | `Alt+Shift+L` | 開啟側邊欄 |
 
-按鍵可以從設定頁的「變更快捷鍵」修改。
+按鍵可以從管理頁的「設定」→「變更快捷鍵」修改。
 
-### Popup：快速開始工作
+### 追蹤
 
-從 Chrome 工具列點開 TodoTracker，就能完成日常操作：
+- 按「開始計時」就開始，描述、專案、Todo 與標籤可以先填，也可以之後再補。焦點不在輸入框或按鈕上時，空白鍵也能開始與停止。
+- 計時中按「編輯細節」，可以改描述、專案、Todo、標籤與開始時間，不必重開計時。
+- 計時中可以直接寫工作紀錄，停止輸入 0.5 秒後自動儲存。「插入現在時間」會加上目前的時刻。
+- 停止後可以補寫工作紀錄，並勾選是否一起完成 Todo。
+- 有逾期、今天到期或一小時內到期的 Todo 時，分頁最上面會顯示提醒。
+- 下方顯示今天與本週的時數、今日目標與最近 6 筆紀錄。最近紀錄可以用同樣的設定再開始。
+- 「複製摘要」會把今天的工作整理成 Markdown，放進剪貼簿。
 
-- 一鍵開始／停止計時
-- 計時中切換專案、Todo、標籤與工作描述，不需要重開計時
-- 計時中直接寫工作紀錄，內容會自動儲存
-- 插入目前時間，方便記錄工作節點
-- 偵測到閒置後選擇保留時間，或扣除閒置時間
-- 停止計時後補寫工作紀錄，並可勾選一併完成綁定的 Todo
-- 從最近紀錄重新開始相似工作
-- 查看今日／本週累積時間與紀錄數
-- 複製今日工作總結
+### Todo
 
-計時分頁最上面會列出逾期與今天到期的 Todo 數量，點了就到 Todo 分頁；沒有就不顯示。
+輸入標題後按 Enter 新增。「進階設定」可以選專案、父任務、優先級、截止日期與截止時間。「今日」「逾期」「本週」是到期數量，點了就篩選。
 
-Popup 也提供 Todo 分頁，可以快速新增 Todo，或進一步設定專案、父任務、優先級、截止日期、截止時間與篩選條件。
+## 管理頁
 
-### 管理頁：完整工作台
+管理頁有七個分頁，會記住上次停留的分頁。網址加上 `#todos` 這類 hash 可以直接開啟指定的分頁，分頁列可以用方向鍵、Home 與 End 切換。
 
-點擊 Popup 右上角的「管理」即可開啟完整管理頁。管理頁分成以下功能區：
+### 報表
 
-管理頁會記住上次停留的分頁，網址 hash（例如 `#todos`）也可以指定分頁；分頁列可用方向鍵、Home、End 切換。
+- 選擇今天、本週、本月、全部或自訂區間，並可切換到前後一期。
+- 專案篩選包含子專案。專案與標籤的篩選會套用到整份報表與匯出。
+- 上方顯示總時數、筆數、平均每筆與有紀錄的天數，總時數會和上一期比較。
+- 截止提醒最多列出 3 個逾期、今天或 3 天內到期的 Todo。
+- 只看一天且沒有篩選時，會列出第一筆到最後一筆之間 30 分鐘以上的空檔，點了就能補登。
+- 每日工時依專案堆疊，並標出每日目標。點專案時間分配裡的專案，可以看它的明細。
+- 標籤時間分配、Todo Tracker 與工作區狀態預設收合。工作區狀態包含完成率、未分類工時，以及預估與實際的比較。
+- 匯出選單可以複製今日或區間總結，或下載 CSV。
 
-#### 報表
+數字的算法見[工時計算規則](../docs/ARCHITECTURE.md#工時計算規則)。
 
-- 每日工時以堆疊長條呈現，並標示每日目標與週末；「今天」與「全部」的圖表固定顯示最近幾天，標題會標明。滑過、聚焦或點一下某一天，旁邊會顯示當天總計與各專案時數
-- 專案時間分配依所選區間計算，總和與總時數相同，也是圖表的顏色對照；點專案可在圖上突顯並看明細
-- 標籤時間分配、Todo Tracker、工作區狀態預設收合，會記住上次的展開狀態
+### 計時
 
-- 查看今日、本週、本月、全部或自訂日期區間
-- 顯示總工時、紀錄數、平均每筆時間與實際工作天數
-- 以清單或日曆回顧每天的工作紀錄
-- 查看需要補筆記、未分類或未連結 Todo 的紀錄
-- 查看專案工時趨勢、熱度圖與 Todo 完成進度
-- 從報表直接跳到相關專案、Todo 或工作紀錄
-- 依專案（含子專案、未分類）與標籤篩選整份報表，匯出也跟著篩選
-- 標籤時間分配；點標籤列可直接篩選
-- 單日報表列出第一筆到最後一筆之間超過 30 分鐘沒有紀錄的空檔，點擊即可補登
-- 工作區狀態裡的「預估與實際」：區間內結案的預估 Todo 實際／預估比例，以及已超出預估的未完成 Todo
-- 匯出 CSV
+管理目前的計時，欄位和 popup 相同，工作紀錄有完整的[編輯器](#工作紀錄編輯器)。停止時可以選擇把 Todo 標記為完成。從日曆安排開始的計時會顯示來源，也可以解除連結。
 
-#### 計時
+### 日曆
 
-- 管理目前正在進行的計時
-- 編輯工作描述、專案、Todo、標籤與工作筆記
-- 以整篇純文字編輯，保留原始換行、連續空白與空白行，支援 Markdown 語法
-- 編輯區隨內容增高，只保留單一外框；可跨段落選取、貼上與修改
-- 常用格式放在工具列，其餘收進「更多」；粗體、標題、清單可再次按下取消
-- 關閉「自動換行」可橫向閱讀寬表格
-- 編輯時點擊編輯器外面會自動切到預覽（內容為空時維持編輯），點預覽文字即可回到編輯；也可以按 `Ctrl/⌘+E` 切換
-- 預覽保留段內換行與空白；勾選 Markdown 待辦時，只修改該項的勾選標記
-- 停止計時時選擇是否一併完成掛上的 Todo
+日曆有月、週、日與清單四種檢視，預設是週。週與日檢視把「計畫」與「實際」分成兩欄。計畫用外框，實際紀錄用實色。
 
-#### 專案
+- 點空白時段會新增 30 分鐘的安排，也可以拖曳選取一段時間。
+- 拖曳安排可以改時間，拖上下邊緣可以改長度，每次 15 分鐘。表單可以輸入到分鐘。
+- 在月檢視拖曳安排可以改日期。
+- 安排可以是全天或跨日，全天安排不計入計畫時數。跨日的定時安排用表單修改。
+- 安排可以連結 Todo，同一個 Todo 可以有多個安排。Todo 的截止日另外標示，不算計畫時數。
+- 點安排裡的「開始計時」後，紀錄會保留安排來源。安排詳情會加總這些紀錄的時間。
+- 刪除安排時會保留實際紀錄。
 
-- 建立多層專案樹
-- 設定專案顏色與父專案
-- 編輯、封存或刪除專案
-- 為專案建立帶時間軸的目標／筆記
-- 查看專案總工時、直接工時、Todo、工作紀錄與每日工作趨勢
-- 刪除專案時保留工作紀錄，並將相關資料移為未分類
+日曆沒有重複安排、安排通知或外部行事曆同步。要定期建立 Todo，請用[排程](#排程)。
 
-#### Todo
+### 專案
 
-- 建立與編輯 Todo
-- 建立父子任務與巢狀 Todo
-- 設定狀態：待辦、進行中、已完成
-- 設定優先級：緊急、高、一般、低；逾期與緊急的 Todo 以紅色標示，今天到期與高優先級以琥珀色標示
-- 設定截止日期與截止時間
-- 為 Todo 加上 Markdown 備註
-- 設定預估工時（小時），列表顯示累積／預估與進度，超出時標紅；計時中的 popup 也會顯示
-- 搜尋標題與備註，依專案、狀態與優先級篩選
-- 點 Todo 的通知會直接開到該 Todo；通知上可直接「開始計時」或「延後 10 分鐘」
-- 每日摘要通知：設定的時間列出已逾期與今天到期的 Todo（包含沒設截止時間的），Chrome 晚開也會補發
-- 計時超過設定時數會問是否忘了停，可直接從通知停止
-- 設定頁可發送測試通知，系統關閉 Chrome 通知時會提示
-- 補登／編輯紀錄可以改標籤；Todo 的累積工時含正在計時的時間
-- 查看開單時間、結案時間與累積工時
-- 直接從 Todo 開始計時
+- 專案可以有多層子專案，時數會累加到上層。清單可以搜尋與收合。
+- 點專案會開啟工作區，裡面有筆記、Todo 與工時過程。
+- 筆記以卡片顯示，第一行是標題。筆記可以置頂，點開後可以看全文與編輯。
+- 未完成的 Todo 一筆一行，點開可以寫備註與看工作紀錄。已完成的 Todo 依月份分組，可以搜尋。
+- 封存專案會保留所有資料。
 
-#### 紀錄
+刪除專案會一起刪除直接屬於它的 Todo。工作紀錄會保留，並改為未分類。子專案會移到上一層。
 
-- 搜尋工作描述與工作筆記
-- 依專案與日期區間篩選
-- 手動補登工作紀錄
-- 編輯開始時間、結束時間、專案、Todo 與筆記
-- 展開或收合工作紀錄
-- 複製今日或指定區間的 Markdown 工作總結
-- 匯出目前篩選結果為 CSV
+### Todo
+
+- 填標題就能新增，「更多欄位」可以設定父任務、優先級、截止時間、預估工時與備註。
+- 需要注意的 Todo 排在最前面，其他依專案分組。
+- 可以搜尋標題與備註，並依專案、狀態與優先級篩選。
+- 有預估工時的 Todo 會顯示進度，超出時標成紅色。
+- 對待辦的 Todo 計時後，狀態會自動改成進行中。
+- 開單時間與結案時間會自動記錄。重新打開 Todo 會清除結案時間，並累計重開次數。
+
+同時設定截止日期與截止時間的 Todo，到期時會發 Chrome 通知。通知上可以開始計時或延後 10 分鐘，點通知會開啟該 Todo。
 
 #### 排程
 
-- 設定每天或指定星期重複的工作
-- 到指定時間自動建立 Todo
-- 預先設定專案、優先級與備註
-- 設定當天截止時間
-- 在截止前指定分鐘數發送 Chrome 通知
-- 暫停／重新啟用排程
-- 手動立即檢查一次排程
+「排程」是 Todo 分頁裡的收合區塊，用來定期建立 Todo。每條排程可以設定重複的星期、建立時間、當天的截止時間，以及提前幾分鐘提醒。
 
-例如：每個平日 09:00 自動建立「填寫工作日誌」，設定 17:30 截止，提前 10 分鐘提醒。
+例如每個平日 09:00 建立「填寫工作日誌」，17:30 截止，提前 10 分鐘提醒。
 
-#### 標籤
+排程可以停用。「立刻檢查一次」會馬上建立已到時間的 Todo。刪除排程時會保留已建立的 Todo。
 
-- 建立、編輯與刪除標籤
-- 設定標籤顏色
-- 在計時與工作紀錄中套用多個標籤
+### 紀錄
 
-#### 設定
+- 搜尋描述與工作紀錄，並依專案、標籤與日期區間篩選。
+- 「手動補登」可以新增過去的紀錄。
+- 編輯可以改時間、專案、Todo、標籤與工作紀錄。
+- 刪除後可以立即復原。
+- 匯出選單和報表相同，CSV 只包含篩選後的紀錄。
 
-改了就會儲存，不用按儲存按鈕。
+### 設定
 
-- 語言：依瀏覽器、繁體中文、English、日本語
-- 主題：跟隨系統、淺色、深色
-- 每日目標、每日摘要與計時過長提醒，可用開關關閉
-- 閒置提醒時間
-- 每筆紀錄的進位方式
-- 筆記編輯方式：格式工具列或 Markdown 原始碼
-- 匯出／匯入完整 JSON 備份
-- 清空本機資料
+修改後會立即儲存。
 
-## 安裝
+| 區塊 | 內容 |
+|---|---|
+| 一般 | 語言、主題、筆記編輯方式、快捷鍵 |
+| 計時 | 每日目標、閒置提醒、計時過長提醒、每筆進位 |
+| 通知與提醒 | 每日摘要、Chrome 通知狀態與測試通知 |
+| 標籤 | 新增、編輯與刪除標籤 |
+| 資料與備份 | JSON 匯出與匯入、Google Drive 備份、已用空間、清空資料 |
 
-1. 開啟 Chrome，前往 `chrome://extensions`
-2. 開啟右上角的「開發人員模式」
-3. 點選「載入未封裝項目」
-4. 選擇這個 `extension/` 資料夾
-5. 將 TodoTracker 固定到 Chrome 工具列
+- 語言選「依瀏覽器語言」時，繁體中文與日文使用對應的語言，其他語言使用 English。
+- 閒置提醒不會停止計時。你回來後，可以選擇保留或扣除離開的時間。
+- 每日摘要列出逾期與今天到期的 Todo。Chrome 晚開時會補發。
+- 沒看到通知時，請按「發送測試通知」，並檢查系統是否允許 Chrome 顯示通知。
 
-這個專案沒有 build step。修改檔案後，在 `chrome://extensions` 點擊 TodoTracker 的「重新載入」即可套用變更。
+## 工作紀錄編輯器
 
-## 語言
+- 工作紀錄以 Markdown 儲存，保留你輸入的換行與空白。
+- `Ctrl/⌘+B`、`Ctrl/⌘+I` 與 `Ctrl/⌘+K` 分別加上粗體、斜體與連結。
+- `Ctrl/⌘+E` 切換編輯與預覽。點編輯器外面會切到預覽，點預覽的文字會回到編輯。
+- 在預覽勾選待辦，只會改變那一項的勾選標記。
+- 關閉「自動換行」可以橫向捲動寬表格。
 
-目前支援：
+## 備份與還原
 
-- `繁體中文`
-- `English`
-- `日本語`
-- `依瀏覽器語言`：繁體中文與日文會自動使用對應語言，其餘語言使用 English
+資料只存在這台瀏覽器。移除擴充、重裝 Chrome 或換電腦之前，請先備份。
 
-## 資料與隱私
+### JSON 備份
 
-資料預設儲存在這台瀏覽器的 `chrome.storage.local`，不會自動上傳到雲端服務。換機器、重裝 Chrome 或清除擴充功能前，請先到「設定」匯出 JSON 備份。
+在「設定」→「資料與備份」按「匯出備份 JSON」。檔案包含專案、標籤、Todo、工作紀錄、排程、日曆安排與設定，不包含正在執行的計時。
 
-TodoTracker 也提供給本機 web app 使用的 bridge，但只接受 `localhost` 與 `127.0.0.1` 的 3000 埠。
+匯入會覆蓋目前的資料，清空會刪除全部資料。兩者都會先下載一份目前的備份。14 天沒有備份時，管理頁會提醒你。
 
-## 專案結構
+### Google Drive 備份
+
+1. 在「設定」→「資料與備份」按「連結 Google Drive」，選擇 Google 帳號。
+2. 按「立即備份」確認可以上傳。
+
+之後瀏覽器啟動時與每小時會檢查一次，資料有變更才上傳。備份是「我的雲端硬碟」裡的 `TodoTracker-*.json`。擴充保留最近 7 份，更舊的會移到 Drive 垃圾桶。
+
+換電腦時，用同一個 Google 帳號連結，按「載入備份版本」，選擇版本後按「匯入備份」。你也可以從 Drive 下載檔案，再用一般的「匯入備份」還原。
+
+## 回報問題
+
+請在 [GitHub Issues](https://github.com/Chrouos/TodoTracker/issues) 說明：
+
+- 你當時做了什麼
+- 預期的結果與實際的結果
+- 擴充版本、Chrome 版本與作業系統
+
+截圖也有幫助。貼上前請遮住內部網址、客戶名稱與專案名稱。
+
+## 開發
+
+擴充沒有 build step。修改檔案後，在 `chrome://extensions` 重新載入 TodoTracker。
 
 ```text
 manifest.json
+_locales/               名稱、說明與快捷鍵的翻譯
 src/
-├── background.js       MV3 service worker：計時 badge、排程、閒置偵測、通知與 localhost bridge
-├── popup/              工具列 Popup：快速計時與 Todo
-├── options/            管理頁：報表、計時、專案、Todo、紀錄、排程、標籤、設定
-├── lib/db.js           唯一的資料存取層
-├── lib/                時間、Todo、專案樹、報表、Markdown 與圖表邏輯
-└── styles/tokens.css   共用設計 token
+├── background.js       service worker：badge、排程、通知、閒置偵測、網頁橋接
+├── popup/              popup 與側邊欄
+├── options/            管理頁，依功能拆成模組
+├── lib/                資料存取、時間、報表、Markdown、備份與翻譯
+└── styles/             共用樣式與 KaTeX
+test/                   單元測試與瀏覽器測試
+scripts/                商店截圖
 ```
 
-`background.js` 不在記憶體中累加秒數；計時器只保存 `startedAt` 時間戳，因此 MV3 service worker 被暫停後仍能正確計算時間。所有 Popup 與管理頁的資料讀寫都集中經過 `src/lib/db.js`。
+資料儲存與計時器的設計見 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)，介面規則見 [DESIGN.md](../DESIGN.md)。
 
-## 開發與測試
+## 測試
 
-在專案根目錄執行：
+以下指令都在儲存庫根目錄執行，需要 Node.js 22。
+
+### 單元測試
 
 ```bash
-node --test extension/src/lib/*.test.js extension/test/*.test.mjs
+node --test shared/markdown/*.test.mjs extension/src/lib/*.test.js extension/test/*.test.mjs
 ```
 
-如果目前工作目錄已經是 `extension/`，請改用：
+`options-names.test.mjs` 需要先在 `web/` 執行 `npm install`，沒有安裝時會略過。
+
+### 瀏覽器測試
+
+瀏覽器測試需要 Playwright、Google Chrome 與 Playwright 的 Chromium。Playwright 安裝在其他位置時，用 `PLAYWRIGHT_MODULE` 指定模組路徑。
 
 ```bash
-node --test src/lib/*.test.js test/*.test.mjs
-```
-
-長筆記捲動位置的瀏覽器回歸測試需安裝 Google Chrome、Playwright 與 `web/` 的開發依賴，從專案根目錄執行：
-
-```bash
+node --test extension/test/popup-options-ux.browser.mjs
+node --test extension/test/report-charts.browser.mjs
+node --test extension/test/markdown-preview.browser.mjs
 node --test extension/test/autogrow-scroll.browser.mjs
+node --test extension/test/calendar.browser.mjs
+node --test extension/test/calendar-mv3.browser.mjs
+node --test extension/test/extension-real.browser.mjs
+node --test extension/test/audit.browser.mjs
 ```
 
-若 Playwright 安裝在其他目錄，可用 `PLAYWRIGHT_MODULE` 環境變數指定其模組路徑。測試涵蓋擴充功能與網頁版的整頁、視窗內與文字框內捲動，以及刪除內容後的高度調整。
+- `autogrow-scroll` 需要先在 `web/` 執行 `npm install`。
+- `calendar-mv3`、`extension-real` 與 `audit` 在 Playwright 的 Chromium 載入真正的擴充，使用暫存的 profile。
+- `audit` 設定 `AXE_PATH` 為 `axe.min.js` 的路徑後，會一起檢查無障礙問題。
+- `calendar` 設定 `CALENDAR_SCREENSHOTS=1` 後，會更新 `docs/images/calendar/` 的截圖。
 
-## 日曆規劃與實際工作
+### 需要網頁版的測試
 
-管理頁的「日曆」提供月、週、日與清單檢視，預設顯示本週。週／日檢視把「計畫」與「實際」分成兩欄；專案顏色沿用專案設定，計畫使用外框，實際計時使用實色。
-
-- 安排可以獨立存在，也能連結 Todo；同一 Todo 可安排多天、多個時段。
-- 點空白時段或框選新增安排，拖曳計畫調整時間、拖上下邊緣調整長度，每次以 15 分鐘為單位。表單可輸入到分鐘，並提供相同的時間調整功能。
-- 支援全天及跨日安排。全天的結束日期包含所選當天，不計入預計工時；跨日定時安排以表單修改。月檢視可拖曳整筆安排移動日期。
-- 點安排的「開始計時」會使用共用計時器；可在管理頁、popup 或 web 停止。分次計時的紀錄保留安排來源，安排詳情可查看合計實際時間。
-- 刪除安排會解除來源連結，保留實際計時紀錄。Todo 截止日獨立標示，不算計畫時數。
-- JSON 備份包含 `calendarPlans`，可匯入舊版 version 1 備份；要保留新日曆資料，還原時請使用含日曆功能的版本或更新版本。
-
-現有「排程」繼續負責定期建立 Todo，日曆第一版沒有重複事件、安排通知或外部行事曆同步。
-
-日曆瀏覽器驗證使用固定測試資料與模擬 storage，不會改動使用者紀錄。需有 Playwright 與 Google Chrome，執行：
+這三個測試要先在 3000 埠啟動網頁版。測試載入的是未封裝的擴充，所以要用它的 ID 建置：
 
 ```bash
-node --test extension/test/calendar.browser.mjs
+cd web
+NEXT_PUBLIC_EXTENSION_ID=lpjffffopipgkkodjjljkhnfdpppbgml npm run build
+npm run start
 ```
 
-可用 `PLAYWRIGHT_MODULE` 指定 Playwright 模組路徑；設定 `CALENDAR_SCREENSHOTS=1` 會將週／月檢視截圖存入 `docs/images/calendar/`。
+在另一個終端機執行：
 
-### 商店截圖與上架包
+```bash
+node --test extension/test/web-audit.browser.mjs
+node --test extension/test/calendar-web.browser.mjs
+node --test extension/test/markdown-preview-web.browser.mjs
+```
 
-商店截圖以示範資料渲染真實頁面，輸出 1280×800 PNG 到 `store-assets/screenshots/`：
+## 商店素材
+
+商店截圖用示範資料產生，存到 `extension/store-assets/screenshots/`，需要 Playwright 與 Google Chrome：
 
 ```bash
 node extension/scripts/store-screenshots.mjs zh-TW
 node extension/scripts/store-screenshots.mjs en
 ```
 
-上架包不含 `manifest.json` 的 `key`、測試與文件，商店說明與更新內容見 `STORE_LISTING.md`。
-
-`node --test extension/test/calendar-mv3.browser.mjs` 會以 Playwright 的 Chromium 載入真正的 MV3 extension，驗證 service worker、CSP 與安排儲存。需先執行 `playwright install chromium`；測試使用獨立的暫存 profile。
-
-## Google Drive 自動備份
-
-在「設定 → Google Drive 備份」連結你的 Google 帳號。TodoTracker 繼續把資料儲存在本機。瀏覽器啟動和每小時會檢查資料變更，連線時將 JSON 上傳到你的「我的雲端硬碟」。你也可以點「立即備份」。成功上傳後保留最近 7 份，更舊的檔案移到 Drive 垃圾桶。
-
-換電腦時，使用同一個 Google 帳號與同一版 OAuth 設定，按「載入備份版本」，選擇版本再按「匯入備份」。確認後，擴充會先下載一份目前的本機 JSON，再覆蓋本機資料。也可以直接從 Drive 下載 JSON，使用原本的匯入功能。備份涵蓋專案、標籤、待辦、工作紀錄、排程、行事曆計畫和設定。Web 附件與正在執行的計時器狀態不在備份內。
-
-### 跨瀏覽器授權設定
-
-1. 在 Google Cloud 啟用 Google Drive API，為 OAuth 同意畫面設定 `https://www.googleapis.com/auth/drive.file`。測試模式下，將測試帳號加到名單。測試模式的 Drive 授權七天後到期。
-2. 在與現有 Chrome OAuth 用戶端相同的 Google Cloud 專案建立 **Web application** OAuth 用戶端。授權重新導向 URI 填 `https://<project-ref>.supabase.co/functions/v1/drive-oauth/callback`。
-3. 在 Supabase Edge Function Secrets 設定 `GOOGLE_DRIVE_CLIENT_ID`、`GOOGLE_DRIVE_CLIENT_SECRET`、`GOOGLE_DRIVE_REDIRECT_URI`（上一步的完整 URI）與 `GOOGLE_DRIVE_EXTENSION_IDS`（允許的擴充套件 ID，以逗號分隔）。從儲存庫根目錄部署：
-
-   ```sh
-   supabase functions deploy drive-oauth --project-ref <project-ref> --no-verify-jwt
-   ```
-
-   Google 的回呼本身沒有 Supabase JWT。這個函式會驗證授權狀態與 PKCE，並限制回傳至設定的擴充套件 ID。
-4. 將 `extension/src/lib/drive-oauth-config.js` 的 `driveOAuthEndpoint` 設為 `https://<project-ref>.supabase.co/functions/v1/drive-oauth`，並將 `https://<project-ref>.supabase.co/*` 加到 `extension/manifest.json` 的 `host_permissions`。只將該專案的網域加入權限。Google 用戶端密鑰放在 Supabase 的 Secrets。
-5. 重新載入擴充套件。在 Dia 和 Chrome 各自連結 Drive，按「立即備份」，確認「載入備份版本」可找到檔案。重啟瀏覽器後確認仍可載入備份版本。既有 Chrome 授權可繼續使用，直到使用者重新連結。
-
-### Chrome 原生授權設定
-
-1. 在 Google Cloud 專案啟用 Google Drive API、設定 OAuth 同意畫面，並加入 `https://www.googleapis.com/auth/drive.file` 權限範圍。若應用程式處於測試模式，將測試帳號加到測試使用者清單。
-2. 建立類型為 **Chrome Extension** 的 OAuth 用戶端，Item ID 填入 `chrome://extensions` 顯示的 TodoTracker 擴充 ID。
-3. 將 OAuth Client ID 填入 `extension/manifest.json` 的 `oauth2.client_id`，再重新載入擴充。
-4. 在設定頁連結 Google Drive、立即備份，確認 Google Drive 出現 `TodoTracker-*.json`，再從備份歷史確認可載入及還原。
-
-[Chrome 擴充 OAuth 設定](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth)
+上架包不含 `manifest.json` 的 `key`、測試與文件。商店說明見 [STORE_LISTING.md](STORE_LISTING.md)，權限理由見 [STORE_PERMISSIONS.md](STORE_PERMISSIONS.md)。
