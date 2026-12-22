@@ -276,6 +276,82 @@ for (const [tab, list, row] of [['todos', '#todoList', 'data-todo-id'], ['entrie
   });
 }
 
+test('entries: the toolbar button expands and collapses every long note and keeps its state', async () => {
+  const storage = seed();
+  storage.tasks = [{ id: 'task', title: 'Task', projectId: null, status: 'todo', priority: 'normal', notes: LONG_NOTES, openedAt: ago(60), createdAt: ago(60), sortOrder: 0 }];
+  storage.entries = [entry('one', LONG_NOTES, 10), { ...entry('two', LONG_NOTES, 20), taskId: 'task' }, entry('short', 'One line', 30)];
+  const { context, page, errors } = await open(storage);
+  await page.locator('[data-tab="entries"]').click();
+  const all = page.locator('#enExpandAll');
+  const note = (id) => page.locator(`[data-entry-id="${id}"] .main > .markdown-preview`);
+  const todoNote = page.locator('[data-entry-id="two"] .entry-todo-note');
+  // 使用者看到的：整則內容有沒有露出來，按鈕寫什麼
+  const look = (preview) => preview.evaluate((node) => {
+    const content = node.querySelector('[data-markdown-content]');
+    const toggle = node.querySelector('[data-markdown-toggle]');
+    return [content.scrollHeight <= content.clientHeight + 1, toggle?.textContent ?? null, toggle?.getAttribute('aria-expanded') ?? null];
+  });
+  const settle = () => page.waitForFunction(() => !document.getAnimations().some((animation) => animation.effect?.target?.matches?.('[data-markdown-content]')));
+  const OPEN = [true, '[-] 收合', 'true'];
+  const CLOSED = [false, '[+] 展開', 'false'];
+  const toolbar = async () => [await all.textContent(), await all.getAttribute('aria-expanded')];
+
+  assert.deepEqual(await toolbar(), ['[+] 全部展開', 'false']);
+  assert.deepEqual([await look(note('one')), await look(note('two'))], [CLOSED, CLOSED]);
+
+  await all.click();
+  assert.deepEqual(await toolbar(), ['[-] 全部收合', 'true']);
+  assert.deepEqual([await look(note('one')), await look(note('two'))], [OPEN, OPEN]);
+  assert.deepEqual(await look(note('short')), [true, null, null], 'a short note is unaffected');
+
+  await todoNote.locator('summary').click();
+  await todoNote.locator('[data-markdown-toggle]').waitFor();
+  assert.deepEqual(await look(todoNote.locator('.markdown-preview')), OPEN, 'a note measured later follows the state');
+
+  await note('one').locator('[data-markdown-toggle]').click();
+  await settle();
+  assert.deepEqual([await look(note('one')), await look(note('two'))], [CLOSED, OPEN], 'one note closes on its own');
+
+  await page.locator('#enSearch').fill('two');
+  await note('one').waitFor({ state: 'detached' });
+  assert.deepEqual(await look(note('two')), OPEN);
+  await page.locator('#enSearch').fill('');
+  await note('one').waitFor();
+  assert.deepEqual([await look(note('one')), await look(note('two'))], [OPEN, OPEN], 'rows drawn after a filter change follow the state');
+
+  await page.locator('[data-tab="todos"]').click();
+  await page.locator('[data-tab="entries"]').click();
+  assert.deepEqual([await toolbar(), await look(note('one'))], [['[-] 全部收合', 'true'], OPEN], 'the state survives a tab switch');
+
+  await todoNote.locator('summary').click();
+  await todoNote.locator('[data-markdown-toggle]').waitFor();
+  await all.click();
+  assert.deepEqual(await toolbar(), ['[+] 全部展開', 'false']);
+  assert.deepEqual([await look(note('one')), await look(note('two'))], [CLOSED, CLOSED]);
+  assert.deepEqual(await look(todoNote.locator('.markdown-preview')), CLOSED, 'an opened todo note stays on screen and collapses too');
+
+  await note('two').locator('[data-markdown-toggle]').click();
+  await settle();
+  assert.deepEqual([await look(note('one')), await look(note('two'))], [CLOSED, OPEN], 'one note opens on its own');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('entries: the toolbar button is hidden when no listed note is long', async () => {
+  const { context, page, errors } = await open(seed());
+  await page.locator('[data-tab="entries"]').click();
+  const all = page.locator('#enExpandAll');
+  assert.equal(await all.isVisible(), true);
+  await page.locator('#enSearch').fill('Other notes');
+  await page.locator('[data-entry-id="long"]').waitFor({ state: 'detached' });
+  assert.equal(await all.isVisible(), false);
+  await page.locator('#enSearch').fill('');
+  await page.locator('[data-entry-id="long"]').waitFor();
+  assert.equal(await all.isVisible(), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('entry actions stay visible with long notes in preview and edit mode', async () => {
   const storage = seed();
   const { context, page, errors } = await open(storage);

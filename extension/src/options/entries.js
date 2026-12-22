@@ -14,11 +14,11 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function createEntriesController({ getState, getLocale, load, showToast, fmtHM, growNotes, renderMarkdownPreview, syncMarkdownEditor, initializeMarkdownPreviews, renderEntryTasks, customRange, reportMatches, inRange, syncRangeControls, openCustomRange, closeCustomRange, applyCustomRange, setCustomRangeOpen, clearFocusedReportTarget, descendantSet, getRange, exportCsv }) {
+export function createEntriesController({ getState, getLocale, load, showToast, fmtHM, growNotes, renderMarkdownPreview, syncMarkdownEditor, initializeMarkdownPreviews, setMarkdownPreviewExpanded, renderEntryTasks, customRange, reportMatches, inRange, syncRangeControls, openCustomRange, closeCustomRange, applyCustomRange, setCustomRangeOpen, clearFocusedReportTarget, descendantSet, getRange, exportCsv }) {
   const translateText = (key, variables) => translate(getLocale(), key, variables);
 
   /* 紀錄分頁的篩選狀態 */
-  const enUI = { q: '', projectId: '', tagId: '', range: 'all', limit: 50, expanded: new Set(), allOpen: false, focusId: null };
+  const enUI = { q: '', projectId: '', tagId: '', range: 'all', limit: 50, allOpen: false, focusId: null };
 
   function entriesRangeBounds() {
     const customBounds = enUI.range === 'custom' ? localDateRange(customRange.from, customRange.to) : null;
@@ -48,6 +48,11 @@ export function createEntriesController({ getState, getLocale, load, showToast, 
       .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
   }
 
+  function syncExpandAll() {
+    $('enExpandAll').textContent = enUI.allOpen ? translateText('entry.collapseAll') : translateText('entry.expandAll');
+    $('enExpandAll').setAttribute('aria-expanded', String(enUI.allOpen));
+  }
+
   function renderEntries() {
     const noEntriesLabel = translate(getLocale(), 'entry.noEntries');
     // 專案下拉
@@ -73,7 +78,7 @@ export function createEntriesController({ getState, getLocale, load, showToast, 
       .filter(Boolean);
     const totalSec = rows.reduce((s, e) => s + (from ? durationInRange(e, from, to) : db.durationSec(e)), 0);
     $('entryCount').textContent = `${translateText('report.entryCount', { count: rows.length })} · ${fmtHM(totalSec)}`;
-    $('enExpandAll').textContent = enUI.allOpen ? translateText('entry.collapseAll') : translateText('entry.expandAll');
+    syncExpandAll();
 
     // 依日期分組
     const byDay = new Map();
@@ -157,23 +162,19 @@ export function createEntriesController({ getState, getLocale, load, showToast, 
   });
   $('entriesApplyRange').addEventListener('click', () => { clearFocusedReportTarget(); applyCustomRange('entries'); });
   $('enExpandAll').addEventListener('click', () => {
+    const wasFocused = Boolean(enUI.focusId);
     clearFocusedReportTarget();
     enUI.allOpen = !enUI.allOpen;
-    enUI.expanded.clear();
-    renderEntries();
+    if (wasFocused) { renderEntries(); return; }
+    // 不重畫清單，已經打開的 Todo 備註才不會被關起來
+    $('entryList').querySelectorAll('.is-collapsible').forEach((preview) => setMarkdownPreviewExpanded(preview, enUI.allOpen));
+    syncExpandAll();
   });
   $('entryMore').addEventListener('click', (e) => {
     if (e.target.id === 'enMore') { clearFocusedReportTarget(); enUI.limit += 50; renderEntries(); }
   });
 
   $('entryList').addEventListener('click', async (e) => {
-    const toggle = e.target.closest('[data-toggle-notes]')?.dataset.toggleNotes;
-    if (toggle) {
-      if (enUI.expanded.has(toggle)) enUI.expanded.delete(toggle);
-      else enUI.expanded.add(toggle);
-      renderEntries();
-      return;
-    }
     const ed = e.target.dataset.editE, dl = e.target.dataset.delE;
     if (ed) openEntryDialog(getState().entries.find((x) => x.id === ed));
     else if (dl) {

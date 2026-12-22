@@ -102,7 +102,7 @@ function isMarkdownEditorFocused(textarea) {
 function setMarkdownPreviewExpanded(preview, expanded) {
   preview.classList.toggle('is-expanded', expanded);
   preview.querySelectorAll('[data-markdown-toggle]').forEach((button) => {
-    button.textContent = expanded ? translateText('entry.collapseAll') : translateText('entry.expandAll');
+    button.textContent = expanded ? translateText('entry.collapse') : translateText('entry.expand');
     button.setAttribute('aria-expanded', String(expanded));
   });
 }
@@ -119,16 +119,19 @@ function markdownPreviewIsLong(preview, alwaysExpanded = false) {
 
 /** 只寫 DOM：依量好的結果加上或拿掉展開按鈕 */
 function applyMarkdownPreviewLength(preview, isLong, preserveExpanded = false) {
-  const wasExpanded = preview.classList.contains('is-expanded');
-  preview.classList.toggle('is-collapsible', isLong);
   let button = preview.querySelector('[data-markdown-toggle]');
+  // 還沒有按鈕的預覽沒有自己的狀態；紀錄清單裡的跟著工具列的「全部展開」
+  const expanded = preserveExpanded && button
+    ? preview.classList.contains('is-expanded')
+    : Boolean(preview.closest?.('#entryList')) && enUI.allOpen;
+  preview.classList.toggle('is-collapsible', isLong);
   if (isLong && !button) {
-    preview.insertAdjacentHTML('beforeend', `<button type="button" class="btn-sm markdown-toggle" data-markdown-toggle aria-expanded="false">${esc(translateText('entry.expandAll'))}</button>`);
+    preview.insertAdjacentHTML('beforeend', `<button type="button" class="btn-sm markdown-toggle" data-markdown-toggle aria-expanded="false">${esc(translateText('entry.expand'))}</button>`);
     button = preview.querySelector('[data-markdown-toggle]');
   } else if (!isLong && button) {
     button.remove();
   }
-  setMarkdownPreviewExpanded(preview, preserveExpanded && wasExpanded && isLong);
+  setMarkdownPreviewExpanded(preview, isLong && expanded);
 }
 
 /*
@@ -705,7 +708,7 @@ const tagsView = createTagsController({
 /* ---------------- 紀錄：見 entries.js ---------------- */
 
 const entriesView = createEntriesController({
-  getState: () => S, getLocale: () => currentLocale, load, showToast, fmtHM, growNotes, renderMarkdownPreview, syncMarkdownEditor, initializeMarkdownPreviews, renderEntryTasks, customRange, reportMatches, inRange, syncRangeControls, openCustomRange, closeCustomRange, applyCustomRange, setCustomRangeOpen, clearFocusedReportTarget, descendantSet,
+  getState: () => S, getLocale: () => currentLocale, load, showToast, fmtHM, growNotes, renderMarkdownPreview, syncMarkdownEditor, initializeMarkdownPreviews, setMarkdownPreviewExpanded, renderEntryTasks, customRange, reportMatches, inRange, syncRangeControls, openCustomRange, closeCustomRange, applyCustomRange, setCustomRangeOpen, clearFocusedReportTarget, descendantSet,
   getRange: () => range,
   exportCsv: (rows, tag) => settingsView.exportCsv(rows, tag),
 });

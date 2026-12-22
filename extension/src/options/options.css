@@ -369,6 +369,7 @@ section[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .switch, .switch::before { transition: background-color 120ms ease, transform 120ms ease; }
 }
+#p-entries:not(:has(#entryList .is-collapsible)) #enExpandAll { display: none; }
 .entry-todo-note { margin-top: var(--xs); }
 .entry-todo-note > summary { cursor: pointer; color: var(--text-mute); font-size: 12px; }
 .entry-todo-note[open] > summary { margin-bottom: var(--xs); }
