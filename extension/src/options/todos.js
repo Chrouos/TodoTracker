@@ -6,7 +6,7 @@ import * as db from '../lib/db.js';
 import { translate } from '../lib/i18n.js';
 import { fmtClock, fmtDate } from '../lib/time.js';
 import { flattenTree, indentLabel, pathOf } from '../lib/tree.js';
-import { attentionLevel, attentionTodos, dueLabel, entriesForTask, estimateHoursInput, estimateMinutesFromHours, estimateProgress, flattenTodoTree, leadLabel, stampLabel, taskMetrics, withRunningEntry } from '../lib/tasks.js';
+import { attentionLevel, attentionTodos, dueLabel, dueSoonKey, entriesForTask, estimateHoursInput, estimateMinutesFromHours, estimateProgress, flattenTodoTree, isDueSoon, leadLabel, stampLabel, taskMetrics, withRunningEntry } from '../lib/tasks.js';
 import { TODO_PRIORITIES, TODO_STATUSES, filterTasks, normalizePriority, normalizeStatus, priorityLabel, statusLabel, taskCountLabel } from '../lib/todo-filter.js';
 
 const $ = (id) => document.getElementById(id);
@@ -65,7 +65,13 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
     </span>`;
   }
 
+  let drawnDueSoon = null;
+  function refreshDueSoon(isInUse) {
+    if (drawnDueSoon !== null && dueSoonKey(getState().tasks) !== drawnDueSoon && !isInUse($('todoList'))) renderTodos();
+  }
+
   function renderTodos() {
+    drawnDueSoon = dueSoonKey(getState().tasks);
     const noTodosLabel = translate(getLocale(), 'todo.noTodos');
     const tree = flattenTree(getState().projects);
     const opts = (blank) => `<option value="">${blank}</option>` +
@@ -173,7 +179,7 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
             <div class="main">
               <div class="todo-title"><span class="todo-title-text">${esc(t.title)}</span>
                 ${!done && (priority === 'urgent' || priority === 'high') ? `<span class="badge priority-${priority}">${priorityLabel(priority, getLocale())}</span>` : ''}
-                ${urgentDue ? `<span class="badge${m.isLate ? ' overdue' : ' due-today'}">${esc(dl)}</span>` : ''}
+                ${urgentDue ? `<span class="badge${m.isLate ? ' overdue' : isDueSoon(t) ? ' due-soon' : ' due-today'}">${esc(dl)}</span>` : ''}
               </div>
               <div class="sub todo-meta">${meta}</div>
             </div>
@@ -305,5 +311,5 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
     await load();
   });
 
-  return { render: renderTodos, reset: resetTodoForm, workedEntries, taskWorkedEntries, taskSavedEntries };
+  return { render: renderTodos, refreshDueSoon, reset: resetTodoForm, workedEntries, taskWorkedEntries, taskSavedEntries };
 }

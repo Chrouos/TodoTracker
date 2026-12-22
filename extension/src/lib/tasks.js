@@ -116,6 +116,16 @@ export function isDueIn(task, scope, now = new Date(), weekStartsOn = 1) {
   return due >= today && due <= fmtDate(addDays(startOfWeek(now, weekStartsOn), 6));
 }
 
+/** 一小時內截止：今天到期、有設時間，剩 60 分鐘以內或今天已經過了 */
+export function isDueSoon(task, now = new Date()) {
+  if (!task.dueTime || !isDueIn(task, 'today', now)) return false;
+  const [hours, minutes] = task.dueTime.split(':').map(Number);
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes) - now <= 60 * 60e3;
+}
+
+/** 哪些 Todo 一小時內截止；開著的頁面拿來和上次畫的比對，不同才重畫 */
+export const dueSoonKey = (tasks) => tasks.filter((task) => isDueSoon(task)).map((task) => task.id).join();
+
 export function dueCounts(tasks, now = new Date(), weekStartsOn = 1) {
   const count = (scope) => tasks.filter((task) => isDueIn(task, scope, now, weekStartsOn)).length;
   return { today: count('today'), overdue: count('overdue'), week: count('week') };
@@ -193,28 +203,29 @@ export function taskMetrics(task, entries) {
   };
 }
 
-/** 未完成的 Todo 有多需要注意：逾期是 overdue，緊急是 danger，今天到期或高優先是 warning，其餘是空字串 */
+/** 未完成的 Todo 有多需要注意：逾期是 overdue，一小時內截止或緊急是 danger，今天到期或高優先是 warning，其餘是空字串 */
 export function attentionLevel(task, metrics) {
   if (task.status === 'done') return '';
   if (metrics.isLate) return 'overdue';
-  if (task.priority === 'urgent') return 'danger';
+  if (task.priority === 'urgent' || isDueSoon(task)) return 'danger';
   if (metrics.dueDelta === 0 || task.priority === 'high') return 'warning';
   return '';
 }
 
-/** 需要注意的 Todo：逾期（最早到期在前）、今天到期（依時間，沒設時間的在後）、緊急、高 */
+/** 需要注意的 Todo：一小時內截止（最早在前）、逾期（最早到期在前）、今天到期（依時間，沒設時間的在後）、緊急、高 */
 export function attentionTodos(tasks) {
   const rank = ({ task, metrics }) => {
-    if (metrics.isLate) return 0;
-    if (metrics.dueDelta === 0) return 1;
-    return task.priority === 'urgent' ? 2 : 3;
+    if (isDueSoon(task)) return 0;
+    if (metrics.isLate) return 1;
+    if (metrics.dueDelta === 0) return 2;
+    return task.priority === 'urgent' ? 3 : 4;
   };
   const due = ({ task }) => `${task.dueDate} ${task.dueTime || '99:99'}`;
   return tasks
     .map((task) => ({ task, metrics: taskMetrics(task, []) }))
     .filter(({ task, metrics }) => attentionLevel(task, metrics))
     .sort((a, b) => (rank(a) - rank(b))
-      || (rank(a) < 2 ? due(a).localeCompare(due(b)) : 0)
+      || (rank(a) < 3 ? due(a).localeCompare(due(b)) : 0)
       || compareTodoTasks(a.task, b.task))
     .map(({ task }) => task);
 }

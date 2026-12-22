@@ -7,7 +7,7 @@ import { translate } from '../lib/i18n.js';
 import { addDays, clipEntryToRange, dailySeries, durationInRange, entryOverlapsRange, fmtClock, fmtDate, localDateRange, runningSecondsSince, splitEntryByDay, startOfDay } from '../lib/time.js';
 import { stackedBarSVG } from '../lib/charts.js';
 import { flattenTree, indentLabel, pathOf } from '../lib/tree.js';
-import { dueLabel, dueTodoAlerts, estimateSummary } from '../lib/tasks.js';
+import { dueLabel, dueSoonKey, dueTodoAlerts, estimateSummary, isDueSoon } from '../lib/tasks.js';
 import { statusLabel } from '../lib/todo-filter.js';
 import { buildTodoTrackerData, syncTodoTrackerCollapseState, trackerLevel } from '../lib/todo-tracker.js';
 import { comparisonBounds, deltaPercent, trendDateBounds } from '../lib/report-range.js';
@@ -18,7 +18,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function createReportsController({ getState, getLocale, fmtShort, slashDate, displayClock, shortDate, UNCLASSIFIED, GAPS_HIDDEN_KEY, customRange, rangeAnchor, rangeStart, rangeEnd, reportFilterActive, reportMatches, reportTimer, reportTasks, inRange, renderRangeStep, renderIdleBanner, renderMarkdownPreview, initializeMarkdownPreviews, getRangeOffset, getReportFilter, getTodoFocusId, getRange, workedEntries }) {
+export function createReportsController({ getState, getLocale, fmtShort, slashDate, displayClock, shortDate, UNCLASSIFIED, GAPS_HIDDEN_KEY, customRange, rangeAnchor, rangeStart, rangeEnd, reportFilterActive, reportMatches, reportTimer, reportTasks, inRange, renderRangeStep, renderIdleBanner, refreshDueSoon, renderMarkdownPreview, initializeMarkdownPreviews, getRangeOffset, getReportFilter, getTodoFocusId, getRange, workedEntries }) {
   const translateText = (key, variables) => translate(getLocale(), key, variables);
 
   function reportKpis(from, to) {
@@ -72,6 +72,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
   // 總時數含計時中的時間，開著報表時每分鐘更新
   setInterval(() => {
     renderIdleBanner();
+    refreshDueSoon();
     if (getState().timer && !$('p-report').hidden) renderReportKpis(rangeStart(), rangeEnd());
   }, 60000);
 
@@ -166,11 +167,18 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     renderProjectTrend(trendEntries, trendDates, trackerEntries, rows);
   }
 
+  let drawnDueSoon = null;
+  function refreshDueAlerts(isInUse) {
+    if (drawnDueSoon !== null && dueSoonKey(reportTasks()) !== drawnDueSoon && !isInUse($('reportDueAlerts'))) renderDueAlerts();
+  }
+
   function renderDueAlerts() {
     const mount = $('reportDueAlerts');
     if (!mount) return;
+    drawnDueSoon = dueSoonKey(reportTasks());
     const today = fmtDate(new Date().toISOString());
-    const all = dueTodoAlerts(reportTasks(), today, Number.MAX_SAFE_INTEGER, 3);
+    const all = dueTodoAlerts(reportTasks(), today, Number.MAX_SAFE_INTEGER, 3)
+      .sort((a, b) => isDueSoon(b) - isDueSoon(a));
     const visible = all.slice(0, 3);
     if (!visible.length) {
       mount.innerHTML = '';
@@ -184,7 +192,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       const due = `${slashDate(task.dueDate)}${task.dueTime ? ` ${task.dueTime}` : ''}`;
       return `<button type="button" class="report-due-alert" data-report-task-id="${esc(task.id)}" title="${esc(due)}">
         <span class="report-due-alert-main"><strong>${esc(title)}</strong>${projectLabel ? `<span class="sub">${esc(projectLabel)}</span>` : ''}</span>
-        <span class="badge${tagClass[task.alertKind]}">${esc(dueLabel(task, false, getLocale()))}</span>
+        <span class="badge${isDueSoon(task) ? ' due-soon' : tagClass[task.alertKind]}">${esc(dueLabel(task, false, getLocale()))}</span>
       </button>`;
     }).join('');
     const more = all.length > visible.length
@@ -923,5 +931,5 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
   window.addEventListener('resize', repositionTooltips);
   window.addEventListener('scroll', repositionTooltips, true);
 
-  return { render: renderReport };
+  return { render: renderReport, refreshDueSoon: refreshDueAlerts };
 }

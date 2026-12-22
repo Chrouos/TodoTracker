@@ -670,7 +670,7 @@ $('mgTimerToggle').addEventListener('click', async () => {
 /* ---------------- 報表、專案趨勢：見 reports.js ---------------- */
 
 const reportsView = createReportsController({
-  getState: () => S, getLocale: () => currentLocale, fmtShort, slashDate, displayClock, shortDate, UNCLASSIFIED, GAPS_HIDDEN_KEY, customRange, rangeAnchor, rangeStart, rangeEnd, reportFilterActive, reportMatches, reportTimer, reportTasks, inRange, renderRangeStep, renderIdleBanner, renderMarkdownPreview, initializeMarkdownPreviews,
+  getState: () => S, getLocale: () => currentLocale, fmtShort, slashDate, displayClock, shortDate, UNCLASSIFIED, GAPS_HIDDEN_KEY, customRange, rangeAnchor, rangeStart, rangeEnd, reportFilterActive, reportMatches, reportTimer, reportTasks, inRange, renderRangeStep, renderIdleBanner, refreshDueSoon, renderMarkdownPreview, initializeMarkdownPreviews,
   getRangeOffset: () => rangeOffset,
   getReportFilter: () => reportFilter,
   getTodoFocusId: () => todoFocusId,
@@ -901,6 +901,17 @@ function isEditingRenderedList() {
   const active = document.activeElement;
   return Boolean(active?.matches('input, textarea, select, [contenteditable="true"]')
     && active.closest('#todoTracker, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));
+}
+
+/** 每分鐘看一次有沒有 Todo 進入最後一小時；正在輸入、展開備註、開著選單或焦點在清單裡就等下一分鐘 */
+function refreshDueSoon() {
+  const active = document.activeElement;
+  const isBusy = document.querySelector('dialog[open], .export-menu[open]')
+    || (document.hasFocus() && active?.matches('input, textarea, select, [contenteditable="true"]'));
+  if (isBusy) return;
+  const isInUse = (list) => list.contains(active) || Boolean(list.querySelector('.is-expanded, details[open]'));
+  todosView.refreshDueSoon(isInUse);
+  reportsView.refreshDueSoon(isInUse);
 }
 
 // popup、web 或其他分頁改了資料時同步畫面；自己的寫入已由 load() 畫過，比對後不會重畫

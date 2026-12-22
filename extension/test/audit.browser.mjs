@@ -32,6 +32,7 @@ function seed() {
   const tasks = [
     task('late', '逾期的工作', { dueDate: ymd(-2), priority: 'urgent' }),
     task('today', '今天到期', { dueDate: ymd(0), dueTime: '17:00', estimateMinutes: 120 }),
+    task('soon', '一小時內截止', { dueDate: ymd(0), dueTime: '00:00' }),
     task('sub', '子任務', { parentId: 'today' }),
     task('done', '已完成', { status: 'done', completedAt: at(-1, 18) }),
     task('lost', '指到不存在專案', { projectId: 'deleted' }),

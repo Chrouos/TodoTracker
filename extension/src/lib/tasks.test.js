@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  attentionLevel, attentionTodos, compareTodoTasks, dueLabel, dueTodoAlerts, entriesForTask, flattenTodoTree, leadLabel, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
+  attentionLevel, attentionTodos, compareTodoTasks, dueLabel, dueTodoAlerts, entriesForTask, flattenTodoTree, isDueSoon, leadLabel, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
 } from './tasks.js';
 import { addDays, fmtDate } from './time.js';
 
@@ -275,7 +275,29 @@ test('attention level is danger for overdue or urgent, warning for due today or 
   assert.equal(attentionLevel({ status: 'done', priority: 'urgent' }, overdue), '');
 });
 
-test('Todos needing attention come overdue first, then today by time, urgent, high', () => {
+// 時間固定在本機 2026-12-16 10:00
+const tenOClock = new Date(2026, 11, 16, 10);
+
+test('a Todo is due soon from 60 minutes before its time today until the day ends', () => {
+  const due = (dueDate, dueTime, extra = {}) => ({ id: 'x', status: 'todo', dueDate, dueTime, ...extra });
+  for (const [name, task, expected] of [
+    ['61 minutes ahead', due('2026-12-16', '11:01'), false],
+    ['60 minutes ahead', due('2026-12-16', '11:00'), true],
+    ['1 minute ahead', due('2026-12-16', '10:01'), true],
+    ['passed today', due('2026-12-16', '00:00'), true],
+    ['in progress', due('2026-12-16', '10:30', { status: 'doing' }), true],
+    ['untimed today', due('2026-12-16', null), false],
+    ['done', due('2026-12-16', '10:30', { status: 'done' }), false],
+    ['archived', due('2026-12-16', '10:30', { status: 'archived' }), false],
+    ['tomorrow', due('2026-12-17', '10:30'), false],
+    ['yesterday', due('2026-12-15', '10:30'), false],
+    ['no due date', due(null, '10:30'), false],
+  ]) assert.equal(isDueSoon(task, tenOClock), expected, name);
+  assert.equal(isDueSoon(due('2026-12-17', '00:30'), new Date(2026, 11, 16, 23, 50)), false, 'the hour does not reach past midnight');
+});
+
+test('Todos needing attention come due soon first, then overdue, today by time, urgent, high', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: tenOClock });
   const day = (offset) => fmtDate(addDays(new Date(), offset));
   const todo = (id, extra = {}) => ({ id, status: 'todo', priority: 'normal', ...extra });
   const tasks = [
@@ -284,14 +306,17 @@ test('Todos needing attention come overdue first, then today by time, urgent, hi
     todo('urgent', { priority: 'urgent' }),
     todo('today', { dueDate: day(0), priority: 'urgent' }),
     todo('today 14:00', { dueDate: day(0), dueTime: '14:00' }),
-    todo('today 09:30', { dueDate: day(0), dueTime: '09:30' }),
+    todo('today 11:01', { dueDate: day(0), dueTime: '11:01' }),
+    todo('soon 11:00', { dueDate: day(0), dueTime: '11:00', priority: 'urgent' }),
+    todo('soon 09:30', { dueDate: day(0), dueTime: '09:30' }),
+    todo('done soon', { status: 'done', dueDate: day(0), dueTime: '10:30' }),
     todo('late 1', { dueDate: day(-1), priority: 'urgent' }),
     todo('late 5', { dueDate: day(-5) }),
     todo('tomorrow', { dueDate: day(1) }),
     todo('done', { status: 'done', priority: 'urgent', dueDate: day(-9) }),
   ];
   assert.deepEqual(attentionTodos(tasks).map((task) => task.id),
-    ['late 5', 'late 1', 'today 09:30', 'today 14:00', 'today', 'urgent', 'high']);
+    ['soon 09:30', 'soon 11:00', 'late 5', 'late 1', 'today 11:01', 'today 14:00', 'today', 'urgent', 'high']);
   assert.deepEqual(attentionTodos([todo('calm')]), []);
 });
 

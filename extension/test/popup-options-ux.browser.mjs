@@ -482,8 +482,8 @@ test('popup: the due summary counts every open Todo and filters the list to matc
   await context.close();
 });
 
-// 到期提醒：頁面時間固定在 2026-12-16 10:00
-const dueNow = new Date(2026, 11, 16, 10);
+// 到期提醒：頁面時間固定在 2026-12-16 09:00，11:00 還不到最後一小時
+const dueNow = new Date(2026, 11, 16, 9);
 const dueTodo = (id, dueDate, extra = {}) => ({ id, title: id, projectId: 'web', status: 'todo', priority: 'normal', dueDate, openedAt: ago(100), createdAt: ago(100), sortOrder: 5, ...extra });
 const late = dueTodo('Late', '2026-12-10');
 const today = dueTodo('Today', '2026-12-16');
@@ -1651,6 +1651,9 @@ const day = (offset) => {
   date.setDate(date.getDate() + offset);
   return localInput(date.toISOString()).slice(0, 10);
 };
+// 今天 11:00 還不到最後一小時
+const morning = new Date();
+morning.setHours(8, 0, 0, 0);
 const attentionSeed = () => {
   const storage = seed();
   const base = storage.tasks[1];
@@ -1668,7 +1671,7 @@ const attentionSeed = () => {
 test('options: Todo rows that need attention stand out from normal ones', async () => {
   const storage = attentionSeed();
   storage.tasks.push({ ...storage.tasks[0], id: 'soon', title: 'Soon', dueDate: day(3), dueTime: '11:00' });
-  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 }, { now: morning });
   await page.locator('#tdStatusFilter').selectOption('all');
   const look = (id) => page.locator(`#todoList [data-todo-id="${id}"]`).evaluate((row) => {
     const tag = row.querySelector('.badge');
@@ -1721,7 +1724,7 @@ test('options: Todos that need attention come first, counted, and are not repeat
     { ...base, id: 'loose', title: 'Loose', projectId: null, dueDate: day(0) },
     { ...base, id: 'soon', title: 'Soon', dueDate: day(3), dueTime: '11:00' },
   );
-  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 900 });
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 900 }, { now: morning });
   assert.deepEqual(await todoOutline(page), [
     '需要注意 6',
     ['api-late', 'Web / API', `截止日期 ${day(-9)}`],
@@ -1751,7 +1754,7 @@ test('options: Todos that need attention come first, counted, and are not repeat
     const translated = structuredClone(storage);
     translated.settings.language = language;
     Object.assign(translated.tasks.find((task) => task.id === 'late'), { status: 'todo', completedAt: null });
-    const view = await open(`${OPTIONS}#todos`, translated, { width: 1280, height: 900 });
+    const view = await open(`${OPTIONS}#todos`, translated, { width: 1280, height: 900 }, { now: morning });
     const outline = await todoOutline(view.page);
     assert.equal(outline[0], heading);
     assert.equal(outline.find(([id]) => id === 'nested')[2], parent);
@@ -1895,7 +1898,7 @@ test('options: the overdue tint covers the title only, however long the note is'
 });
 
 test('options: the report says each due date once and keeps the date in the tooltip', async () => {
-  const { context, page, errors } = await open(`${OPTIONS}#report`, attentionSeed(), { width: 1280, height: 860 });
+  const { context, page, errors } = await open(`${OPTIONS}#report`, attentionSeed(), { width: 1280, height: 860 }, { now: morning });
   const rows = page.locator('#reportDueAlerts [data-report-task-id]');
   assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.textContent.replace(/\s+/g, ' ').trim())),
     ['LateWeb 逾期 4 天', 'TodayWeb 今天 11:00']);
@@ -1904,6 +1907,149 @@ test('options: the report says each due date once and keeps the date in the tool
   await page.locator('[data-todo-id="late"].report-focus').waitFor();
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+// 一小時內截止：11:00 在 10:00 整剛好剩 60 分鐘
+const tenOClock = new Date(2026, 11, 16, 10);
+const hourAhead = dueTodo('Hour ahead', '2026-12-16', { dueTime: '11:00' });
+const minuteMore = dueTodo('Minute more', '2026-12-16', { dueTime: '11:01' });
+const passed = dueTodo('Passed', '2026-12-16', { dueTime: '09:30' });
+const notSoon = [today, dueTodo('Next day', '2026-12-17', { dueTime: '10:30' }), dueTodo('Finished', '2026-12-16', { dueTime: '10:30', status: 'done', completedAt: tenOClock.toISOString() })];
+const soonSeed = () => {
+  const storage = seed();
+  storage.tasks.push(late, ...notSoon, minuteMore, hourAhead, passed);
+  return storage;
+};
+const tagsOf = (rows) => rows.evaluateAll((nodes) => nodes.map((row) => {
+  const tag = row.querySelector('.badge');
+  const bar = row.querySelector('.todo-attention');
+  const paint = (node, pseudo) => node && getComputedStyle(node, pseudo).backgroundColor;
+  return { title: (row.querySelector('.todo-title-text, strong')).textContent, tag: tag?.textContent ?? null, color: paint(tag), bar: paint(bar), tint: paint(row, '::before') };
+}));
+
+test('options: a Todo due within the hour comes before overdue ones with the same red tag and bar', async () => {
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, soonSeed(), { width: 1280, height: 900 }, { now: tenOClock });
+  const rows = await tagsOf(page.locator('#todoList [data-todo-id]'));
+  assert.deepEqual(rows.slice(0, 5).map(({ title, tag }) => [title, tag]), [
+    ['Passed', '今天 09:30'], ['Hour ahead', '今天 11:00'], ['Late', '逾期 6 天'], ['Minute more', '今天 11:01'], ['Today', '今天到期'],
+  ]);
+  const [first, second, overdue, amber, untimed] = rows;
+  for (const row of [first, second]) {
+    assert.deepEqual([row.color, row.bar], [overdue.color, overdue.bar], row.title);
+    assert.equal(row.tint, amber.tint, 'only overdue rows are tinted');
+  }
+  assert.notEqual(overdue.tint, amber.tint);
+  assert.notEqual(amber.color, overdue.color);
+  assert.deepEqual([amber.color, amber.bar], [untimed.color, untimed.bar]);
+
+  await page.locator('[data-tab="report"]').click();
+  const alerts = await tagsOf(page.locator('#reportDueAlerts [data-report-task-id]'));
+  assert.deepEqual(alerts.map(({ title, tag, color }) => [title, tag, color]), [
+    ['Passed', '今天 09:30', overdue.color], ['Hour ahead', '今天 11:00', overdue.color], ['Late', '逾期 6 天', overdue.color],
+  ]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('popup: a Todo due within the hour turns red in the reminder and leads the list', async () => {
+  for (const [tasks, reminder] of [
+    [[late, minuteMore], ['逾期 1', '今天 11:01']],
+    [[late, hourAhead], ['今天 11:00', '逾期 1']],
+    [[late, today, minuteMore, hourAhead], ['今天 11:00', '逾期 1']],
+    [[hourAhead, passed], ['今天 09:30']],
+    [notSoon, ['今天到期 1']],
+  ]) {
+    const storage = seed();
+    storage.tasks.push(...tasks);
+    const { context, page } = await open(POPUP, storage, undefined, { now: tenOClock });
+    const badges = await page.locator('#dueReminder .badge').evaluateAll((nodes) => nodes.map((node) => [node.textContent, getComputedStyle(node).fontWeight]));
+    assert.deepEqual(badges.map(([text]) => text), reminder);
+    const soon = tasks.includes(hourAhead);
+    assert.equal(badges.filter(([, weight]) => weight === '700').length, Number(soon) + Number(tasks.includes(late)), `solid red tags: ${reminder}`);
+    await context.close();
+  }
+  const { context, page, errors } = await open(POPUP, soonSeed(), undefined, { now: tenOClock });
+  await page.locator('[data-tab="todo"]').click();
+  const rows = await tagsOf(page.locator('#todoList .item'));
+  assert.deepEqual(rows.slice(0, 5).map(({ title }) => title), ['Passed', 'Hour ahead', 'Late', 'Minute more', 'Today']);
+  assert.deepEqual([rows[0].color, rows[1].color], [rows[2].color, rows[2].color]);
+  assert.notEqual(rows[3].color, rows[2].color);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: an open page turns a Todo red at the hour mark without disturbing the user', async () => {
+  const storage = seed();
+  storage.tasks.push(late, hourAhead, dueTodo('Noted', null, { priority: 'high', notes: Array.from({ length: 40 }, (_, i) => `- line ${i}`).join('\n') }));
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 900 }, { install: new Date(2026, 11, 16, 9, 55) });
+  const first = () => page.locator('#todoList .todo-title-text').first().textContent();
+  const mark = () => page.evaluate(() => { window.__row = document.querySelector('#todoList [data-todo-id]'); });
+  const kept = () => page.evaluate(() => window.__row.isConnected);
+  assert.equal(await first(), 'Late');
+  await mark();
+  await page.clock.runFor(3 * 60_000);
+  assert.equal(await kept(), true, 'nothing crossed: nothing is redrawn');
+
+  await page.locator('#tdTitle').fill('half typed');
+  await page.clock.runFor(4 * 60_000);
+  assert.equal(await kept(), true, 'not while typing');
+  await page.locator('#tdTitle').blur();
+  await page.locator('[data-todo-id="Noted"] [data-markdown-toggle]').click();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.clock.runFor(2 * 60_000);
+  assert.equal(await kept(), true, 'not while a note is expanded');
+  await page.locator('[data-todo-id="Noted"] [data-markdown-toggle]').click();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.clock.runFor(60_000);
+  assert.equal(await first(), 'Hour ahead');
+  assert.equal(await page.locator('[data-todo-id="Hour ahead"] .badge.due-soon').textContent(), '今天 11:00');
+  assert.equal(await page.locator('#tdTitle').inputValue(), 'half typed');
+  await mark();
+  await page.clock.runFor(3 * 60_000);
+  assert.equal(await kept(), true, 'drawn once');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: an open report moves a Todo up at the hour mark and leaves an open menu alone', async () => {
+  const storage = seed();
+  storage.tasks.push(late, hourAhead);
+  const { context, page, errors } = await open(`${OPTIONS}#report`, storage, { width: 1280, height: 900 }, { install: new Date(2026, 11, 16, 9, 58) });
+  const titles = () => page.locator('#reportDueAlerts strong').allTextContents();
+  const before = await titles();
+  assert.deepEqual(before.slice(1), ['Late', 'Hour ahead']);
+  await page.locator('[data-export-scope="report"] summary').click();
+  await page.clock.runFor(4 * 60_000);
+  assert.deepEqual(await titles(), before);
+  await page.locator('[data-export-scope="report"] summary').click();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.clock.runFor(60_000);
+  assert.deepEqual((await titles()).slice(1), ['Hour ahead', 'Late']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('popup and side panel: a Todo turns red at the hour mark while open, and typed text stays', async () => {
+  for (const url of [POPUP, `${POPUP}?view=panel`]) {
+    const storage = seed();
+    storage.tasks.push(late, hourAhead);
+    const { context, page, errors } = await open(url, storage, undefined, { install: new Date(2026, 11, 16, 9, 58) });
+    const reminder = () => page.locator('#dueReminder .badge').allTextContents();
+    await page.locator('[data-tab="todo"]').click();
+    await page.locator('#newTodo').fill('half typed');
+    await page.clock.runFor(4 * 60_000);
+    assert.equal(await page.locator('#todoList .todo-title-text').first().textContent(), 'Late', 'not while typing');
+    await page.locator('#newTodo').blur();
+    await page.clock.runFor(60_000);
+    assert.equal(await page.locator('#todoList .todo-title-text').first().textContent(), 'Hour ahead');
+    assert.equal(await page.locator('#newTodo').inputValue(), 'half typed');
+    assert.deepEqual(await reminder(), ['今天 11:00', '逾期 1']);
+    await page.evaluate(() => { window.__row = document.querySelector('#todoList .item'); });
+    await page.clock.runFor(3 * 60_000);
+    assert.equal(await page.evaluate(() => window.__row.isConnected), true, 'drawn once');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });
 
 test('options: the report toolbar stays on one row in every range and language', async () => {

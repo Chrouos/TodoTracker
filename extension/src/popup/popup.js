@@ -10,7 +10,7 @@ import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 const growLive = autoGrow(document.getElementById('liveText'), { min: 88, max: 260 });
 const growLog = autoGrow(document.getElementById('logText'), { min: 72, max: 220 });
 import { durationInRange, entryOverlapsRange, fmtHMS, fmtDate, fromLocalInput, runningSecondsSince, startOfDay, startOfWeek, toLocalInput } from '../lib/time.js';
-import { attentionTodos, dueCounts, dueLabel, estimateProgress, flattenTodoTree, isDueIn, taskMetrics } from '../lib/tasks.js';
+import { attentionTodos, dueCounts, dueLabel, dueSoonKey, estimateProgress, flattenTodoTree, isDueIn, isDueSoon, taskMetrics } from '../lib/tasks.js';
 import { buildSummary, copyToClipboard } from '../lib/summary.js';
 import { dailyGoalProgress } from '../lib/report-metrics.js';
 import { filterTasks, normalizePriority, normalizeStatus, priorityLabel } from '../lib/todo-filter.js';
@@ -357,14 +357,15 @@ function renderTodoDue(counts) {
   }
 }
 
-/** 計時分頁最上面的提醒：只看逾期與今天到期，都沒有就整列不出現 */
+/** 計時分頁最上面的提醒：只看逾期與今天到期，都沒有就整列不出現；一小時內截止的排最前面，寫最早那張的時間 */
 function renderDueReminder(counts, now) {
-  const today = state.tasks.filter((t) => isDueIn(t, 'today', now));
+  const [next] = attentionTodos(state.tasks.filter((t) => isDueIn(t, 'today', now)));
+  const soon = next && isDueSoon(next);
   const tags = [];
   if (counts.overdue) tags.push(['overdue', translate(currentLocale, 'popup.due.overdue', { count: counts.overdue })]);
-  if (counts.today) {
-    tags.push(['due-today', today.length === 1 && today[0].dueTime
-      ? dueLabel(taskMetrics(today[0], []), false, currentLocale)
+  if (next) {
+    tags[soon ? 'unshift' : 'push']([soon ? 'due-soon' : 'due-today', soon || (counts.today === 1 && next.dueTime)
+      ? dueLabel(taskMetrics(next, []), false, currentLocale)
       : `${translate(currentLocale, 'todo.due.today')} ${counts.today}`]);
   }
   const button = $('dueReminder');
@@ -372,7 +373,9 @@ function renderDueReminder(counts, now) {
   button.innerHTML = `${tags.map(([kind, text]) => `<span class="badge ${kind}">${esc(text)}</span>`).join(' ')} <span class="due-reminder-open">${translate(currentLocale, 'popup.dueReminder')}</span>`;
 }
 
+let drawnDueSoon = '';
 function renderTodo() {
+  drawnDueSoon = dueSoonKey(state.tasks);
   const filterSelect = $('todoFilter');
   const priorityFilter = $('todoPriorityFilter');
   const statusFilter = $('todoStatusFilter');
@@ -449,7 +452,7 @@ function renderTodo() {
           ${t.depth ? '<span class="todo-branch" aria-hidden="true">↳</span>' : ''}
           <button class="check${done ? ' is-done' : ''}" data-check="${t.id}" role="checkbox" aria-checked="${done}" aria-label="${translate(currentLocale, done ? 'todo.reopen' : 'todo.markDone')}" title="${translate(currentLocale, done ? 'todo.reopen' : 'todo.markDone')}"><span aria-hidden="true">${done ? '✓' : ''}</span></button>
           <div class="main">
-            <div class="t1 todo-title"><span class="todo-title-text">${esc(t.title)}</span>${!done && ['urgent', 'high'].includes(normalizePriority(t.priority)) ? ` <span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority, currentLocale)}</span>` : ''}${urgentDue ? ` <span class="badge${due.isLate ? ' overdue' : ' due-today'}">${esc(dueLabel(due, done, currentLocale))}</span>` : ''}</div>
+            <div class="t1 todo-title"><span class="todo-title-text">${esc(t.title)}</span>${!done && ['urgent', 'high'].includes(normalizePriority(t.priority)) ? ` <span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority, currentLocale)}</span>` : ''}${urgentDue ? ` <span class="badge${due.isLate ? ' overdue' : isDueSoon(t) ? ' due-soon' : ' due-today'}">${esc(dueLabel(due, done, currentLocale))}</span>` : ''}</div>
             <div class="t2">${facts}</div>
           </div>
           <button class="btn-ghost btn-sm act" data-add-subtask="${t.id}" title="${translate(currentLocale, 'todo.addSubtask')}">${translate(currentLocale, 'popup.addSubtaskButton')}</button>
@@ -809,17 +812,21 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 document.addEventListener('focusout', () => { if (refreshDeferred) scheduleRefresh(); });
 
-if (isSidePanel) {
-  window.addEventListener('focus', scheduleRefresh);
-  // 過了午夜「今天」就變了，資料沒變也要重算；同一天裡不重畫，鍵盤焦點才不會被打斷
-  let renderedDay = startOfDay().getTime();
-  setInterval(() => {
-    if (startOfDay().getTime() === renderedDay || isChoosing()) return;
+// 過了午夜「今天」就變了、Todo 進入最後一小時要變紅，資料沒變也要重算；其他時候不重畫，鍵盤焦點才不會被打斷
+let renderedDay = startOfDay().getTime();
+const isTyping = () => document.hasFocus() && Boolean(document.activeElement?.matches('input, textarea'));
+setInterval(() => {
+  if (isChoosing()) return;
+  if (startOfDay().getTime() !== renderedDay) {
     renderedDay = startOfDay().getTime();
     scheduleRefresh();
     renderStats();
     renderTodo();
-  }, 60000);
+  } else if (dueSoonKey(state.tasks) !== drawnDueSoon && !isTyping()) renderTodo();
+}, 60000);
+
+if (isSidePanel) {
+  window.addEventListener('focus', scheduleRefresh);
 } else if (chrome.sidePanel?.open && chrome.windows?.getCurrent) {
   // sidePanel.open 必須在點擊當下呼叫，所以視窗 id 要先備好
   chrome.windows.getCurrent().then(({ id }) => {

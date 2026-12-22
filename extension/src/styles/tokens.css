@@ -282,8 +282,8 @@ label.field > span { display: block; font-size: 12px; color: var(--text-mute); m
   border: 1px solid var(--hairline);
   white-space: nowrap;
 }
-/* 注意標籤：popup、Todo、排程、報表共用。紅色實心＝緊急或逾期，淡黃＝高優先或今天到期 */
-.badge:is(.priority-urgent, .overdue) { border-color: transparent; background: var(--danger-text); color: var(--canvas); font-weight: 700; }
+/* 注意標籤：popup、Todo、排程、報表共用。紅色實心＝緊急、逾期或一小時內截止，淡黃＝高優先或今天到期 */
+.badge:is(.priority-urgent, .overdue, .due-soon) { border-color: transparent; background: var(--danger-text); color: var(--canvas); font-weight: 700; }
 .badge:is(.priority-high, .due-today) { border-color: transparent; background: color-mix(in srgb, var(--warning) 20%, var(--canvas)); color: var(--warning-text); }
 /* 標題太長時只截斷文字，標籤要留著 */
 .todo-title { display: flex; align-items: center; gap: var(--xs); }
