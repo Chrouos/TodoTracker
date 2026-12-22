@@ -46,7 +46,7 @@ TodoTracker：
 
 ## 聯絡方式
 
-隱私權問題或資料刪除請聯絡：請在此填入你的公開聯絡信箱。
+隱私權問題或資料刪除請聯絡：chrouodiu@gmail.com
 
 ---
 
@@ -98,4 +98,4 @@ If the extension's features or data practices change significantly, we will upda
 
 ## Contact
 
-For privacy questions or data deletion requests, contact: replace-with-your-public-contact-email@example.com
+For privacy questions or data deletion requests, contact: chrouodiu@gmail.com
