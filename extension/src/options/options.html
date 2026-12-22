@@ -513,6 +513,17 @@
         </div>
       </div>
       <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-clock" /></svg>
+        <div class="set-text">
+          <label for="stLongTimerOn" id="stLongTimerLabel" class="set-label" data-i18n="settings.longTimer">計時過長提醒</label>
+          <span class="set-hint" data-i18n="settings.longTimerHint">超過時數就問你是否忘了停止</span>
+        </div>
+        <div class="set-control">
+          <span class="set-value" hidden><input id="stLongTimer" type="number" min="0" max="24" step="0.5" aria-labelledby="stLongTimerLabel stLongTimerUnit" /><span id="stLongTimerUnit" class="set-unit" data-i18n="settings.unitHours">小時</span></span>
+          <input id="stLongTimerOn" type="checkbox" role="switch" class="switch" />
+        </div>
+      </div>
+      <div class="set-row">
         <svg class="icon" aria-hidden="true"><use href="#icon-round" /></svg>
         <div class="set-text">
           <label for="stRound" class="set-label" data-i18n="settings.roundLabel">每筆進位</label>
@@ -541,17 +552,6 @@
         <div class="set-control">
           <span class="set-value" hidden><input id="stDigest" type="time" aria-labelledby="stDigestLabel" /></span>
           <input id="stDigestOn" type="checkbox" role="switch" class="switch" />
-        </div>
-      </div>
-      <div class="set-row">
-        <svg class="icon" aria-hidden="true"><use href="#icon-clock" /></svg>
-        <div class="set-text">
-          <label for="stLongTimerOn" id="stLongTimerLabel" class="set-label" data-i18n="settings.longTimer">計時過長提醒</label>
-          <span class="set-hint" data-i18n="settings.longTimerHint">超過時數就問你是否忘了停止</span>
-        </div>
-        <div class="set-control">
-          <span class="set-value" hidden><input id="stLongTimer" type="number" min="0" max="24" step="0.5" aria-labelledby="stLongTimerLabel stLongTimerUnit" /><span id="stLongTimerUnit" class="set-unit" data-i18n="settings.unitHours">小時</span></span>
-          <input id="stLongTimerOn" type="checkbox" role="switch" class="switch" />
         </div>
       </div>
       <div class="set-row">

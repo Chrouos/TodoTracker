@@ -184,7 +184,6 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       const due = `${slashDate(task.dueDate)}${task.dueTime ? ` ${task.dueTime}` : ''}`;
       return `<button type="button" class="report-due-alert" data-report-task-id="${esc(task.id)}" title="${esc(due)}">
         <span class="report-due-alert-main"><strong>${esc(title)}</strong>${projectLabel ? `<span class="sub">${esc(projectLabel)}</span>` : ''}</span>
-        ${task.alertKind === 'today' && task.dueTime ? `<span class="report-due-alert-time num">${esc(task.dueTime)}</span>` : ''}
         <span class="badge${tagClass[task.alertKind]}">${esc(dueLabel(task, false, getLocale()))}</span>
       </button>`;
     }).join('');

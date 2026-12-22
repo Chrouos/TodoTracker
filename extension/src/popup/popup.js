@@ -10,7 +10,7 @@ import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 const growLive = autoGrow(document.getElementById('liveText'), { min: 88, max: 260 });
 const growLog = autoGrow(document.getElementById('logText'), { min: 72, max: 220 });
 import { durationInRange, entryOverlapsRange, fmtHMS, fmtDate, fromLocalInput, runningSecondsSince, startOfDay, startOfWeek, toLocalInput } from '../lib/time.js';
-import { dueCounts, dueLabel, estimateProgress, flattenTodoTree, isDueIn, taskMetrics } from '../lib/tasks.js';
+import { attentionTodos, dueCounts, dueLabel, estimateProgress, flattenTodoTree, isDueIn, taskMetrics } from '../lib/tasks.js';
 import { buildSummary, copyToClipboard } from '../lib/summary.js';
 import { dailyGoalProgress } from '../lib/report-metrics.js';
 import { filterTasks, normalizePriority, normalizeStatus, priorityLabel } from '../lib/todo-filter.js';
@@ -357,6 +357,21 @@ function renderTodoDue(counts) {
   }
 }
 
+/** 計時分頁最上面的提醒：只看逾期與今天到期，都沒有就整列不出現 */
+function renderDueReminder(counts, now) {
+  const today = state.tasks.filter((t) => isDueIn(t, 'today', now));
+  const tags = [];
+  if (counts.overdue) tags.push(['overdue', translate(currentLocale, 'popup.due.overdue', { count: counts.overdue })]);
+  if (counts.today) {
+    tags.push(['due-today', today.length === 1 && today[0].dueTime
+      ? dueLabel(taskMetrics(today[0], []), false, currentLocale)
+      : `${translate(currentLocale, 'todo.due.today')} ${counts.today}`]);
+  }
+  const button = $('dueReminder');
+  button.hidden = !tags.length;
+  button.innerHTML = `${tags.map(([kind, text]) => `<span class="badge ${kind}">${esc(text)}</span>`).join(' ')} <span class="due-reminder-open">${translate(currentLocale, 'popup.dueReminder')}</span>`;
+}
+
 function renderTodo() {
   const filterSelect = $('todoFilter');
   const priorityFilter = $('todoPriorityFilter');
@@ -407,9 +422,14 @@ function renderTodo() {
     priority,
     status,
   }).filter((t) => !todoDueScope || isDueIn(t, todoDueScope, now, weekStartsOn));
-  renderTodoDue(dueCounts(state.tasks, now, weekStartsOn));
+  const counts = dueCounts(state.tasks, now, weekStartsOn);
+  renderTodoDue(counts);
+  renderDueReminder(counts, now);
+  // 和管理頁同一套順序：需要注意的先列；和上層分開的子 Todo 會寫出父任務
+  const attention = new Set(attentionTodos(filtered));
   const list = [
-    ...flattenTodoTree(filtered.filter((t) => t.status !== 'done')),
+    ...[...attention].map((t) => ({ ...t, depth: 0 })),
+    ...flattenTodoTree(filtered.filter((t) => t.status !== 'done' && !attention.has(t))),
     ...flattenTodoTree(filtered.filter((t) => t.status === 'done')),
   ];
 
@@ -419,12 +439,18 @@ function renderTodo() {
         const done = t.status === 'done';
         const due = taskMetrics(t, []);
         const urgentDue = !done && (due.isLate || due.dueDelta === 0);
+        const separatedParent = !t.depth && t.parentId ? state.tasks.find((x) => x.id === t.parentId) : null;
+        const facts = [
+          p ? esc(p.name) : translate(currentLocale, 'project.uncategorized'),
+          t.dueDate && (done || due.dueDelta !== 0) ? t.dueDate : '', // 今天到期時標籤已經寫了
+          separatedParent ? `${translate(currentLocale, 'todo.parent')} ${esc(separatedParent.title)}` : '',
+        ].filter(Boolean).join(' · ');
         return `<div class="item ${done ? 'done' : ''}"${t.depth ? ` style="padding-left:${t.depth * 14}px"` : ''}>
           ${t.depth ? '<span class="todo-branch" aria-hidden="true">↳</span>' : ''}
           <button class="check${done ? ' is-done' : ''}" data-check="${t.id}" role="checkbox" aria-checked="${done}" aria-label="${translate(currentLocale, done ? 'todo.reopen' : 'todo.markDone')}" title="${translate(currentLocale, done ? 'todo.reopen' : 'todo.markDone')}"><span aria-hidden="true">${done ? '✓' : ''}</span></button>
           <div class="main">
-            <div class="t1 todo-title"><span class="todo-title-text">${esc(t.title)}</span>${!done && ['urgent', 'high'].includes(normalizePriority(t.priority)) ? ` <span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority, currentLocale)}</span>` : ''}${urgentDue ? ` <span class="badge${due.isLate ? ' overdue' : ' due-today'}">${dueLabel(due, done, currentLocale)}</span>` : ''}</div>
-            <div class="t2">${p ? esc(p.name) : translate(currentLocale, 'project.uncategorized')}${t.dueDate ? ' · ' + t.dueDate : ''}</div>
+            <div class="t1 todo-title"><span class="todo-title-text">${esc(t.title)}</span>${!done && ['urgent', 'high'].includes(normalizePriority(t.priority)) ? ` <span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority, currentLocale)}</span>` : ''}${urgentDue ? ` <span class="badge${due.isLate ? ' overdue' : ' due-today'}">${esc(dueLabel(due, done, currentLocale))}</span>` : ''}</div>
+            <div class="t2">${facts}</div>
           </div>
           <button class="btn-ghost btn-sm act" data-add-subtask="${t.id}" title="${translate(currentLocale, 'todo.addSubtask')}">${translate(currentLocale, 'popup.addSubtaskButton')}</button>
           ${done ? '' : `<button class="btn-ghost btn-sm act" data-start-task="${t.id}" title="${translate(currentLocale, 'todo.start')}">[&gt;]</button>`}
@@ -651,13 +677,21 @@ $('todoMore').addEventListener('click', () => {
   }
   renderTodo();
 });
+// 清掉其他篩選，列出來的筆數才會和按鈕上的數字一致
+const clearTodoFilters = () => savePopupUi({ project: '', priority: '', status: 'active' });
 $('todoDueFilter').addEventListener('click', (e) => {
   const scope = e.target.closest('[data-due]')?.dataset.due;
   if (!scope) return;
   todoDueScope = todoDueScope === scope ? '' : scope;
-  // 清掉其他篩選，列出來的筆數才會和按鈕上的數字一致
-  if (todoDueScope) savePopupUi({ project: '', priority: '', status: 'active' });
+  if (todoDueScope) clearTodoFilters();
   renderTodo();
+});
+$('dueReminder').addEventListener('click', () => {
+  todoDueScope = '';
+  clearTodoFilters();
+  renderTodo();
+  switchTab('todo');
+  $('tab-btn-todo').focus(); // 按鈕所在的分頁收起來了，鍵盤焦點要有地方去
 });
 const onTodoFilterChange = (key) => (e) => {
   // 到期範圍只有未完成的 Todo，改看已完成或全部就要放掉

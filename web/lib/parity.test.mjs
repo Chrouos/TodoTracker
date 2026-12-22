@@ -187,12 +187,17 @@ test('Todo metrics, labels and estimates match', () => {
     const task = {
       id: 't', status: pick(['todo', 'doing', 'done']), openedAt: opened.toISOString(),
       completedAt: completed.toISOString(), dueDate: rand() < 0.3 ? null : instant().toISOString().slice(0, 10),
+      dueTime: pick([null, '', '17:30']),
     };
     const entries = Array.from({ length: int(0, 4) }, (_, n) => ({ ...entry(`e${n}`), taskId: rand() < 0.7 ? 't' : 'x' }));
     const ext = extTasks.taskMetrics(task, entries);
     assert.deepEqual(ext, webTasks.taskMetrics(task, entries));
     assert.equal(extTasks.leadLabel(ext.leadMs, 'zh-TW'), webTasks.leadLabel(ext.leadMs));
     assert.equal(extTasks.dueLabel(ext, task.status === 'done', 'zh-TW'), webTasks.dueLabel(ext, task.status === 'done'));
+    const dueToday = { ...ext, dueDelta: 0 };
+    assert.equal(extTasks.dueLabel(dueToday, false, 'zh-TW'), webTasks.dueLabel(dueToday, false));
+    const nearDay = int(1, 30) * 864e5 - int(0, 7200e3);
+    assert.equal(extTasks.leadLabel(nearDay, 'zh-TW'), webTasks.leadLabel(nearDay));
     const raw = pick([null, '', 0, -5, 'abc', 0.4, 1.5, 90, '120', 1e9]);
     assert.equal(extTasks.normalizeEstimateMinutes(raw), webTasks.normalizeEstimateMinutes(raw));
     const hours = pick(['', '0', '1.5', '0.01', 'x', 2, null, '1000', '2000']);

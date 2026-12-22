@@ -71,6 +71,7 @@ export type TaskMetrics = {
   worked: number;
   leadMs: number | null;
   dueDelta: number | null;
+  dueTime: string | null;
   isOverdue: boolean;
   isLate: boolean;
 };
@@ -104,25 +105,27 @@ export function taskMetrics(task: Task, entries: Entry[]): TaskMetrics {
     worked,
     leadMs,
     dueDelta,
+    dueTime: task.dueTime || null,
     isOverdue: dueDelta !== null && dueDelta < 0,
     isLate: !done && dueDelta !== null && dueDelta < 0,
   };
 }
 
-/** 歷時講成人話：不到一天顯示小時，超過就顯示天 */
+/** 歷時講成人話：不到一天顯示小時，超過就顯示天。先四捨五入再換單位，才不會出現 60 分鐘或 24 小時 */
 export function leadLabel(leadMs: number | null): string {
   if (leadMs === null) return '';
-  const h = leadMs / 3600e3;
-  if (h < 1) return `${Math.max(1, Math.round(leadMs / 60e3))} 分鐘`;
-  if (h < 24) return `${Math.round(h)} 小時`;
-  const d = Math.floor(h / 24);
-  const rem = Math.round(h % 24);
-  return rem ? `${d} 天 ${rem} 小時` : `${d} 天`;
+  const minutes = Math.max(1, Math.round(leadMs / 60e3));
+  if (minutes < 60) return `${minutes} 分鐘`;
+  const totalHours = Math.round(leadMs / 3600e3);
+  if (totalHours < 24) return `${totalHours} 小時`;
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return hours ? `${days} 天 ${hours} 小時` : `${days} 天`;
 }
 
 export function dueLabel(m: TaskMetrics, done: boolean): string {
   if (m.dueDelta === null) return '';
-  if (m.dueDelta === 0) return done ? '當天結案' : '今天到期';
+  if (m.dueDelta === 0) return done ? '當天結案' : m.dueTime ? `今天 ${m.dueTime}` : '今天到期';
   if (m.dueDelta > 0) return done ? `提前 ${m.dueDelta} 天` : `還有 ${m.dueDelta} 天`;
   return `逾期 ${-m.dueDelta} 天`;
 }

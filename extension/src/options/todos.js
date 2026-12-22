@@ -6,7 +6,7 @@ import * as db from '../lib/db.js';
 import { translate } from '../lib/i18n.js';
 import { fmtClock, fmtDate } from '../lib/time.js';
 import { flattenTree, indentLabel, pathOf } from '../lib/tree.js';
-import { attentionLevel, compareTodoTasks, dueLabel, entriesForTask, estimateHoursInput, estimateMinutesFromHours, estimateProgress, flattenTodoTree, leadLabel, stampLabel, taskMetrics, withRunningEntry } from '../lib/tasks.js';
+import { attentionLevel, attentionTodos, dueLabel, entriesForTask, estimateHoursInput, estimateMinutesFromHours, estimateProgress, flattenTodoTree, leadLabel, stampLabel, taskMetrics, withRunningEntry } from '../lib/tasks.js';
 import { TODO_PRIORITIES, TODO_STATUSES, filterTasks, normalizePriority, normalizeStatus, priorityLabel, statusLabel, taskCountLabel } from '../lib/todo-filter.js';
 
 const $ = (id) => document.getElementById(id);
@@ -119,51 +119,52 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
       status: statusFilter,
       query: getTodoFocusId() ? '' : $('tdSearch').value,
     })
-      .filter((task) => !getTodoFocusId() || task.id === getTodoFocusId())
-      .sort(compareTodoTasks);
+      .filter((task) => !getTodoFocusId() || task.id === getTodoFocusId());
 
-    const visibleTaskIds = new Set(list.map((task) => task.id));
-    const orderedTasks = tree.flatMap((project) =>
-      flattenTodoTree(getState().tasks.filter((task) => task.projectId === project.id))
-        .filter((task) => visibleTaskIds.has(task.id))
-    ).concat(flattenTodoTree(getState().tasks.filter((task) => !task.projectId))
-      .filter((task) => visibleTaskIds.has(task.id)));
+    // 需要注意的集中在最上面，不再列在專案底下；上層不在同一組的子 Todo 排成第一層，meta 會寫出父任務
+    const projectPath = (project) => project ? esc(pathOf(getState().projects, project.id).join(' / ')) : translateText('todo.unclassified');
+    const attentionTasks = attentionTodos(list);
+    const attentionIds = new Set(attentionTasks.map((task) => task.id));
+    const groups = [
+      {
+        heading: `${translateText('todo.needsAttention')} <span class="num">${attentionTasks.length}</span>`,
+        rows: attentionTasks.map((task) => ({ ...task, depth: 0 })),
+      },
+      ...[...tree, null].map((project) => ({
+        heading: `<span class="swatch" style="background:${project ? project.color : '#9a9898'}"></span>${projectPath(project)}`,
+        rows: flattenTodoTree(list.filter((task) => !attentionIds.has(task.id) && (task.projectId || null) === (project?.id ?? null))),
+      })),
+    ];
+    const orderedTasks = groups.flatMap(({ heading, rows }) => rows.map((task, index) => ({ ...task, heading: index ? '' : heading })));
 
     $('tdCount').textContent = taskCountLabel(list, statusFilter === 'all', statusFilter, getLocale());
 
     $('todoList').innerHTML = list.length
-      ? orderedTasks.map((t, index) => {
-          const p = getState().projects.find((x) => x.id === t.projectId);
-          const previous = orderedTasks[index - 1];
-          const showProject = (t.projectId || null) !== (previous?.projectId || null);
+      ? orderedTasks.map((t) => {
           const done = t.status === 'done';
           const m = taskMetrics(t, taskWorkedEntries(t));
           const workEntries = entriesForTask(t, taskSavedEntries(t));
           const dl = dueLabel(m, done, getLocale());
-          let taskDepth = 0;
-          let parent = t.parentId ? getState().tasks.find((item) => item.id === t.parentId) : null;
-          const seenParents = new Set();
-          while (parent && !seenParents.has(parent.id)) {
-            seenParents.add(parent.id);
-            taskDepth += 1;
-            parent = parent.parentId ? getState().tasks.find((item) => item.id === parent.parentId) : null;
-          }
+          const separatedParent = !t.depth && t.parentId ? getState().tasks.find((item) => item.id === t.parentId) : null;
 
           // 標題旁只留需要注意的：緊急／高優先、逾期或今天到期；其他都放灰字 meta 列
           const priority = normalizePriority(t.priority);
           const urgentDue = dl && !done && m.dueDelta <= 0;
           const attention = attentionLevel(t, m);
+          const dueToday = !done && m.dueDelta === 0; // 標籤已經寫了今天幾點，meta 不再重複
           const meta = [
-            t.dueDate ? `${translateText('todo.dueDate')} ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ''}` : '',
+            attention ? projectPath(getState().projects.find((item) => item.id === t.projectId)) : '',
+            separatedParent ? `${translateText('todo.parent')} ${esc(separatedParent.title)}` : '',
+            t.dueDate && !dueToday ? `${translateText('todo.dueDate')} ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ''}` : '',
             dl && !urgentDue ? dl : '',
             t.completedAt ? `${translateText('todo.completedAt')} ${stampLabel(t.completedAt, getLocale())}` : '',
             m.leadMs !== null ? `<span title="${esc(`${translateText('todo.openedAt')} ${stampLabel(t.openedAt, getLocale())}`)}">${translateText('summary.lead', { duration: leadLabel(m.leadMs, getLocale()) })}</span>` : '',
             t.status === 'doing' ? translateText('todo.status.doing') : '',
             t.scheduleId ? `<span title="${translateText('todo.generatedBySchedule')}">${translateText('todo.schedule')}</span>` : '',
             t.reopenCount ? translateText('todo.reopened', { count: t.reopenCount }) : '',
-          ].filter(Boolean).map((item) => `<span class="todo-meta-item">${item}</span>`).join(' · ');
+          ].filter(Boolean).map((item) => `<span class="todo-meta-item">${item}</span>`).join(' ');
 
-          return `${showProject ? `<div class="task-project-heading"><span class="swatch" style="background:${p ? p.color : '#9a9898'}"></span>${p ? esc(pathOf(getState().projects, p.id).join(' / ')) : translateText('todo.unclassified')}</div>` : ''}
+          return `${t.heading ? `<div class="task-project-heading">${t.heading}</div>` : ''}
           <div class="row-item todo-card task-item activity-row${attention ? ` is-${attention}` : ''}${done ? ' done' : ''}" data-todo-id="${esc(t.id)}" style="--task-depth:${t.depth}">
             ${t.depth ? '<span class="task-branch" aria-hidden="true">↳</span>' : ''}
             <button class="todo-check activity-status${done ? ' is-done' : ''}" data-check="${t.id}" role="checkbox" aria-checked="${done}"
@@ -172,7 +173,7 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
             <div class="main">
               <div class="todo-title"><span class="todo-title-text">${esc(t.title)}</span>
                 ${!done && (priority === 'urgent' || priority === 'high') ? `<span class="badge priority-${priority}">${priorityLabel(priority, getLocale())}</span>` : ''}
-                ${urgentDue ? `<span class="badge${m.isLate ? ' overdue' : ' due-today'}">${dl}</span>` : ''}
+                ${urgentDue ? `<span class="badge${m.isLate ? ' overdue' : ' due-today'}">${esc(dl)}</span>` : ''}
               </div>
               <div class="sub todo-meta">${meta}</div>
             </div>

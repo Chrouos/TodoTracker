@@ -141,7 +141,6 @@ assert.match(options, /const trendEndExclusive = new Date\(lineTo\.getTime\(\) \
 assert.match(options, /const trendEntries = S\.entries\.filter/, 'Report should use bounded entries for the trend chart');
 assert.match(options, /filterTasks/, 'Todo should apply the shared task filter');
 assert.match(options, /taskCountLabel/, 'Todo should use the informative task count');
-assert.match(options, /compareTodoTasks/, 'Todo should use the shared priority and recency ordering');
 assert.match(options, /task\?\.notes\?\.trim\(\)\s*\?\s*`<details class="entry-todo-note">/,
   'Only linked Todos with non-empty notes should expose the note disclosure');
 assert.doesNotMatch(options, /<details class="entry-todo-note"\s+open/,

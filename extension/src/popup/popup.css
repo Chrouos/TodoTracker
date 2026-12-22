@@ -94,6 +94,10 @@ header {
 main { padding: var(--md) var(--lg) var(--lg); }
 main[hidden] { display: none; }
 
+/* 逾期與今天到期的提醒：整列是一顆按鈕，標籤樣式共用 tokens.css */
+.due-reminder { justify-content: flex-start; width: 100%; margin-bottom: var(--sm); border-color: var(--hairline); }
+.due-reminder-open { margin-left: auto; color: var(--text-mute); font-size: 12px; }
+
 .fields { display: flex; flex-direction: column; gap: var(--sm); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sm); }
 .quick-todo { display: flex; align-items: center; gap: var(--sm); }

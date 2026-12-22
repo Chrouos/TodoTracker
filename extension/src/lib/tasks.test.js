@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  attentionLevel, compareTodoTasks, dueTodoAlerts, entriesForTask, flattenTodoTree, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
+  attentionLevel, attentionTodos, compareTodoTasks, dueLabel, dueTodoAlerts, entriesForTask, flattenTodoTree, leadLabel, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
 } from './tasks.js';
+import { addDays, fmtDate } from './time.js';
 
 test('returns completed work records for a todo, newest first', () => {
   const result = entriesForTask(
@@ -272,4 +273,51 @@ test('attention level is danger for overdue or urgent, warning for due today or 
   assert.equal(attentionLevel({ status: 'open', priority: 'high' }, overdue), 'overdue');
   assert.equal(attentionLevel({ status: 'open', priority: 'urgent' }, overdue), 'overdue');
   assert.equal(attentionLevel({ status: 'done', priority: 'urgent' }, overdue), '');
+});
+
+test('Todos needing attention come overdue first, then today by time, urgent, high', () => {
+  const day = (offset) => fmtDate(addDays(new Date(), offset));
+  const todo = (id, extra = {}) => ({ id, status: 'todo', priority: 'normal', ...extra });
+  const tasks = [
+    todo('calm'),
+    todo('high', { priority: 'high', dueDate: day(3) }),
+    todo('urgent', { priority: 'urgent' }),
+    todo('today', { dueDate: day(0), priority: 'urgent' }),
+    todo('today 14:00', { dueDate: day(0), dueTime: '14:00' }),
+    todo('today 09:30', { dueDate: day(0), dueTime: '09:30' }),
+    todo('late 1', { dueDate: day(-1), priority: 'urgent' }),
+    todo('late 5', { dueDate: day(-5) }),
+    todo('tomorrow', { dueDate: day(1) }),
+    todo('done', { status: 'done', priority: 'urgent', dueDate: day(-9) }),
+  ];
+  assert.deepEqual(attentionTodos(tasks).map((task) => task.id),
+    ['late 5', 'late 1', 'today 09:30', 'today 14:00', 'today', 'urgent', 'high']);
+  assert.deepEqual(attentionTodos([todo('calm')]), []);
+});
+
+test('elapsed time rounds into the next unit instead of showing 60 minutes or 24 hours', () => {
+  const minute = 60e3;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  for (const [ms, label] of [
+    [null, ''],
+    [0, '1 分鐘'],
+    [59.4 * minute, '59 分鐘'],
+    [59.5 * minute, '1 小時'],
+    [23 * hour + 29 * minute, '23 小時'],
+    [23 * hour + 30 * minute, '1 天'],
+    [day, '1 天'],
+    [day + 29 * minute, '1 天'],
+    [day + 30 * minute, '1 天 1 小時'],
+    [17 * day + 23 * hour + 29 * minute, '17 天 23 小時'],
+    [17 * day + 23 * hour + 30 * minute, '18 天'],
+  ]) assert.equal(leadLabel(ms), label, `${ms} ms`);
+});
+
+test('the due-today label carries the time when there is one', () => {
+  const at = { dueDelta: 0, dueTime: '11:00' };
+  assert.deepEqual(['zh-TW', 'en', 'ja'].map((locale) => dueLabel(at, false, locale)), ['今天 11:00', 'Today 11:00', '今日 11:00']);
+  assert.deepEqual(['zh-TW', 'en', 'ja'].map((locale) => dueLabel({ dueDelta: 0, dueTime: null }, false, locale)), ['今天到期', 'Due today', '今日が期限']);
+  assert.equal(dueLabel(at, true), '當天結案');
+  assert.equal(dueLabel({ dueDelta: 2, dueTime: '11:00' }, false), '還有 2 天');
 });

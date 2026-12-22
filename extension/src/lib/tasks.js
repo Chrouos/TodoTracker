@@ -186,6 +186,7 @@ export function taskMetrics(task, entries) {
     worked,
     leadMs,
     dueDelta,
+    dueTime: task.dueTime || null,
     isOverdue: dueDelta !== null && dueDelta < 0,
     // 還沒結案而且已經過期，是最需要注意的狀態
     isLate: !done && dueDelta !== null && dueDelta < 0,
@@ -201,27 +202,46 @@ export function attentionLevel(task, metrics) {
   return '';
 }
 
-/** 歷時講成人話：不到一天顯示小時，超過就顯示天 */
+/** 需要注意的 Todo：逾期（最早到期在前）、今天到期（依時間，沒設時間的在後）、緊急、高 */
+export function attentionTodos(tasks) {
+  const rank = ({ task, metrics }) => {
+    if (metrics.isLate) return 0;
+    if (metrics.dueDelta === 0) return 1;
+    return task.priority === 'urgent' ? 2 : 3;
+  };
+  const due = ({ task }) => `${task.dueDate} ${task.dueTime || '99:99'}`;
+  return tasks
+    .map((task) => ({ task, metrics: taskMetrics(task, []) }))
+    .filter(({ task, metrics }) => attentionLevel(task, metrics))
+    .sort((a, b) => (rank(a) - rank(b))
+      || (rank(a) < 2 ? due(a).localeCompare(due(b)) : 0)
+      || compareTodoTasks(a.task, b.task))
+    .map(({ task }) => task);
+}
+
+/** 歷時講成人話：不到一天顯示小時，超過就顯示天。先四捨五入再換單位，才不會出現 60 分鐘或 24 小時 */
 export function leadLabel(leadMs, locale = 'zh-TW') {
   if (leadMs === null || leadMs === undefined) return '';
-  const h = leadMs / 3600e3;
-  if (h < 1) return translate(locale, 'todo.lead.minute', {
-    minutes: Math.max(1, Math.round(leadMs / 60e3)),
-  });
-  if (h < 24) return translate(locale, 'todo.lead.hour', { hours: Math.round(h) });
-  const d = Math.floor(h / 24);
-  const rem = Math.round(h % 24);
-  return rem
-    ? translate(locale, 'todo.lead.dayHours', { days: d, hours: rem })
-    : translate(locale, 'todo.lead.day', { days: d });
+  const minutes = Math.max(1, Math.round(leadMs / 60e3));
+  if (minutes < 60) return translate(locale, 'todo.lead.minute', { minutes });
+  const totalHours = Math.round(leadMs / 3600e3);
+  if (totalHours < 24) return translate(locale, 'todo.lead.hour', { hours: totalHours });
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return hours
+    ? translate(locale, 'todo.lead.dayHours', { days, hours })
+    : translate(locale, 'todo.lead.day', { days });
 }
 
 /** 把截止差距講成人話 */
 export function dueLabel(m, done, locale = 'zh-TW') {
   if (m.dueDelta === null) return '';
-  if (m.dueDelta === 0) return done
-    ? translate(locale, 'todo.due.doneToday')
-    : translate(locale, 'todo.due.today');
+  if (m.dueDelta === 0) {
+    if (done) return translate(locale, 'todo.due.doneToday');
+    return m.dueTime
+      ? translate(locale, 'todo.due.todayAt', { time: m.dueTime })
+      : translate(locale, 'todo.due.today');
+  }
   if (m.dueDelta > 0) return done
     ? translate(locale, 'todo.due.early', { days: m.dueDelta })
     : translate(locale, 'todo.due.remaining', { days: m.dueDelta });

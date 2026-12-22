@@ -111,6 +111,8 @@ for (const colorScheme of ['light', 'dark']) {
   for (const [file, options] of views) {
     test(`${file}${options.tab ? `#${options.tab}` : ''} (${colorScheme}) has no errors or serious accessibility problems`, async () => {
       const { page, problems, violations, label } = await visit(file, { ...options, colorScheme });
+      // axe 不檢查隱藏的元素，所以確認到期提醒真的在畫面上
+      if (file.startsWith('popup/')) assert.equal(await page.locator('#dueReminder .badge').count(), 2, label);
       assert.deepEqual(problems, [], label);
       const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       assert.deepEqual(serious, [], label);

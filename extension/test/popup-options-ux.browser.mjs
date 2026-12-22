@@ -415,6 +415,7 @@ test('popup: filters sit outside the create panel and survive reopening', async 
   const storage = seed();
   storage.tasks.push(
     { id: 'child', title: 'Child', projectId: 'web', parentId: 'parent', status: 'todo', priority: 'normal', dueDate: '2020-01-01', openedAt: ago(100), createdAt: ago(100), sortOrder: 3 },
+    { id: 'calm', title: 'Calm subtask', projectId: 'web', parentId: 'parent', status: 'todo', priority: 'normal', openedAt: ago(100), createdAt: ago(100), sortOrder: 3 },
     { id: 'finished', title: 'Finished', projectId: 'web', status: 'done', priority: 'normal', openedAt: ago(100), completedAt: ago(50), createdAt: ago(100), sortOrder: 4 },
   );
   const { context, page } = await open(POPUP, storage);
@@ -425,7 +426,8 @@ test('popup: filters sit outside the create panel and survive reopening', async 
   const titles = await page.locator('#todoList .t1').allTextContents();
   assert.ok(!titles.some((title) => title.includes('Finished')), 'completed Todos stay out by default');
   const parentAt = titles.findIndex((title) => title.includes('Parent'));
-  assert.match(titles[parentAt + 1], /Child/, 'a subtask follows its parent');
+  assert.match(titles[parentAt + 1], /Calm subtask/, 'a subtask follows its parent');
+  assert.match(titles[0], /Child/, 'an overdue subtask moves to the top');
   assert.equal(await page.locator('#todoList .todo-branch').count(), 1);
   assert.equal(await page.locator('#todoList .badge.overdue').count(), 1);
   storage.tasks.find((task) => task.id === 'child').title = 'A very long subtask title '.repeat(6);
@@ -477,6 +479,90 @@ test('popup: the due summary counts every open Todo and filters the list to matc
   await page.locator('#todoStatusFilter').selectOption('done');
   assert.equal(await button('today').getAttribute('aria-pressed'), 'false');
   assert.deepEqual((await titles()).sort(), ['Late', 'Shipped']);
+  await context.close();
+});
+
+// 到期提醒：頁面時間固定在 2026-12-16 10:00
+const dueNow = new Date(2026, 11, 16, 10);
+const dueTodo = (id, dueDate, extra = {}) => ({ id, title: id, projectId: 'web', status: 'todo', priority: 'normal', dueDate, openedAt: ago(100), createdAt: ago(100), sortOrder: 5, ...extra });
+const late = dueTodo('Late', '2026-12-10');
+const today = dueTodo('Today', '2026-12-16');
+const timed = dueTodo('Timed', '2026-12-16', { dueTime: '11:00' });
+
+test('popup: the timer tab names overdue and due-today Todos, and nothing else', async () => {
+  const calm = [dueTodo('Tomorrow', '2026-12-17'), dueTodo('Urgent', null, { priority: 'urgent' }), dueTodo('Shipped', '2026-12-10', { status: 'done', completedAt: ago(5) })];
+  for (const [language, tasks, tags, name] of [
+    ['zh-TW', [late], ['overdue 逾期 1'], '逾期 1 查看 Todo'],
+    ['zh-TW', [today], ['due-today 今天到期 1'], '今天到期 1 查看 Todo'],
+    ['zh-TW', [timed], ['due-today 今天 11:00'], '今天 11:00 查看 Todo'],
+    ['zh-TW', [timed, today], ['due-today 今天到期 2'], '今天到期 2 查看 Todo'],
+    ['zh-TW', [late, today], ['overdue 逾期 1', 'due-today 今天到期 1'], '逾期 1 今天到期 1 查看 Todo'],
+    ['en', [late, timed], ['overdue Overdue 1', 'due-today Today 11:00'], 'Overdue 1 Today 11:00 View Todos'],
+    ['ja', [late, today], ['overdue 超過 1', 'due-today 今日が期限 1'], '超過 1 今日が期限 1 Todoを見る'],
+    ['zh-TW', [], [], null],
+  ]) {
+    const storage = seed();
+    storage.settings.language = language;
+    storage.tasks.push(...calm, ...tasks);
+    const { context, page, errors } = await open(POPUP, storage, undefined, { now: dueNow });
+    assert.deepEqual(await page.locator('#dueReminder .badge').evaluateAll((nodes) => nodes.map((node) => `${node.classList[1]} ${node.textContent}`)), tags);
+    if (name) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 1, name);
+    else assert.equal(await page.locator('#dueReminder').isVisible(), false, 'no row when nothing is due');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('popup: the due reminder sits between the tabs and the first field and leaves the timer alone', async () => {
+  for (const [url, size] of [[POPUP, { width: 380, height: 600 }], [`${POPUP}?view=panel`, { width: 320, height: 700 }]]) {
+    for (const timer of [null, running({ startedAt: new Date(+dueNow - 30 * 60000).toISOString() })]) {
+      const toggleBox = async (tasks) => {
+        const storage = seed();
+        storage.tasks.push(...tasks);
+        if (timer) storage.timer = timer;
+        const { context, page } = await open(url, storage, size, { now: dueNow });
+        const box = (id) => page.locator(id).boundingBox();
+        const boxes = { toggle: await box('#toggle'), row: await box('#dueReminder'), tabs: await box('#tabs'), next: await box(timer ? '#toggleDetails' : '#desc') };
+        await context.close();
+        return boxes;
+      };
+      const without = await toggleBox([]);
+      const { toggle, row, tabs, next } = await toggleBox([late, today]);
+      assert.deepEqual(toggle, without.toggle, 'the start/stop button does not move');
+      assert.equal(without.row, null);
+      assert.ok(row.y >= tabs.y + tabs.height && row.y + row.height <= next.y, JSON.stringify({ row, tabs, next }));
+      assert.ok(row.y + row.height <= size.height, 'visible without scrolling');
+      assert.ok(row.height <= 36, 'one line');
+    }
+  }
+});
+
+test('popup: the due reminder opens the Todo tab with those Todos first', async () => {
+  const storage = seed();
+  storage.tasks.push(late, today, timed, dueTodo('Urgent', null, { priority: 'urgent' }), dueTodo('Child', '2026-12-15', { parentId: 'parent' }));
+  storage.popupUi = { tab: 'track', project: '', priority: 'low', status: 'done' };
+  const { context, page, errors } = await open(POPUP, storage, undefined, { now: dueNow });
+  await page.locator('#dueReminder').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#tab-todo').isVisible(), true);
+  assert.equal(await page.locator('#tab-btn-todo').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-btn-todo', 'keyboard focus is not lost');
+  assert.deepEqual((await page.locator('#todoList .todo-title-text').allTextContents()).slice(0, 5), ['Late', 'Child', 'Timed', 'Today', 'Urgent'], 'old filters do not hide them');
+  assert.match(await page.locator('#todoList .item', { hasText: 'Child' }).locator('.t2').textContent(), /^Web · 2026-12-15 · 父任務 Parent$/);
+  assert.equal(await page.locator('#todoList .item', { hasText: 'Timed' }).locator('.t2').textContent(), 'Web', 'the tag already gives the date');
+  assert.equal(storage.timer, undefined);
+
+  for (const id of ['Late', 'Child', 'Timed']) {
+    await page.locator(`#todoList [data-check="${id}"]`).click();
+    await page.locator(`#todoList [data-check="${id}"]`).waitFor({ state: 'detached' });
+  }
+  await page.locator('[data-tab="track"]').click();
+  assert.deepEqual(await page.locator('#dueReminder .badge').allTextContents(), ['今天到期 1']);
+
+  Object.assign(storage.tasks.find((task) => task.id === 'Today'), { status: 'done', completedAt: ago(0) });
+  await page.evaluate(() => window.__storageChanged(['tasks']));
+  await page.locator('#dueReminder').waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
   await context.close();
 });
 
@@ -1580,7 +1666,9 @@ const attentionSeed = () => {
 };
 
 test('options: Todo rows that need attention stand out from normal ones', async () => {
-  const { context, page, errors } = await open(`${OPTIONS}#todos`, attentionSeed(), { width: 1280, height: 860 });
+  const storage = attentionSeed();
+  storage.tasks.push({ ...storage.tasks[0], id: 'soon', title: 'Soon', dueDate: day(3), dueTime: '11:00' });
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 860 });
   await page.locator('#tdStatusFilter').selectOption('all');
   const look = (id) => page.locator(`#todoList [data-todo-id="${id}"]`).evaluate((row) => {
     const tag = row.querySelector('.badge');
@@ -1590,10 +1678,11 @@ test('options: Todo rows that need attention stand out from normal ones', async 
       tag: tag && getComputedStyle(tag).backgroundColor,
       title: Math.round(row.querySelector('.todo-title').getBoundingClientRect().left),
       text: row.querySelector('.todo-meta').textContent,
+      tags: [...row.querySelectorAll('.badge')].map((node) => node.textContent),
       duration: row.querySelector('.activity-duration')?.textContent ?? null,
     };
   });
-  const [normal, late, urgent, today, child, done] = await Promise.all(['normal', 'late', 'urgent', 'today', 'child', 'done'].map(look));
+  const [normal, late, urgent, today, child, soon, done] = await Promise.all(['normal', 'late', 'urgent', 'today', 'child', 'soon', 'done'].map(look));
   assert.notEqual(late.row, normal.row, 'an overdue row is tinted');
   assert.equal(today.row, normal.row, 'due today only gets a bar');
   assert.deepEqual([urgent.row, urgent.bar, urgent.tag], [normal.row, late.bar, late.tag], 'urgent but not overdue keeps the red bar and tag without the tint');
@@ -1603,12 +1692,179 @@ test('options: Todo rows that need attention stand out from normal ones', async 
   assert.deepEqual([done.row, done.bar, done.tag], [normal.row, normal.bar, null], 'a finished Todo no longer asks for attention');
   assert.equal(late.title, normal.title, 'tinted rows keep their text aligned');
   assert.ok(child.title > normal.title, 'a subtask is indented');
-  assert.match(today.text, /^截止日期 \d{4}-\d{2}-\d{2} 11:00 · 歷時/);
+  assert.match(soon.text, /^截止日期 \d{4}-\d{2}-\d{2} 11:00 還有 3 天 歷時/, 'outside the attention group the due date leads');
+  assert.match(late.text, new RegExp(`^Web 截止日期 ${day(-4)} 歷時`), 'how late it is does not give the date');
+  assert.deepEqual(today.tags, ['今天 11:00']);
+  assert.match(today.text, /^Web 歷時/, 'the tag already says the whole due date');
   assert.doesNotMatch(normal.text, /開單/);
   assert.match(await page.locator('[data-todo-id="normal"] .todo-meta [title]').first().getAttribute('title'), /^開單時間 /);
   assert.equal(normal.duration, null, 'no placeholder when nothing was worked');
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+/** 清單由上到下：標題列是字串，Todo 列是 [id, meta 的前幾項] */
+const todoOutline = (page) => page.locator('#todoList').evaluate((list) => [...list.children].map((node) => (
+  node.dataset.todoId
+    ? [node.dataset.todoId, ...[...node.querySelectorAll('.todo-meta-item')].map((item) => item.textContent).filter((text) => !/歷時|Elapsed|経過/.test(text))]
+    : node.textContent.replace(/\s+/g, ' ').trim()
+)));
+
+test('options: Todos that need attention come first, counted, and are not repeated below', async () => {
+  const storage = attentionSeed();
+  storage.projects.push({ id: 'api', name: 'API', color: '#c25b3c', parentId: 'web', notes: [] });
+  const base = storage.tasks.find((task) => task.id === 'normal');
+  storage.tasks.push(
+    { ...base, id: 'nested', title: 'Nested', parentId: 'child', priority: 'high' },
+    { ...base, id: 'calm-child', title: 'Calm child', parentId: 'urgent' },
+    { ...base, id: 'api-late', title: 'API late', projectId: 'api', dueDate: day(-9) },
+    { ...base, id: 'loose', title: 'Loose', projectId: null, dueDate: day(0) },
+    { ...base, id: 'soon', title: 'Soon', dueDate: day(3), dueTime: '11:00' },
+  );
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 900 });
+  assert.deepEqual(await todoOutline(page), [
+    '需要注意 6',
+    ['api-late', 'Web / API', `截止日期 ${day(-9)}`],
+    ['late', 'Web', `截止日期 ${day(-4)}`],
+    ['today', 'Web'],
+    ['loose', '未分類'],
+    ['urgent', 'Web'],
+    ['nested', 'Web', '父任務 Child'],
+    'Web',
+    ['soon', `截止日期 ${day(3)} 11:00`, '還有 3 天'],
+    ['normal'],
+    ['child'],
+    ['calm-child', '父任務 Urgent'],
+  ]);
+
+  await page.locator('#tdSearch').fill('late');
+  assert.equal((await todoOutline(page))[0], '需要注意 2', 'the count follows the filters');
+  await page.locator('#tdSearch').fill('Normal');
+  assert.deepEqual(await todoOutline(page), ['Web', ['normal']], 'no empty group');
+  await page.locator('#tdSearch').fill('');
+  await page.locator('#todoList [data-check="late"]').click();
+  await page.locator('#todoList .task-project-heading', { hasText: '需要注意 5' }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  for (const [language, heading, tag, parent] of [['en', 'Needs attention 6', 'Today 11:00', 'Parent Todo Child'], ['ja', '要注意 6', '今日 11:00', '親Todo Child']]) {
+    const translated = structuredClone(storage);
+    translated.settings.language = language;
+    Object.assign(translated.tasks.find((task) => task.id === 'late'), { status: 'todo', completedAt: null });
+    const view = await open(`${OPTIONS}#todos`, translated, { width: 1280, height: 900 });
+    const outline = await todoOutline(view.page);
+    assert.equal(outline[0], heading);
+    assert.equal(outline.find(([id]) => id === 'nested')[2], parent);
+    assert.equal(await view.page.locator('[data-todo-id="today"] .badge').textContent(), tag);
+    await view.context.close();
+  }
+});
+
+test('options: a wrapped Todo meta line neither starts nor ends with a separator', async () => {
+  const storage = attentionSeed();
+  storage.projects[0].name = 'A project with quite a long name';
+  Object.assign(storage.tasks.find((task) => task.id === 'normal'), { title: 'A parent title that is also rather long to read' });
+  Object.assign(storage.tasks.find((task) => task.id === 'child'), { priority: 'urgent', status: 'doing', dueDate: day(8), reopenCount: 2 });
+  const { context, page } = await open(`${OPTIONS}#todos`, storage, { width: 420, height: 860 });
+  const meta = page.locator('[data-todo-id="child"] .todo-meta');
+  await meta.scrollIntoViewIfNeeded();
+  const box = await meta.boundingBox();
+  const pad = 8; // 連框外一起拍，畫到外面的點也看得到；再寬會拍到列首的色條
+  const shot = await page.screenshot({ clip: { x: box.x - pad, y: box.y, width: box.width + pad * 2, height: box.height } });
+  // 每一行：文字的左右界線，和畫面上真正有墨色的左右界線
+  const lines = await meta.evaluate(async (node, { png, padding }) => {
+    const image = await createImageBitmap(await (await fetch(png)).blob());
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const draw = canvas.getContext('2d');
+    draw.drawImage(image, 0, 0);
+    const { data } = draw.getImageData(0, 0, image.width, image.height);
+    const scale = image.width / (node.getBoundingClientRect().width + padding * 2);
+    const origin = node.getBoundingClientRect();
+    const range = document.createRange();
+    const rects = [...node.querySelectorAll('.todo-meta-item')].flatMap((item) => { range.selectNodeContents(item); return [...range.getClientRects()]; });
+    const byLine = Map.groupBy(rects, (rect) => Math.round(rect.top));
+    return [...byLine.values()].map((line) => {
+      const top = Math.round((Math.min(...line.map((r) => r.top)) - origin.top) * scale);
+      const bottom = Math.min(image.height, Math.round((Math.max(...line.map((r) => r.bottom)) - origin.top) * scale));
+      const inked = [];
+      for (let x = 0; x < image.width; x += 1) {
+        for (let y = top; y < bottom; y += 1) {
+          const i = (y * image.width + x) * 4;
+          if (Math.max(...[0, 1, 2].map((c) => Math.abs(data[i + c] - data[c]))) > 60) { inked.push(x / scale - padding + origin.left); break; }
+        }
+      }
+      return { textLeft: Math.min(...line.map((r) => r.left)), textRight: Math.max(...line.map((r) => r.right)), inkLeft: inked[0], inkRight: inked.at(-1) };
+    });
+  }, { png: `data:image/png;base64,${shot.toString('base64')}`, padding: pad });
+  assert.ok(lines.length >= 3, `the line wraps: ${JSON.stringify(lines)}`);
+  for (const line of lines) {
+    assert.ok(line.inkLeft >= line.textLeft - 1 && line.inkRight <= line.textRight + 1, JSON.stringify(line));
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await context.close();
+});
+
+test('options: the add-Todo form fits on one line on a desktop and keeps every field', async () => {
+  for (const language of ['zh-TW', 'en', 'ja']) {
+    const storage = seed();
+    storage.settings.language = language;
+    storage.projects[0].name = 'A project name much longer than its menu';
+    const { context, page } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 900 });
+    await page.locator('#tdProject').selectOption('web');
+    for (const width of [1280, 880]) {
+      await page.setViewportSize({ width, height: 900 });
+      const boxes = await Promise.all(['#tdTitle', '#tdProject', '#tdStatus', '#todoForm [type="submit"]', '#tdMore'].map((id) => page.locator(id).boundingBox()));
+      const middles = boxes.map((box) => box.y + box.height / 2);
+      assert.ok(Math.max(...middles) - Math.min(...middles) <= 2, `${language} ${width}: ${middles}`);
+      assert.ok(boxes.every((box, i) => !i || box.x >= boxes[i - 1].x + boxes[i - 1].width), `${language} ${width}: no overlap`);
+      assert.ok(boxes[0].width >= 200, `${language} ${width}: the title stays usable`);
+    }
+    await page.locator('#tdMore').click();
+    for (const id of ['#tdParent', '#tdPriority', '#tdDue', '#tdDueTime', '#tdEstimate']) assert.equal(await page.locator(id).isVisible(), true, id);
+    await context.close();
+  }
+});
+
+test('options: the digest, idle and long-timer settings are visible without scrolling', async () => {
+  for (const language of ['zh-TW', 'en', 'ja']) {
+    const storage = seed();
+    storage.settings.language = language;
+    const { context, page } = await open(`${OPTIONS}#settings`, storage, { width: 1280, height: 900 });
+    // 真的擴充功能會多一列快捷鍵
+    await context.addInitScript(() => { window.chrome.commands = { getAll: async () => [{ name: 'toggle-timer', shortcut: '⌥⇧K' }, { name: '_execute_action', shortcut: '⌥⇧J' }, { name: 'open-side-panel', shortcut: '' }] }; });
+    await page.reload();
+    await page.locator('#stShortcutsRow').waitFor();
+    for (const id of ['#stDigestOn', '#stIdle', '#stLongTimerOn']) {
+      const box = await page.locator('.set-row', { has: page.locator(id) }).boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 900, `${language} ${id} ends at ${box.y + box.height}`);
+      assert.ok(box.height >= 44, `${language} ${id} is ${box.height}px high`);
+    }
+    const group = (id) => page.locator('.set-list', { has: page.locator(id) }).evaluate((list) => list.previousElementSibling.dataset.i18n);
+    assert.deepEqual(await Promise.all(['#stLongTimerOn', '#stDigestOn'].map(group)), ['settings.timing', 'settings.notificationsGroup']);
+    await context.close();
+  }
+});
+
+test('options: links in notes are underlined and readable in light and dark', async () => {
+  for (const theme of ['light', 'dark']) {
+    const storage = seed();
+    storage.settings.theme = theme;
+    storage.tasks[0].notes = '[Link](https://example.com)';
+    const { context, page } = await open(`${OPTIONS}#todos`, storage, { width: 1280, height: 900 });
+    const { ratio, line, color, browserDefault } = await page.locator('[data-todo-id="parent"] a').evaluate((link) => {
+      const channels = (color) => color.match(/[\d.]+/g).slice(0, 3).map((value) => value / 255);
+      const luminance = (color) => channels(color).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const [low, high] = [luminance(getComputedStyle(link).color), luminance(getComputedStyle(document.body).backgroundColor)].sort((a, b) => a - b);
+      const plain = document.body.appendChild(document.createElement('a'));
+      plain.href = link.href;
+      return { ratio: (high + 0.05) / (low + 0.05), color: getComputedStyle(link).color, browserDefault: getComputedStyle(plain).color, line: getComputedStyle(link).textDecorationLine };
+    });
+    assert.ok(ratio >= 4.5, `${theme}: ${ratio}`);
+    assert.notEqual(color, browserDefault, theme);
+    assert.equal(line, 'underline');
+    await context.close();
+  }
 });
 
 test('options: the overdue tint covers the title only, however long the note is', async () => {
@@ -1642,7 +1898,7 @@ test('options: the report says each due date once and keeps the date in the tool
   const { context, page, errors } = await open(`${OPTIONS}#report`, attentionSeed(), { width: 1280, height: 860 });
   const rows = page.locator('#reportDueAlerts [data-report-task-id]');
   assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.textContent.replace(/\s+/g, ' ').trim())),
-    ['LateWeb 逾期 4 天', 'TodayWeb 11:00 今天到期']);
+    ['LateWeb 逾期 4 天', 'TodayWeb 今天 11:00']);
   assert.equal(await rows.first().getAttribute('title'), day(-4).replaceAll('-', '/'));
   await rows.first().click();
   await page.locator('[data-todo-id="late"].report-focus').waitFor();
