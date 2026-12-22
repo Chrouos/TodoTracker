@@ -12,8 +12,7 @@ import { statusLabel } from '../lib/todo-filter.js';
 import { buildTodoTrackerData, syncTodoTrackerCollapseState, trackerLevel } from '../lib/todo-tracker.js';
 import { comparisonBounds, deltaPercent, trendDateBounds } from '../lib/report-range.js';
 import { buildProjectDetailData, buildProjectShare, buildProjectTrendData, reportProjectColors } from '../lib/project-trend.js';
-import { reportActionTarget } from '../lib/report-navigation.js';
-import { NO_TAG, buildProjectHealthRows, buildProjectTaskMetrics, buildReportActionItems, buildReportQuality, buildTagShare, buildWorkspaceTodoProgress, findUntrackedGaps } from '../lib/report-metrics.js';
+import { NO_TAG, buildProjectStatus, buildProjectTaskMetrics, buildReportQuality, buildTagShare, buildWorkspaceTodoProgress, findUntrackedGaps } from '../lib/report-metrics.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
@@ -336,6 +335,11 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     return statusLabel(status, getLocale());
   }
 
+  /** 可點的一列：左邊名稱，右邊補充；點了跳到那筆紀錄或 Todo */
+  const reportLine = (target, title, detail) =>
+    `<button type="button" class="report-line" ${target}><span>${esc(title)}</span><span class="report-line-detail num">${esc(detail)}</span></button>`;
+  const reportMoreCount = (count) => count > 0 ? `<div class="report-empty">${translateText('report.moreCount', { count })}</div>` : '';
+
   /** 預估與實際：區間內結案的預估 Todo 準不準，以及還沒做完就已經超出預估的 Todo */
   function reportEstimateMarkup(tasks, from, to) {
     const summary = estimateSummary(tasks, workedEntries(), { from, to });
@@ -349,13 +353,12 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
       })
       : translateText('report.estimateNoneDone');
     const over = summary.overActive.slice(0, 3).map(({ task, progress }) =>
-      `<button type="button" class="report-action-detail" data-report-task-id="${esc(task.id)}">${esc(task.title)} · ${esc(translateText('todo.estimateOver', { duration: fmtShort(progress.overSeconds) }))}</button>`).join('');
-    const rest = summary.overActive.length - Math.min(3, summary.overActive.length);
+      reportLine(`data-report-task-id="${esc(task.id)}"`, task.title, translateText('todo.estimateOver', { duration: fmtShort(progress.overSeconds) }))).join('');
     return `<section class="report-estimates" aria-label="${esc(translateText('report.estimates'))}">
-      <div class="report-section-heading"><strong>${esc(translateText('report.estimates'))}</strong></div>
+      <h3 class="report-section-heading">${esc(translateText('report.estimates'))}</h3>
       <p class="report-estimate-line">${esc(done)}</p>
       ${summary.overActive.length ? `<p class="report-estimate-line is-over">${esc(translateText('report.estimateOverCount', { count: summary.overActive.length }))}</p>
-      <div class="report-action-details">${over}${rest > 0 ? `<div>${translateText('report.moreCount', { count: rest })}</div>` : ''}</div>` : ''}
+      ${over}${reportMoreCount(summary.overActive.length - 3)}` : ''}
     </section>`;
   }
 
@@ -364,153 +367,75 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     if (!mount) return;
     const clippedRows = rows.map((entry) => clipEntryToRange(entry, from, to)).filter(Boolean);
     const tasks = reportTasks();
-    const quality = buildReportQuality(clippedRows, tasks, fmtDate(new Date().toISOString()));
-    const metrics = buildProjectTaskMetrics(tasks, clippedRows, fmtDate(new Date().toISOString()));
-    const actionItems = buildReportActionItems(quality);
-    const healthRows = buildProjectHealthRows(metrics);
-    const todoProgress = buildWorkspaceTodoProgress(metrics);
-    const actionLabels = {
-      overdue: 'report.action.overdue',
-      unclassified: 'report.action.unclassified',
-      clear: 'report.action.clear',
-    };
-    const statusLabels = {
-      '進行中': 'report.projectStatus.inProgress',
-      '逾期': 'report.projectStatus.overdue',
-      '進度偏低': 'report.projectStatus.lowProgress',
-      '週期偏長': 'report.projectStatus.longCycle',
-      '已完成': 'report.projectStatus.done',
-    };
-    const projectLabel = (projectId) => {
-      const project = projectId && getState().projects.find((item) => item.id === projectId);
-      return project ? pathOf(getState().projects, project.id).join(' / ') : translateText('todo.unclassified');
-    };
-    const actionValue = (item) => {
-      if (item.kind === 'overdue') return translateText('report.actionCount.todos', { count: item.value });
-      if (item.kind === 'clear') return '✓';
-      return fmtShort(item.value);
-    };
-    const issueEntryIds = {
-      unclassified: quality.unclassifiedEntryIds,
-    };
-    const actionDetails = (item) => {
-      const target = reportActionTarget(item.kind);
-      const ids = target?.type === 'entry'
-        ? issueEntryIds[item.kind]
-        : target?.type === 'todo' ? quality.overdueTaskIds : null;
-      if (!ids?.length) return '';
-      const idSet = new Set(ids);
-      const matchingEntries = target.type === 'entry' ? rows.filter((entry) => idSet.has(entry.id)) : [];
-      const details = target.type === 'entry'
-        ? matchingEntries.slice(0, 2).map((entry) =>
-          `<button type="button" class="report-action-detail" data-report-entry-id="${esc(entry.id)}">${esc(entry.description || translateText('common.unnamedWork'))} · ${esc(slashDate(fmtDate(entry.startedAt)))} · ${esc(fmtShort(durationInRange(entry, from, to)))}</button>`
-        ).join('')
-        : ids.map((id) => getState().tasks.find((task) => task.id === id)).filter(Boolean).slice(0, 2).map((task) =>
-          `<button type="button" class="report-action-detail" data-report-task-id="${esc(task.id)}">${esc(task.title)} · ${translateText('todo.dueDate')} ${esc(task.dueDate ? slashDate(task.dueDate) : translateText('common.notSet'))}</button>`
-        ).join('');
-      const matchingCount = target.type === 'entry'
-        ? matchingEntries.length
-        : ids.filter((id) => getState().tasks.some((task) => task.id === id)).length;
-      const rest = matchingCount - Math.min(2, matchingCount);
-      return details + (rest > 0 ? `<div>${translateText('report.moreCount', { count: rest })}</div>` : '');
-    };
-    const todoStatusCounts = tasks.reduce((summary, task) => {
-      if (task.status === 'archived') return summary;
-      if (task.status === 'done') summary.done += 1;
-      else if (task.status === 'doing') summary.doing += 1;
-      else summary.todo += 1;
-      return summary;
-    }, { done: 0, doing: 0, todo: 0 });
-    const statusItem = actionItems[0];
-    const allTodosDone = statusItem.kind === 'clear'
-      && todoProgress.total > 0
-      && todoProgress.done === todoProgress.total;
-    const statusLabel = allTodosDone
-      ? translateText('report.projectStatus.done')
-      : statusItem.kind === 'clear'
-        ? translateText('report.statusGood')
-      : statusItem.tone === 'danger' ? translateText('report.needsWork') : translateText('report.needsOrganizing');
-    const statusDetail = statusItem.kind === 'clear'
-      ? translateText('report.noIssues')
-      : translateText('report.topPriority', { label: translateText(actionLabels[statusItem.kind]) });
-    const todoSegments = [
-      { label: translate(getLocale(), 'report.completed'), value: todoProgress.done, kind: 'done' },
-      { label: translateText('report.inProgress'), value: todoStatusCounts.doing, kind: 'doing' },
-      { label: translateText('todo.status.todo'), value: todoStatusCounts.todo, kind: 'todo' },
-    ];
-    const completionRate = todoProgress.total
-      ? `${Math.round((todoProgress.done / todoProgress.total) * 100)}%`
-      : '—';
-    const progressLabel = todoSegments.map((segment) => `${segment.label} ${segment.value}`).join(' · ');
-    const todoProgressBar = `<div class="report-status-bar" role="img" aria-label="${esc(progressLabel)}" title="${esc(progressLabel)}">${todoSegments
-      .filter((segment) => segment.value > 0)
-      .map((segment) => `<span class="report-status-bar-${segment.kind}" style="flex-grow:${segment.value}"></span>`).join('')}</div>`;
-    const statusMetrics = [
-      { label: translate(getLocale(), 'report.completed'), value: `${todoProgress.done} / ${todoProgress.total}`, tone: 'success' },
-      { label: translateText('report.inProgress'), value: todoStatusCounts.doing, tone: 'info' },
-      { label: translateText('todo.status.todo'), value: todoStatusCounts.todo, tone: 'muted' },
-      { label: translateText('report.overdue'), value: quality.overdueTodoCount, tone: quality.overdueTodoCount ? 'danger' : 'muted' },
-    ].map((item) => `<div class="report-status-metric report-status-metric-${item.tone}"><span>${esc(item.label)}</span><strong class="num">${esc(item.value)}</strong></div>`).join('');
-    // 逾期已經在上方的截止提醒列出，這裡只放資料品質問題
-    const attentionItems = actionItems.filter((item) => !['overdue', 'clear'].includes(item.kind));
-    const actionMarkup = attentionItems.map((item) => {
-      const details = actionDetails(item);
-      return `
-      <div class="report-action report-action-${item.tone}">
-        <span class="report-action-label">${esc(translateText(actionLabels[item.kind]))}</span>
-        <strong>${esc(actionValue(item))}</strong>
-        <span class="report-action-hint">${item.kind === 'clear' ? translateText('report.canContinue') : translateText('report.organize')}</span>
-        ${details ? `<div class="report-action-details">${details}</div>` : ''}
-      </div>`;
-    }).join('');
-    const attentionMarkup = !attentionItems.length ? '' : `
-    <section class="report-attention" aria-label="${esc(translateText('report.attention'))}">
-      <div class="report-section-heading"><strong>${translateText('report.attention')}</strong></div>
-      <div class="report-action-grid">${actionMarkup}</div>
+    const today = fmtDate(new Date().toISOString());
+    const quality = buildReportQuality(clippedRows, tasks, today);
+    const metrics = buildProjectTaskMetrics(tasks, clippedRows, today);
+    mount.innerHTML = `
+      ${reportProgressMarkup(tasks, buildWorkspaceTodoProgress(metrics), quality.overdueTodoCount)}
+      ${reportUnclassifiedMarkup(quality, rows, from, to)}
+      ${reportEstimateMarkup(tasks, from, to)}
+      ${reportProjectsMarkup(buildProjectStatus(metrics))}`;
+  }
+
+  /** 完成率、進度條，和一行還沒做完的數量 */
+  function reportProgressMarkup(tasks, { done, total }, overdue) {
+    if (!total) return `<div class="report-empty">${translate(getLocale(), 'todo.noTodos')}</div>`;
+    const doing = tasks.filter((task) => task.status === 'doing').length;
+    const segments = [
+      { label: translate(getLocale(), 'report.completed'), value: done, kind: 'done' },
+      { label: translateText('report.inProgress'), value: doing, kind: 'doing' },
+      { label: translateText('todo.status.todo'), value: total - done - doing, kind: 'todo' },
+    ].filter((segment) => segment.value > 0);
+    const text = (segment) => `${esc(segment.label)} <span class="num">${segment.value}</span>`;
+    const counts = segments.filter((segment) => segment.kind !== 'done').map(text);
+    if (overdue) counts.push(`<span class="is-late">${text({ label: translateText('report.projectStatus.overdue'), value: overdue })}</span>`);
+    return `<div class="report-status">
+      <p class="report-status-rate"><strong class="num">${Math.round((done / total) * 100)}%</strong> ${translate(getLocale(), 'report.completed')} · <span class="num">${done} / ${total}</span></p>
+      <div class="report-status-bar" aria-hidden="true">${segments.map((segment) => `<span class="report-status-bar-${segment.kind}" style="flex-grow:${segment.value}"></span>`).join('')}</div>
+      ${counts.length ? `<p class="report-status-counts">${counts.join(' · ')}</p>` : ''}
+    </div>`;
+  }
+
+  /** 沒有分類的工時：總數和最近兩筆，點了跳到那筆紀錄 */
+  function reportUnclassifiedMarkup(quality, rows, from, to) {
+    if (!quality.unclassifiedSeconds) return '';
+    const ids = new Set(quality.unclassifiedEntryIds);
+    const entries = rows.filter((entry) => ids.has(entry.id));
+    const label = translateText('report.action.unclassified');
+    return `<section class="report-attention" aria-label="${esc(label)}">
+      <h3 class="report-section-heading">${esc(label)}<span class="num">${esc(fmtShort(quality.unclassifiedSeconds))}</span></h3>
+      ${entries.slice(0, 2).map((entry) => reportLine(`data-report-entry-id="${esc(entry.id)}"`,
+        entry.description || translateText('common.unnamedWork'),
+        `${slashDate(fmtDate(entry.startedAt))} · ${fmtShort(durationInRange(entry, from, to))}`)).join('')}
+      ${reportMoreCount(entries.length - 2)}
     </section>`;
-    const projectMarkup = healthRows.length
-      ? healthRows.map((row) => {
-        const label = projectLabel(row.projectId);
-        const projectColor = reportProjectColor(row.projectId);
-        const percentage = Math.round(Math.max(0, Math.min(1, row.completionRate)) * 100);
-        const progressTooltip = `Todo ${row.done} / ${row.total} · ${translateText('report.completionRate')} ${percentage}% · ${translateText('report.overdue')} ${row.overdue}`;
-        return `<div class="report-project-row">
-          <div class="report-project-name">
-            <span class="report-project-color" style="--project-color:${projectColor}" aria-hidden="true"></span>
-            <span class="report-project-name-text" title="${esc(label)}">${esc(label)}</span>
-          </div>
-          <span class="report-project-status report-project-status-${row.tone}">${esc(translateText(statusLabels[row.status] || 'report.projectStatus.inProgress'))}</span>
-          <div class="report-project-progress" tabindex="0" role="img" aria-label="${esc(progressTooltip)}" data-report-project-tooltip="${esc(progressTooltip)}">
-            ${row.total <= 10
-              ? `<span class="report-project-pips">${Array.from({ length: row.total }, (_, index) => `<i${index < row.done ? ' class="is-done"' : ''}></i>`).join('')}</span>`
-              : `<span class="report-project-track"><span style="--bar-width:${percentage}%"></span></span>`}
-            <span class="report-project-count num">${row.done} / ${row.total}</span>
-          </div>
-          <span class="report-project-work num${row.workedSeconds ? '' : ' is-empty'}">${row.workedSeconds ? fmtShort(row.workedSeconds) : '—'}</span>
-        </div>`;
-      }).join('')
-      : `<div class="report-empty">${translateText('report.noTodoPerformance')}</div>`;
-    mount.innerHTML = `<div class="report-status">
-      <div class="report-status-overview">
-        <div class="report-status-rate"><strong class="num">${completionRate}</strong><span class="cap">${translateText('report.completionRate')}</span></div>
-        <div class="report-status-copy">
-          <span class="cap">${translateText('report.workspaceStatus')}</span>
-          <strong class="report-status-label report-status-${statusItem.tone}">${statusLabel}</strong>
+  }
+
+  /** 專案狀況只列還有未完成 Todo 的專案；全部完成的收成一行，點了才展開 */
+  function reportProjectsMarkup({ open, completed }) {
+    if (!open.length && !completed.length) return '';
+    const row = (metric) => {
+      const project = metric.projectId && getState().projects.find((item) => item.id === metric.projectId);
+      const label = project ? pathOf(getState().projects, project.id).join(' / ') : translateText('todo.unclassified');
+      const percentage = Math.round(metric.completionRate * 100);
+      const title = metric.longCycle ? `${label} · ${translateText('report.projectStatus.longCycle')}` : label;
+      return `<div class="report-project-row" title="${esc(title)}">
+        <div class="report-project-name">
+          <span class="swatch report-project-color" style="--project-color:${reportProjectColor(metric.projectId)}" aria-hidden="true"></span>
+          <span class="ellipsis">${esc(label)}</span>
+          ${metric.overdue ? `<span class="badge overdue">${translateText('report.projectStatus.overdue')}</span>` : ''}
         </div>
-      </div>
-      <div class="report-status-side">
-        <span class="report-status-detail">${statusDetail}</span>
-        <div class="report-status-metrics" aria-label="${esc(translateText('report.todoHealth'))}">${statusMetrics}</div>
-      </div>
-      ${todoProgressBar}
-    </div>
-    ${attentionMarkup}
-    ${reportEstimateMarkup(tasks, from, to)}
-    <section class="report-projects" aria-label="${esc(translateText('report.projectStatus'))}">
-      <div class="report-section-heading"><strong>${translateText('report.projectStatus')}</strong><span class="cap">${translateText('report.projectStatusHint')}</span></div>
-      <div class="report-project-list">${projectMarkup}</div>
-    </section>
-    `;
+        <span class="report-project-track" aria-hidden="true"><span style="--bar-width:${percentage}%"></span></span>
+        <span class="report-project-count num">${metric.done} / ${metric.total}</span>
+        ${metric.workedSeconds ? `<span class="report-project-work num">${fmtShort(metric.workedSeconds)}</span>` : ''}
+      </div>`;
+    };
+    const completedLabel = translateText(open.length ? 'report.otherProjectsDone' : 'report.allProjectsDone', { count: completed.length });
+    return `<section class="report-projects" aria-label="${esc(translateText('report.projectStatus'))}">
+      <h3 class="report-section-heading">${translateText('report.projectStatus')}</h3>
+      ${open.map(row).join('')}
+      ${completed.length ? `<details class="report-projects-done"><summary>${completedLabel}</summary>${completed.map(row).join('')}</details>` : ''}
+    </section>`;
   }
 
   function todoTrackerDateTime(value) {

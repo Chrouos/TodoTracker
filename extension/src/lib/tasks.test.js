@@ -264,11 +264,12 @@ test('attention level is danger for overdue or urgent, warning for due today or 
   const overdue = { isLate: true, dueDelta: -2 };
   const today = { isLate: false, dueDelta: 0 };
   assert.equal(attentionLevel({ status: 'open', priority: 'normal' }, none), '');
-  assert.equal(attentionLevel({ status: 'open', priority: 'normal' }, overdue), 'danger');
+  assert.equal(attentionLevel({ status: 'open', priority: 'normal' }, overdue), 'overdue');
   assert.equal(attentionLevel({ status: 'open', priority: 'urgent' }, none), 'danger');
   assert.equal(attentionLevel({ status: 'open', priority: 'urgent' }, today), 'danger');
   assert.equal(attentionLevel({ status: 'open', priority: 'high' }, none), 'warning');
   assert.equal(attentionLevel({ status: 'open', priority: 'normal' }, today), 'warning');
-  assert.equal(attentionLevel({ status: 'open', priority: 'high' }, overdue), 'danger');
+  assert.equal(attentionLevel({ status: 'open', priority: 'high' }, overdue), 'overdue');
+  assert.equal(attentionLevel({ status: 'open', priority: 'urgent' }, overdue), 'overdue');
   assert.equal(attentionLevel({ status: 'done', priority: 'urgent' }, overdue), '');
 });

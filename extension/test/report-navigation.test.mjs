@@ -3,19 +3,8 @@ import test from 'node:test';
 import {
   clearReportFocus,
   hasReportFocus,
-  reportActionTarget,
   setReportFocus,
 } from '../src/lib/report-navigation.js';
-
-test('reportActionTarget routes entry issues to records and overdue todos to todos', () => {
-  assert.deepEqual(reportActionTarget('unclassified'), { tab: 'entries', type: 'entry' });
-  assert.deepEqual(reportActionTarget('overdue'), { tab: 'todos', type: 'todo' });
-});
-
-test('reportActionTarget leaves clear states without a navigation target', () => {
-  assert.equal(reportActionTarget('clear'), null);
-  assert.equal(reportActionTarget('unknown'), null);
-});
 
 test('report focus keeps one target and clears it for ordinary navigation', () => {
   const empty = { entryId: null, todoId: null };

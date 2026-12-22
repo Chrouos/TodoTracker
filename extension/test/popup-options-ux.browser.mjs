@@ -1571,6 +1571,7 @@ const attentionSeed = () => {
   storage.tasks = [
     { ...base, id: 'normal', title: 'Normal' },
     { ...base, id: 'late', title: 'Late', dueDate: day(-4) },
+    { ...base, id: 'urgent', title: 'Urgent', priority: 'urgent' },
     { ...base, id: 'today', title: 'Today', dueDate: day(0), dueTime: '11:00' },
     { ...base, id: 'child', title: 'Child', parentId: 'normal' },
     { ...base, id: 'done', title: 'Done', status: 'done', priority: 'urgent', dueDate: day(-9), completedAt: ago(60) },
@@ -1584,7 +1585,7 @@ test('options: Todo rows that need attention stand out from normal ones', async 
   const look = (id) => page.locator(`#todoList [data-todo-id="${id}"]`).evaluate((row) => {
     const tag = row.querySelector('.badge');
     return {
-      row: getComputedStyle(row).backgroundColor,
+      row: getComputedStyle(row, '::before').backgroundColor,
       bar: getComputedStyle(row.querySelector('.todo-attention')).backgroundColor,
       tag: tag && getComputedStyle(tag).backgroundColor,
       title: Math.round(row.querySelector('.todo-title').getBoundingClientRect().left),
@@ -1592,9 +1593,10 @@ test('options: Todo rows that need attention stand out from normal ones', async 
       duration: row.querySelector('.activity-duration')?.textContent ?? null,
     };
   });
-  const [normal, late, today, child, done] = await Promise.all(['normal', 'late', 'today', 'child', 'done'].map(look));
+  const [normal, late, urgent, today, child, done] = await Promise.all(['normal', 'late', 'urgent', 'today', 'child', 'done'].map(look));
   assert.notEqual(late.row, normal.row, 'an overdue row is tinted');
   assert.equal(today.row, normal.row, 'due today only gets a bar');
+  assert.deepEqual([urgent.row, urgent.bar, urgent.tag], [normal.row, late.bar, late.tag], 'urgent but not overdue keeps the red bar and tag without the tint');
   assert.equal(new Set([normal.bar, late.bar, today.bar]).size, 3);
   assert.equal(normal.tag, null);
   assert.notEqual(late.tag, today.tag);
@@ -1607,6 +1609,33 @@ test('options: Todo rows that need attention stand out from normal ones', async 
   assert.equal(normal.duration, null, 'no placeholder when nothing was worked');
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('options: the overdue tint covers the title only, however long the note is', async () => {
+  for (const width of [1280, 420]) {
+    const storage = attentionSeed();
+    const late = storage.tasks.find((task) => task.id === 'late');
+    storage.tasks.push(
+      { ...late, id: 'late-short', title: 'Late short', notes: 'One line' },
+      { ...late, id: 'late-long', title: 'Late long', notes: Array.from({ length: 60 }, (_, i) => `- line ${i}`).join('\n') },
+    );
+    const { context, page, errors } = await open(`${OPTIONS}#todos`, storage, { width, height: 860 });
+    const red = (id) => page.locator(`#todoList [data-todo-id="${id}"]`).evaluate((row) => ({
+      tint: getComputedStyle(row, '::before').height,
+      bar: row.querySelector('.todo-attention').getBoundingClientRect().height,
+      row: row.getBoundingClientRect().height,
+    }));
+    const plain = await red('late');
+    const short = await red('late-short');
+    await page.locator('[data-todo-id="late-long"] [data-markdown-toggle]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-todo-id="late-long"] [data-markdown-content]').getAnimations().length);
+    const long = await red('late-long');
+    assert.ok(Number.parseFloat(plain.tint) > 40 && long.row > plain.row + 500, JSON.stringify({ plain, long }));
+    assert.deepEqual([short.tint, long.tint], [plain.tint, plain.tint], `${width}px`);
+    assert.deepEqual([short.bar, long.bar], [plain.bar, plain.bar], `${width}px`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });
 
 test('options: the report says each due date once and keeps the date in the tooltip', async () => {

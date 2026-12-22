@@ -127,8 +127,9 @@ export function renderBlocks(blocks, options = {}) {
   return blocks.map((block, index) => renderBlock(block, options, [index])).join('');
 }
 
-export function shouldShowMarkdownToggle(text, scrollHeight, collapsedHeight) {
-  return String(text ?? '').trim().length > 120 && scrollHeight > collapsedHeight + 24;
+/** 只多出一行左右就直接全部顯示，不必收合 */
+export function shouldShowMarkdownToggle(scrollHeight, collapsedHeight) {
+  return scrollHeight > collapsedHeight + 24;
 }
 
 function renderBlock(block, options, path) {

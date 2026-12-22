@@ -376,7 +376,7 @@ test('all time: the share matches the KPI while the chart is labelled as the las
   await context.close();
 });
 
-test('workspace status keeps its text on one line above the full-width progress bar', async () => {
+test('workspace status leads with completion on one line above the full-width progress bar', async () => {
   const { context, page, errors } = await open(seed());
   await page.locator('[data-collapse="rep-insights"]').click();
   const box = await page.locator('.report-status').evaluate((status) => {
@@ -385,13 +385,14 @@ test('workspace status keeps its text on one line above the full-width progress 
       statusWidth: status.getBoundingClientRect().width,
       barWidth: rect('.report-status-bar').width,
       barTop: rect('.report-status-bar').top,
-      overviewBottom: rect('.report-status-overview').bottom,
-      labelHeight: rect('.report-status-label').height,
-      labelWidth: rect('.report-status-label').width,
+      rateBottom: rect('.report-status-rate').bottom,
+      rateHeight: rect('.report-status-rate').height,
     };
   });
-  assert.ok(box.labelWidth > box.labelHeight, `status label should not wrap into a vertical column: ${JSON.stringify(box)}`);
-  assert.ok(box.barTop >= box.overviewBottom, 'the bar should sit below the status text');
+  assert.ok(box.rateHeight < 50, `the completion line should not wrap: ${JSON.stringify(box)}`);
+  assert.match(await page.locator('.report-status-rate').textContent(), /^0% 已完成 · 0 \/ 1$/);
+  assert.equal(await page.locator('.report-status-counts').textContent(), '待辦 1', 'zero counts are left out');
+  assert.ok(box.barTop >= box.rateBottom, 'the bar should sit below the status text');
   assert.ok(box.barWidth > box.statusWidth * 0.8, 'the bar should span the panel');
   assert.deepEqual(errors, []);
   await context.close();
@@ -430,8 +431,56 @@ test('work without a Todo or notes is not reported as a problem', async () => {
   await page.locator('[data-collapse="rep-insights"]').click();
   const insights = await page.locator('#reportInsights').textContent();
   assert.doesNotMatch(insights, /未綁定|未填寫/);
-  assert.equal(await page.locator('.report-status-label.report-status-success').count(), 1, 'nothing here needs attention');
+  assert.equal(insights.trim(), '目前沒有 Todo', 'nothing here needs attention, and one line says there are no Todos');
   assert.equal(await page.locator('.report-attention').count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('project status lists unfinished projects first and folds completed ones into one line', async () => {
+  const storage = seed();
+  const task = (id, projectId, extra = {}) => ({ id, title: id, projectId, status: 'todo', priority: 'normal', openedAt: daysAgo(40).toISOString(), createdAt: daysAgo(40).toISOString(), sortOrder: 1, ...extra });
+  const done = { status: 'done', completedAt: daysAgo(10).toISOString() };
+  storage.projects.push({ id: 'c', name: 'Gamma', color: '#2f8f5b', notes: [] }, { id: 'd', name: 'Delta', color: '#7a5bd6', notes: [] });
+  storage.tasks = [
+    task('a1', 'a', done), task('a2', 'a'), task('a3', 'a'), task('a4', 'a'),
+    task('b1', 'b', done), task('b2', 'b', { dueDate: dayKey(daysAgo(2)) }),
+    task('c1', 'c', done), task('d1', 'd', done),
+  ];
+  const { context, page, errors } = await open(storage);
+  await pickRange(page, 'all');
+  await page.locator('[data-collapse="rep-insights"]').click();
+  const visibleNames = () => page.locator('.report-project-row').evaluateAll((rows) => rows.filter((row) => row.checkVisibility()).map((row) => row.querySelector('.ellipsis').textContent));
+  assert.deepEqual(await visibleNames(), ['Beta', 'Alpha'], 'the overdue project comes first and completed ones are folded');
+  const rows = page.locator('.report-project-row');
+  assert.equal(await rows.nth(0).locator('.badge.overdue').textContent(), '逾期');
+  assert.equal(await rows.nth(1).locator('.badge').count(), 0);
+  assert.match(await rows.nth(1).getAttribute('title'), /週期偏長/);
+
+  const summary = page.locator('.report-projects-done > summary');
+  assert.equal(await summary.textContent(), '另有 2 個專案已全部完成');
+  await summary.press('Enter');
+  await page.waitForFunction(() => [...document.querySelectorAll('.report-project-row')].every((row) => row.checkVisibility()));
+  assert.deepEqual((await visibleNames()).slice(2).sort(), ['Delta', 'Gamma']);
+  assert.doesNotMatch(await page.locator('#reportInsights').innerText(), /週期偏長/);
+  assert.equal(await page.locator('.report-projects-done [title*="週期偏長"]').count(), 0, 'a completed project is not marked slow');
+  assert.equal(await page.locator('.report-project-work').count(), 2, 'hours only show where there are some');
+
+  // 未分類的紀錄仍可點過去
+  await page.locator('.report-attention [data-report-entry-id="older-none"]').click();
+  await page.locator('#entryList [data-entry-id="older-none"].report-focus').waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('when every Todo is done, project status is a single line', async () => {
+  const storage = seed();
+  Object.assign(storage.tasks[0], { status: 'done', completedAt: daysAgo(1).toISOString() });
+  const { context, page, errors } = await open(storage);
+  await page.locator('[data-collapse="rep-insights"]').click();
+  assert.equal(await page.locator('.report-status-counts').count(), 0);
+  assert.equal(await page.locator('.report-projects-done > summary').textContent(), '1 個專案已完成');
+  assert.equal(await page.locator('.report-projects > .report-project-row').count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
 });

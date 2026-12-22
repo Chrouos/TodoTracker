@@ -59,27 +59,14 @@ export function buildReportQuality(entries, tasks, today) {
     }
   }
 
-  const overdueTaskIds = tasks
-    .filter((task) => task.status !== 'done' && task.status !== 'archived' && task.dueDate && task.dueDate < today)
-    .map((task) => task.id);
+  const overdueTodoCount = tasks
+    .filter((task) => task.status !== 'done' && task.status !== 'archived' && task.dueDate && task.dueDate < today).length;
 
   return {
     unclassifiedSeconds,
-    overdueTodoCount: overdueTaskIds.length,
-    overdueTaskIds,
+    overdueTodoCount,
     unclassifiedEntryIds,
   };
-}
-
-export function buildReportActionItems(quality) {
-  const items = [];
-  if (quality.overdueTodoCount > 0) {
-    items.push({ kind: 'overdue', tone: 'danger', label: '逾期 Todo', value: quality.overdueTodoCount });
-  }
-  if (quality.unclassifiedSeconds > 0) {
-    items.push({ kind: 'unclassified', tone: 'warning', label: '未分類工時', value: quality.unclassifiedSeconds });
-  }
-  return items.length ? items : [{ kind: 'clear', tone: 'success', label: '目前沒有待處理項目', value: 0 }];
 }
 
 export function buildWorkspaceTodoProgress(metrics) {
@@ -89,35 +76,16 @@ export function buildWorkspaceTodoProgress(metrics) {
   }), { done: 0, total: 0 });
 }
 
-export function buildProjectHealthRows(metrics, limit = 8) {
+/** 專案狀況：還有未完成 Todo 的專案（逾期多的在前），和已全部完成的專案；沒有 Todo 的不列 */
+export function buildProjectStatus(metrics) {
   const weekMs = 7 * 86400000;
-  return metrics
-    .map((metric) => {
-      const remaining = Math.max(0, metric.total - metric.done);
-      let status = '進行中';
-      let tone = 'muted';
-      let riskScore = 100;
-      if (metric.overdue > 0) {
-        status = '逾期';
-        tone = 'danger';
-        riskScore = 4000 + metric.overdue;
-      } else if (metric.total > 1 && metric.completionRate < 0.5) {
-        status = '進度偏低';
-        tone = 'warning';
-        riskScore = 3000 + Math.round((1 - metric.completionRate) * 100);
-      } else if (metric.averageLeadMs !== null && metric.averageLeadMs >= weekMs) {
-        status = '週期偏長';
-        tone = 'warning';
-        riskScore = 2000 + Math.round(metric.averageLeadMs / weekMs);
-      } else if (metric.total > 0 && metric.done === metric.total) {
-        status = '已完成';
-        tone = 'success';
-        riskScore = 0;
-      }
-      return { ...metric, remaining, status, tone, riskScore };
-    })
-    .sort((a, b) => b.riskScore - a.riskScore || b.workedSeconds - a.workedSeconds || b.total - a.total)
-    .slice(0, limit);
+  const remaining = (metric) => metric.total - metric.done;
+  return {
+    open: metrics.filter((metric) => remaining(metric) > 0)
+      .map((metric) => ({ ...metric, longCycle: (metric.averageLeadMs ?? 0) >= weekMs }))
+      .sort((a, b) => b.overdue - a.overdue || remaining(b) - remaining(a)),
+    completed: metrics.filter((metric) => metric.total > 0 && remaining(metric) === 0),
+  };
 }
 
 export function buildProjectTaskMetrics(tasks, entries, today) {

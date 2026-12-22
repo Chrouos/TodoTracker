@@ -178,13 +178,10 @@ assert.match(options, /dueTodoAlerts/, 'Report should derive a compact list of u
 assert.match(options, /data-report-task-id/, 'Due Todo alerts should link directly to Todo items');
 assert.match(options, /if \(!visible\.length\) \{\s*mount\.innerHTML = '';/, 'Report should hide the due alert region when there is nothing to remind');
 assert.match(options, /buildWorkspaceTodoProgress/, 'Workspace status should derive its Todo completion progress');
-assert.match(options, /report-status-metrics/, 'Workspace status should show compact Todo completion metrics');
 assert.match(options, /report-status-rate/, 'Workspace status should lead with the Todo completion rate');
 assert.match(options, /report-status-bar/, 'Workspace status should show Todo progress as a bar');
 assert.doesNotMatch(html, /id="todoHealth"|data-collapse="rep-health"/, 'Report should not render a separate Todo health section');
 assert.doesNotMatch(options, /renderTodoHealth\(|todoHealthSelectedStatus/, 'Todo health should not render as a separate chart');
-assert.match(options, /report-status-metrics/, 'Workspace status should contain the compact Todo summary');
-assert.match(css, /\.report-status-metrics\s*\{/, 'Compact Todo summary should have a dedicated layout style');
 assert.match(css, /\.report-status-rate strong\s*\{[^}]*font-size:\s*30px/s, 'Todo completion rate should be large enough to read');
 assert.match(css, /#p-report h2\.sec\s*\{/, 'Report section headings should share one typography rule');
 assert.match(options, /function clearFocusedReportTarget\(\)/,
@@ -218,25 +215,16 @@ assert.match(options, /trend-detail-project-chart/, 'Project detail should rende
 assert.doesNotMatch(options, /trend-detail-entry/, 'Project detail should not render individual work records');
 assert.match(options, /buildReportQuality/, 'Report should render data quality metrics');
 assert.match(options, /buildProjectTaskMetrics/, 'Report should render project Todo performance metrics');
-assert.match(options, /buildProjectHealthRows/, 'Report should sort project status by attention');
-assert.match(options, /buildReportActionItems/, 'Report should render actionable data quality items');
-assert.match(options, /reportActionTarget/, 'Report action items should expose navigation targets');
+assert.match(options, /buildProjectStatus/, 'Report should set unfinished projects apart from completed ones');
 assert.match(options, /data-report-entry-id/, 'Report should expose a direct target for work records');
 assert.match(options, /data-report-task-id/, 'Report should expose a direct target for Todo items');
-assert.match(options, /translateText\('report\.attention'\)/, 'Report should show actionable attention items');
-assert.doesNotMatch(options, /report\.attentionHint/, 'Report attention should not show a redundant instruction hint');
-assert.match(options, /const attentionMarkup = !attentionItems\.length \? ''/, 'Report should hide the attention section when there are no actionable items');
-assert.match(options, /attentionItems = actionItems\.filter\(\(item\) => !\['overdue', 'clear'\]/, 'Overdue Todos should only be listed in the due alerts');
 assert.match(options, /translateText\('report\.projectStatus'\)/, 'Report should show a scannable project status list');
 assert.match(options, /projectTrendDetail/, 'Report should have an expandable project detail panel');
-assert.match(css, /\.report-action-grid\s*\{/, 'Report should group actionable items in a compact grid');
 assert.match(css, /\.report-due-alerts\s*\{/, 'Report due alerts should have a dedicated compact style');
 assert.match(css, /\.report-due-alert\s*\{[^}]*border:\s*0;[^}]*border-top:\s*1px\s+solid/s, 'Due alert rows should use separators instead of individual boxes');
 assert.match(css, /\.report-due-alert\s*\{[^}]*height:\s*auto;[^}]*min-height:\s*36px;[^}]*line-height:\s*1\.4/s, 'Due alert rows should stay compact on one line so the charts appear sooner');
 assert.match(css, /\.report-project-row\s*\{/, 'Report should render projects as scannable status rows');
-assert.match(options, /data-report-project-tooltip/, 'Project progress bars should expose Todo summary tooltips');
-assert.match(options, /class="report-project-color"/, 'Project status rows should expose a project color marker');
-assert.match(css, /\.report-project-progress::after\s*\{/, 'Project progress bars should render a hover summary');
+assert.match(options, /class="swatch report-project-color"/, 'Project status rows should expose a project color marker');
 assert.match(css, /\.report-project-color\s*\{/, 'Project status rows should style the project color marker');
 assert.match(css, /\.trend-detail-project-chart\s*\{/, 'Project detail chart should have dedicated styles');
 assert.match(css, /\.trend-detail-project-bar\s*\{[^}]*width:\s*var\(--bar-width\)/s,
@@ -247,18 +235,8 @@ assert.match(css, /\.kpi \.num\s*\{[^}]*white-space:\s*nowrap/s,
   'Report KPI durations should stay on one line');
 assert.doesNotMatch(options, /const metricRows\s*=|report-details-collapse|report\.averageCycle/, 'Report should not render the duplicate full project report');
 assert.doesNotMatch(css, /\.report-details-collapse\s*>\s*summary/, 'Report should not keep the duplicate full project report styles');
-assert.match(css, /\.report-section-heading\s*\{[^}]*min-width:\s*0[^}]*flex-wrap:\s*wrap/s,
-  'Report attention headings should wrap within narrow containers');
-assert.match(css, /\.report-action\s*\{[^}]*min-width:\s*0[^}]*overflow-wrap:\s*anywhere/s,
-  'Report action cards should contain long content');
-assert.match(css, /\.report-action-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*220px\),\s*1fr\)\)/s,
-  'Report action cards should use the available width when there are fewer items');
-assert.match(css, /\.report-action-details\s*\{[^}]*min-width:\s*0[^}]*overflow-wrap:\s*anywhere/s,
-  'Report action details should be allowed to shrink and wrap');
-assert.match(css, /\.report-action-detail\s*\{[^}]*white-space:\s*normal/s,
-  'Report action detail buttons should override the global nowrap rule');
-assert.match(css, /@media \(max-width: 720px\)[\s\S]*?\.report-action-grid\s*\{[^}]*grid-template-columns:\s*1fr/s,
-  'Report action cards should stack on narrow screens');
+assert.match(css, /\.report-line\s*\{[^}]*border-top:\s*1px\s+solid[^}]*white-space:\s*normal/s,
+  'Report detail rows should be hairline rows that wrap long content');
 assert.match(css, /@media \(max-width: 720px\)[\s\S]*?\.report-project-row\s*\{[^}]*grid-template-columns:/s,
   'Report project rows should reflow on narrow screens');
 assert.doesNotMatch(options, /groups\.length\s*<=\s*7/, 'Calendar should remain available for ranges longer than one week');

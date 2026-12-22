@@ -114,7 +114,7 @@ function markdownPreviewIsLong(preview, alwaysExpanded = false) {
   const collapsedHeight = Number.parseFloat(
     getComputedStyle(preview).getPropertyValue('--markdown-preview-collapsed-height'),
   );
-  return shouldShowMarkdownToggle(content.textContent, content.scrollHeight, collapsedHeight);
+  return shouldShowMarkdownToggle(content.scrollHeight, collapsedHeight);
 }
 
 /** 只寫 DOM：依量好的結果加上或拿掉展開按鈕 */
@@ -123,7 +123,7 @@ function applyMarkdownPreviewLength(preview, isLong, preserveExpanded = false) {
   preview.classList.toggle('is-collapsible', isLong);
   let button = preview.querySelector('[data-markdown-toggle]');
   if (isLong && !button) {
-    preview.insertAdjacentHTML('afterbegin', `<button type="button" class="btn-sm markdown-toggle markdown-toggle-top" data-markdown-toggle aria-expanded="false">${esc(translateText('entry.expandAll'))}</button>`);
+    preview.insertAdjacentHTML('beforeend', `<button type="button" class="btn-sm markdown-toggle" data-markdown-toggle aria-expanded="false">${esc(translateText('entry.expandAll'))}</button>`);
     button = preview.querySelector('[data-markdown-toggle]');
   } else if (!isLong && button) {
     button.remove();
@@ -168,6 +168,9 @@ document.addEventListener('click', (event) => {
   transitionHeight(preview.querySelector('[data-markdown-content]'), () => {
     setMarkdownPreviewExpanded(preview, expanded);
   });
+  // 按鈕在內容後面：收合長筆記時，那一列的開頭多半已經捲出畫面
+  const row = preview.closest('.row-item') || preview;
+  if (!expanded && row.getBoundingClientRect().top < 0) row.scrollIntoView({ block: 'start' });
 });
 
 let currentLocale = 'zh-TW';

@@ -198,8 +198,9 @@ test('long entry previews transition back to their collapsed height', async () =
   const expandedHeight = (await content.boundingBox()).height;
   assert.ok(expandedHeight > collapsedHeight);
 
-  await toggle.click();
   const heights = await content.evaluate(async (element) => {
+    // 在同一次呼叫裡點擊，才不會等到 180ms 的過場已經結束
+    element.parentElement.querySelector('[data-markdown-toggle]').click();
     const [animation] = element.getAnimations();
     const start = element.getBoundingClientRect().height;
     animation.currentTime = 90;
@@ -211,6 +212,69 @@ test('long entry previews transition back to their collapsed height', async () =
   assert.equal(heights.end, collapsedHeight);
   await context.close();
 });
+
+const TABLE_NOTE = `# Findings\n\n${'Some words before the table. '.repeat(3)}\n\n## Input\n\n| Field | Use |\n| --- | --- |\n${Array.from({ length: 12 }, (_, i) => `| field ${i} | use ${i} |`).join('\n')}`;
+const CODE_NOTE = `\`\`\`json\n{ "text": "${'long value '.repeat(40)}" }\n${Array.from({ length: 20 }, (_, i) => `// ${i}`).join('\n')}\n\`\`\`\n\n# Source`;
+const SPARSE_NOTE = Array.from({ length: 14 }, (_, i) => `- ${i}`).join('\n');
+for (const [tab, list, row] of [['todos', '#todoList', 'data-todo-id'], ['entries', '#entryList', 'data-entry-id']]) {
+  test(`${tab}: long notes collapse to a short faded preview with the control below, short notes show whole`, async () => {
+    const storage = seed();
+    const notes = { table: TABLE_NOTE, code: CODE_NOTE, sparse: SPARSE_NOTE, short: '# Heading\n\nOne line' };
+    if (tab === 'todos') storage.tasks = Object.entries(notes).map(([id, text], i) => ({ id, title: id, projectId: null, status: 'todo', priority: 'normal', notes: text, openedAt: ago(60), createdAt: ago(60), sortOrder: i }));
+    else storage.entries = Object.entries(notes).map(([id, text], i) => entry(id, text, 10 + i * 10));
+    const { context, page, errors } = await open(storage);
+    await page.locator(`[data-tab="${tab}"]`).click();
+    const look = (id) => page.locator(`${list} [${row}="${id}"]`).evaluate((node) => {
+      const content = node.querySelector('[data-markdown-content]');
+      const toggle = node.querySelector('[data-markdown-toggle]');
+      const title = getComputedStyle(node.querySelector('.todo-title-text, .main > .ellipsis'));
+      return {
+        height: content.getBoundingClientRect().height,
+        clipped: content.scrollHeight > content.clientHeight + 1,
+        faded: getComputedStyle(content).maskImage !== 'none',
+        toggleBelow: toggle && toggle.getBoundingClientRect().top >= content.getBoundingClientRect().bottom,
+        expanded: toggle?.getAttribute('aria-expanded') ?? null,
+        titleSize: Number.parseFloat(title.fontSize),
+        titleWeight: Number(title.fontWeight),
+        headings: [...content.querySelectorAll('h1, h2')].map((heading) => Number.parseFloat(getComputedStyle(heading).fontSize)),
+        sideways: [...content.querySelectorAll('pre')].some((pre) => pre.scrollWidth > pre.clientWidth),
+        rowTop: node.getBoundingClientRect().top,
+      };
+    });
+    const settle = () => page.waitForFunction(() => !document.getAnimations().some((animation) => animation.effect?.target?.matches?.('[data-markdown-content]')));
+
+    const short = await look('short');
+    assert.deepEqual([short.expanded, short.faded, short.clipped], [null, false, false], 'a short note shows whole');
+    assert.ok(short.headings[0] < short.titleSize, 'a note heading is smaller than the row title');
+
+    for (const id of ['table', 'code', 'sparse']) {
+      const collapsed = await look(id);
+      assert.ok(collapsed.height >= 80 && collapsed.height <= 115, `${id} is about five lines: ${collapsed.height}`);
+      assert.deepEqual([collapsed.clipped, collapsed.faded, collapsed.toggleBelow, collapsed.expanded, collapsed.sideways], [true, true, true, 'false', false], id);
+      assert.ok(collapsed.titleWeight >= 700 && collapsed.headings.every((size) => size < collapsed.titleSize), JSON.stringify(collapsed));
+
+      const toggle = page.locator(`${list} [${row}="${id}"] [data-markdown-toggle]`);
+      await toggle.press('Enter');
+      await settle();
+      const expanded = await look(id);
+      assert.deepEqual([expanded.clipped, expanded.faded, expanded.toggleBelow, expanded.expanded], [false, false, true, 'true'], id);
+      assert.ok(expanded.height > collapsed.height + 50 && expanded.headings.every((size) => size <= expanded.titleSize), JSON.stringify(expanded));
+      if (id === 'code') assert.equal(expanded.sideways, true, 'long code lines scroll once expanded');
+
+      // 捲到內容底部再收合，那一列要留在畫面內
+      await page.setViewportSize({ width: 1200, height: 240 });
+      await toggle.scrollIntoViewIfNeeded();
+      await toggle.press('Enter');
+      await settle();
+      const again = await look(id);
+      assert.equal(again.height, collapsed.height);
+      assert.ok(again.rowTop >= -1 && again.rowTop < 240, `${id} row stays in view: ${again.rowTop}`);
+      await page.setViewportSize({ width: 1200, height: 800 });
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+}
 
 test('entry actions stay visible with long notes in preview and edit mode', async () => {
   const storage = seed();

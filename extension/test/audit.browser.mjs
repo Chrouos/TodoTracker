@@ -35,6 +35,7 @@ function seed() {
     task('sub', '子任務', { parentId: 'today' }),
     task('done', '已完成', { status: 'done', completedAt: at(-1, 18) }),
     task('lost', '指到不存在專案', { projectId: 'deleted' }),
+    task('closed', '已結案專案的工作', { projectId: 'orphan', status: 'done', completedAt: at(-1, 18) }),
   ];
   const entry = (id, start, end, extra = {}) => ({ id, clientEntryId: id, projectId: 'front', taskId: null, description: id, notes: '', tagIds: [], startedAt: start, endedAt: end, createdAt: start, updatedAt: end, deletedAt: null, ...extra });
   const entries = [
@@ -172,15 +173,17 @@ async function axeSerious(page) {
 }
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`the tag and Todo Tracker report sections have no serious accessibility problems when opened (${colorScheme})`, async () => {
+  test(`the folded report sections have no serious accessibility problems when opened (${colorScheme})`, async () => {
     const { page, problems } = await visit('options/options.html', { tab: 'report', colorScheme });
     // 展開狀態會記住，light 打開過的 dark 就不用再點
-    for (const id of ['rep-tags', 'rep-tracker']) {
+    for (const id of ['rep-tags', 'rep-tracker', 'rep-insights']) {
       const heading = page.locator(`[data-collapse="${id}"]`);
       if (await heading.getAttribute('aria-expanded') === 'false') await heading.click();
     }
     await page.locator('#tagShare').waitFor();
     await page.locator('#todoTrackerSection').waitFor();
+    await page.locator('.report-projects-done > summary').click();
+    await page.locator('.report-projects-done .report-project-row').first().waitFor();
     await page.waitForTimeout(400);
     assert.deepEqual(await axeSerious(page), []);
     assert.deepEqual(problems, []);

@@ -175,6 +175,8 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
                 ${urgentDue ? `<span class="badge${m.isLate ? ' overdue' : ' due-today'}">${dl}</span>` : ''}
               </div>
               <div class="sub todo-meta">${meta}</div>
+            </div>
+            ${t.notes || workEntries.length ? `<div class="todo-body">
               ${t.notes ? renderMarkdownPreview(t.notes, 'notes') : ''}
               ${workEntries.length ? `<details class="todo-worklog"><summary>${translateText('todo.workLog', { count: workEntries.length, duration: fmtHM(m.worked) })}</summary>
                 <div class="todo-worklog-list">${workEntries.map((entry) => `<div class="todo-worklog-row">
@@ -182,7 +184,7 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
                   <span class="grow">${esc(entry.description || translateText('common.noDescription'))}${entry.notes ? renderMarkdownPreview(entry.notes) : ''}</span>
                   <span class="num">${fmtHM(db.durationSec(entry))}</span>
                 </div>`).join('')}</div></details>` : ''}
-            </div>
+            </div>` : ''}
             ${todoDurationHtml(t, m)}
             <div class="act">
               ${done ? '' : `<button class="btn-sm" data-run="${t.id}" title="${translateText('todo.start')}">[&gt;]</button>`}

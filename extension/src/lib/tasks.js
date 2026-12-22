@@ -192,10 +192,11 @@ export function taskMetrics(task, entries) {
   };
 }
 
-/** 未完成的 Todo 有多需要注意：逾期或緊急是 danger，今天到期或高優先是 warning，其餘是空字串 */
+/** 未完成的 Todo 有多需要注意：逾期是 overdue，緊急是 danger，今天到期或高優先是 warning，其餘是空字串 */
 export function attentionLevel(task, metrics) {
   if (task.status === 'done') return '';
-  if (metrics.isLate || task.priority === 'urgent') return 'danger';
+  if (metrics.isLate) return 'overdue';
+  if (task.priority === 'urgent') return 'danger';
   if (metrics.dueDelta === 0 || task.priority === 'high') return 'warning';
   return '';
 }

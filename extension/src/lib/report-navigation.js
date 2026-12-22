@@ -1,5 +1,3 @@
-const ENTRY_ACTIONS = new Set(['unclassified']);
-
 function normalizedFocus(focus) {
   return {
     entryId: focus?.entryId || null,
@@ -19,12 +17,6 @@ export function setReportFocus(focus, type, id) {
 
 export function hasReportFocus(focus) {
   return Boolean(focus?.entryId || focus?.todoId);
-}
-
-export function reportActionTarget(kind) {
-  if (ENTRY_ACTIONS.has(kind)) return { tab: 'entries', type: 'entry' };
-  if (kind === 'overdue') return { tab: 'todos', type: 'todo' };
-  return null;
 }
 
 export const OPTIONS_TABS = ['report', 'timer', 'calendar', 'projects', 'todos', 'entries', 'settings'];

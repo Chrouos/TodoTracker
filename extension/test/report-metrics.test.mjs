@@ -5,9 +5,8 @@ import {
   overlapSeconds,
   buildReportQuality,
   buildProjectTaskMetrics,
-  buildReportActionItems,
   buildWorkspaceTodoProgress,
-  buildProjectHealthRows,
+  buildProjectStatus,
 } from '../src/lib/report-metrics.js';
 
 const entry = (overrides = {}) => ({
@@ -49,7 +48,6 @@ test('buildReportQuality counts unclassified work and overdue Todos', () => {
   assert.deepEqual(buildReportQuality(entries, tasks, '2026-08-21'), {
     unclassifiedSeconds: 900,
     overdueTodoCount: 2,
-    overdueTaskIds: ['t1', 't2'],
     unclassifiedEntryIds: ['unclassified'],
   });
 });
@@ -86,25 +84,6 @@ test('buildReportQuality keeps entry ids for actionable data issues', () => {
   assert.deepEqual(quality.unclassifiedEntryIds, ['unclassified']);
 });
 
-test('buildReportActionItems puts actionable data issues before informational ones', () => {
-  assert.deepEqual(buildReportActionItems({
-    overdueTodoCount: 2,
-    unclassifiedSeconds: 900,
-  }), [
-    { kind: 'overdue', tone: 'danger', label: '逾期 Todo', value: 2 },
-    { kind: 'unclassified', tone: 'warning', label: '未分類工時', value: 900 },
-  ]);
-});
-
-test('buildReportActionItems returns a clear state when there is nothing to fix', () => {
-  assert.deepEqual(buildReportActionItems({
-    overdueTodoCount: 0,
-    unclassifiedSeconds: 0,
-  }), [
-    { kind: 'clear', tone: 'success', label: '目前沒有待處理項目', value: 0 },
-  ]);
-});
-
 test('buildWorkspaceTodoProgress reflects Todo completion changes', () => {
   assert.deepEqual(buildWorkspaceTodoProgress([
     { total: 10, done: 9 },
@@ -116,23 +95,18 @@ test('buildWorkspaceTodoProgress reflects Todo completion changes', () => {
   ]), { done: 12, total: 14 });
 });
 
-test('buildProjectHealthRows sorts projects by attention before workload', () => {
+test('buildProjectStatus lists unfinished projects overdue first and sets completed ones apart', () => {
+  const week = 7 * 86400000;
   const metrics = [
-    { projectId: 'busy', total: 8, done: 7, completionRate: 0.875, overdue: 0, workedSeconds: 7200, averageLeadMs: 86400000 },
-    { projectId: 'late', total: 2, done: 1, completionRate: 0.5, overdue: 1, workedSeconds: 1800, averageLeadMs: 86400000 },
-    { projectId: 'slow', total: 4, done: 1, completionRate: 0.25, overdue: 0, workedSeconds: 3600, averageLeadMs: 8 * 86400000 },
+    { projectId: 'busy', total: 8, done: 7, overdue: 0, workedSeconds: 7200, averageLeadMs: 86400000 },
+    { projectId: 'finished', total: 3, done: 3, overdue: 0, workedSeconds: 5400, averageLeadMs: 9 * week },
+    { projectId: 'slow', total: 4, done: 1, overdue: 0, workedSeconds: 3600, averageLeadMs: week },
+    { projectId: 'late', total: 2, done: 1, overdue: 1, workedSeconds: 1800, averageLeadMs: null },
+    { projectId: 'hours-only', total: 0, done: 0, overdue: 0, workedSeconds: 900, averageLeadMs: null },
   ];
-
-  assert.deepEqual(buildProjectHealthRows(metrics).map((row) => ({
-    projectId: row.projectId,
-    status: row.status,
-    tone: row.tone,
-    remaining: row.remaining,
-  })), [
-    { projectId: 'late', status: '逾期', tone: 'danger', remaining: 1 },
-    { projectId: 'slow', status: '進度偏低', tone: 'warning', remaining: 3 },
-    { projectId: 'busy', status: '進行中', tone: 'muted', remaining: 1 },
-  ]);
+  const { open, completed } = buildProjectStatus(metrics);
+  assert.deepEqual(open.map((row) => [row.projectId, row.longCycle]), [['late', false], ['slow', true], ['busy', false]]);
+  assert.deepEqual(completed.map((row) => row.projectId), ['finished']);
 });
 
 test('dailyGoalProgress reports progress and caps the bar width', () => {

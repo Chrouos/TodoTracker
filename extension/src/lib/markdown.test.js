@@ -91,10 +91,9 @@ test('escapes table cells and pads short rows', () => {
   );
 });
 
-test('only shows the toggle when the note is textually and visually long', () => {
-  assert.equal(shouldShowMarkdownToggle('15:34 等待中', 240, 180), false);
-  assert.equal(shouldShowMarkdownToggle('x'.repeat(121), 240, 180), true);
-  assert.equal(shouldShowMarkdownToggle('x'.repeat(121), 200, 180), false);
+test('only shows the toggle when collapsing hides more than a line', () => {
+  assert.equal(shouldShowMarkdownToggle(240, 180), true);
+  assert.equal(shouldShowMarkdownToggle(200, 180), false);
 });
 
 test('renders escaped table pipes as cell content rather than delimiters', () => {
