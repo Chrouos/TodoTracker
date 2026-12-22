@@ -12,19 +12,45 @@ import { normalizeMarkdownEditorMode } from '../lib/markdown-editor.js';
 
 const $ = (id) => document.getElementById(id);
 
+/*
+ * 每個欄位對應一個設定；parse 是存檔前的整理。
+ * 有 off 的欄位旁邊多一個開關（id 加 On）：開關只是「值是不是 off」的樣子，不另外存。
+ */
+const FIELDS = [
+  { id: 'stLanguage', key: 'language', parse: normalizeLanguagePreference },
+  { id: 'stNotesEditor', key: 'notesEditor', parse: normalizeMarkdownEditorMode },
+  { id: 'stRound', key: 'roundToMin', parse: (value) => Number(value) || 0 },
+  { id: 'stIdle', key: 'idleThresholdMin', parse: (value) => Math.max(1, Number(value) || 15) },
+  { id: 'stGoal', key: 'dailyGoalHours', off: 0, parse: (value) => Math.max(0, Number(value) || 0) },
+  { id: 'stDigest', key: 'dailyDigestTime', off: '', parse: (value) => value },
+  { id: 'stLongTimer', key: 'longTimerHours', off: 0, parse: (value) => Math.min(24, Math.max(0, Number(value) || 0)) },
+];
+const hasSwitch = (field) => field.off !== undefined;
+
 export function createSettingsController({ getState, getLocale, load, showToast, initializeMarkdownEditors }) {
   const translateText = (key, variables) => translate(getLocale(), key, variables);
 
+  function renderField(field) {
+    const control = $(field.id);
+    const value = getState().settings[field.key];
+    if (hasSwitch(field)) {
+      const toggle = $(`${field.id}On`);
+      const box = control.closest('.set-value');
+      toggle.checked = Boolean(value);
+      if (!value && box.contains(document.activeElement)) toggle.focus();   // 輸入 0 關閉時，焦點跟著回到開關
+      box.hidden = !value;
+    }
+    // 正在輸入的欄位不蓋掉
+    if (control !== document.activeElement) control.value = String(field.parse(value ?? ''));
+  }
+
   function renderSettings() {
-    $('stIdle').value = getState().settings.idleThresholdMin;
-    $('stRound').value = String(getState().settings.roundToMin);
-    $('stGoal').value = getState().settings.dailyGoalHours;
-    $('stDigest').value = getState().settings.dailyDigestTime || '';
-    $('stLongTimer').value = getState().settings.longTimerHours;
+    $('stRound').querySelectorAll('option:not([data-i18n])').forEach((option) => {
+      option.textContent = translateText('settings.roundOption', { count: option.value });
+    });
+    FIELDS.forEach(renderField);
+    document.querySelector(`[name="stTheme"][value="${normalizeTheme(getState().settings.theme)}"]`).checked = true;
     renderNotificationStatus();
-    $('stNotesEditor').value = normalizeMarkdownEditorMode(getState().settings.notesEditor);
-    $('stLanguage').value = normalizeLanguagePreference(getState().settings.language);
-    $('stTheme').value = normalizeTheme(getState().settings.theme);
     initializeMarkdownEditors(getState().settings.notesEditor);
     renderShortcuts();
     renderBackupState();
@@ -39,8 +65,8 @@ export function createSettingsController({ getState, getLocale, load, showToast,
   async function renderStorageUsage() {
     const bytes = await Promise.resolve(chrome.storage.local.getBytesInUse?.(null)).catch(() => null);
     $('stStorageUsage').textContent = typeof bytes === 'number'
-      ? translateText('settings.storageUsage', { size: formatBytes(bytes) })
-      : '';
+      ? formatBytes(bytes)
+      : '—';
   }
 
   function renderBackupState() {
@@ -65,26 +91,61 @@ export function createSettingsController({ getState, getLocale, load, showToast,
     $('stShortcutsRow').hidden = !commands;
     if (!commands) return;
     const label = { 'toggle-timer': 'settings.shortcutToggle', _execute_action: 'settings.shortcutPopup', 'open-side-panel': 'settings.shortcutPanel' };
-    $('stShortcuts').textContent = commands
+    $('stShortcuts').replaceChildren(...commands
       .filter((command) => label[command.name])
-      .map((command) => `${translateText(label[command.name])} ${command.shortcut || translateText('settings.shortcutUnset')}`)
-      .join(' · ');
+      .map((command) => {
+        const item = document.createElement('span');
+        const key = document.createElement('kbd');
+        key.textContent = command.shortcut || translateText('settings.shortcutUnset');
+        item.append(translateText(label[command.name]), ' ', key);
+        return item;
+      }));
   }
   $('stShortcutsEdit').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
-  $('saveSettings').addEventListener('click', async () => {
-    await db.saveSettings({
-      idleThresholdMin: Math.max(1, Number($('stIdle').value) || 15),
-      roundToMin: Number($('stRound').value) || 0,
-      dailyGoalHours: Math.max(0, Number($('stGoal').value) || 0),
-      dailyDigestTime: $('stDigest').value || '',
-      longTimerHours: Math.min(24, Math.max(0, Number($('stLongTimer').value) || 0)),
-      notesEditor: normalizeMarkdownEditorMode($('stNotesEditor').value),
-      language: normalizeLanguagePreference($('stLanguage').value),
-      theme: normalizeTheme($('stTheme').value),
-    });
-    await load();
-    showToast(translate(getLocale(), 'settings.saved'));
-  });
+
+  /** 只存改到的欄位；連續改好幾個時，等最後一個存完再重畫，畫面才不會跳回舊值 */
+  let lastSave = 0;
+  let shownSave = 0;
+  const isSaving = () => shownSave !== lastSave;
+  async function save(patch) {
+    const id = ++lastSave;
+    try {
+      await db.saveSettings(patch);
+    } finally {
+      if (id === lastSave) { await load(); shownSave = id; }
+    }
+    if (id === lastSave) showToast(translateText('settings.saved'));
+  }
+
+  function saveField(field) {
+    const control = $(field.id);
+    // 清空不等於關閉（改時間時會先清掉一格），關閉要用開關或輸入 0；離開欄位就放回原值
+    if (hasSwitch(field) && control.value === '') { renderField(field); return; }
+    const value = field.parse(control.value);
+    if (control.value !== String(value)) control.value = String(value);
+    if (isSaving() || value !== getState().settings[field.key]) save({ [field.key]: value });
+  }
+
+  for (const field of FIELDS) {
+    const control = $(field.id);
+    if (control.type === 'time') {
+      // 打字時每一格都會觸發 change；中途的時間不能存，不然可能馬上發出一則摘要
+      let typing = null;
+      const commit = () => { clearTimeout(typing); saveField(field); };
+      control.addEventListener('change', () => { clearTimeout(typing); typing = setTimeout(commit, 800); });
+      control.addEventListener('blur', commit);
+    } else {
+      control.addEventListener('change', () => saveField(field));
+      // 輸入期間略過的更新，離開欄位時補上
+      control.addEventListener('blur', () => { if (!isSaving()) renderField(field); });
+    }
+    if (hasSwitch(field)) {
+      $(`${field.id}On`).addEventListener('change', (event) =>
+        save({ [field.key]: event.target.checked ? db.DEFAULT_SETTINGS[field.key] : field.off }));
+    }
+  }
+  document.querySelectorAll('[name="stTheme"]').forEach((radio) =>
+    radio.addEventListener('change', () => save({ theme: normalizeTheme(radio.value) })));
 
   /* ---------------- 通知 ---------------- */
   /** 系統關掉 Chrome 通知時提醒不會出現，先在設定頁講清楚 */
@@ -98,7 +159,7 @@ export function createSettingsController({ getState, getLocale, load, showToast,
     }
     chrome.notifications.getPermissionLevel((level) => {
       const denied = level === 'denied';
-      status.textContent = denied ? translateText('settings.notificationsDenied') : message;
+      status.textContent = denied ? translateText('settings.notificationsDenied') : message || translateText('settings.notificationsAllowed');
       status.classList.toggle('is-warning', denied);
     });
   }

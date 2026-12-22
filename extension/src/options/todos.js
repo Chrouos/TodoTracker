@@ -6,7 +6,7 @@ import * as db from '../lib/db.js';
 import { translate } from '../lib/i18n.js';
 import { fmtClock, fmtDate } from '../lib/time.js';
 import { flattenTree, indentLabel, pathOf } from '../lib/tree.js';
-import { compareTodoTasks, dueLabel, entriesForTask, estimateHoursInput, estimateMinutesFromHours, estimateProgress, flattenTodoTree, leadLabel, stampLabel, taskMetrics, withRunningEntry } from '../lib/tasks.js';
+import { attentionLevel, compareTodoTasks, dueLabel, entriesForTask, estimateHoursInput, estimateMinutesFromHours, estimateProgress, flattenTodoTree, leadLabel, stampLabel, taskMetrics, withRunningEntry } from '../lib/tasks.js';
 import { TODO_PRIORITIES, TODO_STATUSES, filterTasks, normalizePriority, normalizeStatus, priorityLabel, statusLabel, taskCountLabel } from '../lib/todo-filter.js';
 
 const $ = (id) => document.getElementById(id);
@@ -48,8 +48,9 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
   const taskSavedEntries = (task) => taskEntryGroups().saved.get(task.id) || [];
 
   function todoDurationHtml(task, metrics) {
-    const worked = metrics.worked ? fmtHM(metrics.worked) : '—';
     const progress = estimateProgress(task.estimateMinutes, metrics.worked);
+    if (!progress && !metrics.worked) return '';
+    const worked = metrics.worked ? fmtHM(metrics.worked) : '—';
     if (!progress) return `<span class="num activity-duration" title="${esc(translateText('entry.duration'))}">${worked}</span>`;
     const title = translateText('todo.estimateTitle', {
       worked: fmtHM(progress.workedSeconds), estimate: fmtHM(progress.estimateSeconds), percent: progress.percent,
@@ -150,27 +151,27 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
 
           // 標題旁只留需要注意的：緊急／高優先、逾期或今天到期；其他都放灰字 meta 列
           const priority = normalizePriority(t.priority);
-          const urgentDue = dl && !done && m.dueDelta !== null && m.dueDelta <= 0;
+          const urgentDue = dl && !done && m.dueDelta <= 0;
+          const attention = attentionLevel(t, m);
           const meta = [
+            t.dueDate ? `${translateText('todo.dueDate')} ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ''}` : '',
+            dl && !urgentDue ? dl : '',
+            t.completedAt ? `${translateText('todo.completedAt')} ${stampLabel(t.completedAt, getLocale())}` : '',
+            m.leadMs !== null ? `<span title="${esc(`${translateText('todo.openedAt')} ${stampLabel(t.openedAt, getLocale())}`)}">${translateText('summary.lead', { duration: leadLabel(m.leadMs, getLocale()) })}</span>` : '',
             t.status === 'doing' ? translateText('todo.status.doing') : '',
             t.scheduleId ? `<span title="${translateText('todo.generatedBySchedule')}">${translateText('todo.schedule')}</span>` : '',
-            dl && !urgentDue ? dl : '',
-            `${translateText('todo.openedAt')} ${stampLabel(t.openedAt, getLocale())}`,
-            t.dueDate ? `${translateText('todo.dueDate')} ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ''}` : '',
-            t.completedAt ? `${translateText('todo.completedAt')} ${stampLabel(t.completedAt, getLocale())}` : '',
-            m.leadMs !== null ? translateText('summary.lead', { duration: leadLabel(m.leadMs, getLocale()) }) : '',
             t.reopenCount ? translateText('todo.reopened', { count: t.reopenCount }) : '',
           ].filter(Boolean).map((item) => `<span class="todo-meta-item">${item}</span>`).join(' · ');
 
           return `${showProject ? `<div class="task-project-heading"><span class="swatch" style="background:${p ? p.color : '#9a9898'}"></span>${p ? esc(pathOf(getState().projects, p.id).join(' / ')) : translateText('todo.unclassified')}</div>` : ''}
-          <div class="row-item todo-card task-item activity-row priority-${t.priority || 'normal'}${done ? ' done' : ''}" data-todo-id="${esc(t.id)}" style="--task-depth:${t.depth}">
+          <div class="row-item todo-card task-item activity-row${attention ? ` is-${attention}` : ''}${done ? ' done' : ''}" data-todo-id="${esc(t.id)}" style="--task-depth:${t.depth}">
             ${t.depth ? '<span class="task-branch" aria-hidden="true">↳</span>' : ''}
             <button class="todo-check activity-status${done ? ' is-done' : ''}" data-check="${t.id}" role="checkbox" aria-checked="${done}"
               title="${done ? translateText('todo.reopen') : translateText('todo.markDone')}" aria-label="${done ? translateText('todo.reopen') : translateText('todo.markDone')}"><span aria-hidden="true">${done ? '✓' : ''}</span></button>
-            <span class="swatch activity-swatch" style="background:${p ? p.color : '#9a9898'}"></span>
+            <span class="todo-attention" aria-hidden="true"></span>
             <div class="main">
-              <div class="ellipsis">${esc(t.title)}
-                ${priority === 'urgent' || priority === 'high' ? `<span class="badge priority-${priority}">${priorityLabel(priority, getLocale())}</span>` : ''}
+              <div class="todo-title"><span class="todo-title-text">${esc(t.title)}</span>
+                ${!done && (priority === 'urgent' || priority === 'high') ? `<span class="badge priority-${priority}">${priorityLabel(priority, getLocale())}</span>` : ''}
                 ${urgentDue ? `<span class="badge${m.isLate ? ' overdue' : ' due-today'}">${dl}</span>` : ''}
               </div>
               <div class="sub todo-meta">${meta}</div>

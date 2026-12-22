@@ -54,7 +54,6 @@ for (const value of ['auto', 'zh-TW', 'en', 'ja']) {
 }
 assert.match(options, /from ['"]\.\.\/lib\/i18n\.js['"]/, 'Options should import the shared locale engine');
 assert.match(options, /applyTranslations/, 'Options should apply static translations');
-assert.match(options, /language:\s*normalizeLanguagePreference/, 'Options should persist the normalized language preference');
 assert.match(db, /language:\s*'auto'/, 'Settings should default to the automatic browser language');
 assert.match(options, /formatDuration/, 'Options should use the shared duration formatter');
 assert.match(options, /statusLabel/, 'Options should use the shared status label formatter');
@@ -64,7 +63,7 @@ for (const key of [
   // 拆出去的分頁模組（例如 schedules.js）用 getLocale() 取得目前語言
   assert.match(options, new RegExp(`translate\\((currentLocale|getLocale\\(\\)), ['"]${key}['"]`), `Options should translate ${key}`);
 }
-for (const key of ['nav.report', 'nav.projects', 'nav.todos', 'nav.settings', 'common.save']) {
+for (const key of ['nav.report', 'nav.projects', 'nav.todos', 'nav.settings', 'settings.general']) {
   assert.match(html, new RegExp(`data-i18n="${key}"`), `Options markup should mark ${key}`);
 }
 assert.match(options, /enTask.*addEventListener\('change'/, 'Entry Todo selection should update the project selector');
@@ -140,11 +139,6 @@ assert.match(options, /from ['"]\.\.\/lib\/report-range\.js['"]/, 'Report should
 assert.match(options, /trendDateBounds\(range, rangeAnchor\(\), S\.settings\.weekStartsOn\)/, 'Report should derive quick-range trend bounds');
 assert.match(options, /const trendEndExclusive = new Date\(lineTo\.getTime\(\) \+ 864e5\)/, 'Report should cap trend entries at the inclusive axis end');
 assert.match(options, /const trendEntries = S\.entries\.filter/, 'Report should use bounded entries for the trend chart');
-assert.match(css, /\.project-trend-tooltip\s*\{[^}]*box-sizing:\s*border-box/s, 'Trend tooltip should include padding in its fixed height');
-assert.match(css, /\.project-trend-tooltip\s*\{[^}]*height:\s*\d+px/s, 'Trend tooltip should reserve a fixed height');
-assert.match(css, /\.project-trend-tooltip\s*\{[^}]*overflow:\s*hidden/s, 'Trend tooltip should hide overflow instead of growing');
-assert.match(css, /\.project-trend-tooltip\s*>\s*(?:strong|span)[^{]*\{[^}]*white-space:\s*nowrap/s, 'Trend tooltip summary lines should not wrap');
-assert.match(css, /\.project-trend-tooltip\s*>\s*(?:strong|span)[^{]*\{[^}]*text-overflow:\s*ellipsis/s, 'Trend tooltip summary lines should ellipsize');
 assert.match(options, /filterTasks/, 'Todo should apply the shared task filter');
 assert.match(options, /taskCountLabel/, 'Todo should use the informative task count');
 assert.match(options, /compareTodoTasks/, 'Todo should use the shared priority and recency ordering');
@@ -162,11 +156,9 @@ assert.match(html, /id="reportInsights"/, 'Report should expose data quality and
 assert.match(html, /data-collapse="rep-insights"/, 'Workspace status should have its own collapsible heading');
 assert.match(html, /data-collapse-body="rep-insights"/, 'Workspace status should have a collapsible body');
 assert.match(html, /data-collapse="rep-insights"[^>]*data-collapse-default="closed"/, 'Workspace status should default to collapsed');
-assert.doesNotMatch(html, /data-collapse="rep-trend"[^>]*data-collapse-default="closed"/, 'Project analytics should be open by default');
+assert.doesNotMatch(html, /data-collapse="rep-trend"/, 'The chart and project share should sit on the page, not inside a collapse');
 assert.doesNotMatch(html, /id="dailyReview"|data-collapse="rep-review"/, 'Report should omit the duplicate daily work review');
-assert.match(html, /data-collapse="rep-insights"[\s\S]*data-collapse="rep-trend"/, 'Report panels should put the important sections first');
-assert.doesNotMatch(html, /data-collapse="rep-todo-tracker"|data-collapse-body="rep-todo-tracker"/, 'Todo Tracker should not keep the obsolete nested collapse markup');
-assert.match(options, /const todoTrackerMount = report\.querySelector\('#todoTracker'\)/, 'Todo Tracker should preserve its mount when the project report rerenders');
+assert.match(html, /id="projectTrend"[\s\S]*id="projectShare"[\s\S]*id="projectTrendDetail"[\s\S]*data-collapse="rep-tags"[\s\S]*data-collapse="rep-tracker"[\s\S]*data-collapse="rep-insights"/, 'Report should put the chart and project share before the secondary sections');
 assert.match(html, /id="p-schedules"[^>]*data-collapse-body="todo-schedules"/, 'Schedules should live in the Todo tab');
 assert.match(html, /id="p-tags"[^>]*data-collapse-body="set-tags"/, 'Tags should live in settings');
 assert.doesNotMatch(html, /data-tab="(?:schedules|tags)"/, 'Schedules and tags should not have their own tabs');
@@ -180,7 +172,6 @@ assert.match(options, /function renderEntries\(\)[\s\S]*?durationInRange/, 'Entr
 assert.match(options, /function entriesRangeBounds\(\)[\s\S]*?reportRangeBounds/, 'Entry list quick ranges should have end boundaries');
 assert.match(options, /data-trend-date/, 'Report should wire date hover interaction');
 assert.match(options, /highlightProjectId/, 'Project selection should highlight without changing the data range');
-assert.match(options, /trendOverview/, 'Report should show a useful summary before hover');
 assert.match(options, /focusReportEntry/, 'Report should navigate directly to work records');
 assert.match(options, /focusReportTodo/, 'Report should navigate directly to Todo items');
 assert.match(options, /dueTodoAlerts/, 'Report should derive a compact list of upcoming Todo deadlines');
@@ -195,7 +186,7 @@ assert.doesNotMatch(options, /renderTodoHealth\(|todoHealthSelectedStatus/, 'Tod
 assert.match(options, /report-status-metrics/, 'Workspace status should contain the compact Todo summary');
 assert.match(css, /\.report-status-metrics\s*\{/, 'Compact Todo summary should have a dedicated layout style');
 assert.match(css, /\.report-status-rate strong\s*\{[^}]*font-size:\s*30px/s, 'Todo completion rate should be large enough to read');
-assert.match(css, /#p-report > h2\.sec,\s*#p-report > \.report-panel > h2\.sec\s*\{/, 'Report section headings should share one typography rule');
+assert.match(css, /#p-report h2\.sec\s*\{/, 'Report section headings should share one typography rule');
 assert.match(options, /function clearFocusedReportTarget\(\)/,
   'Report navigation should expose one way to clear a stale focused target');
 assert.match(options, /function selectTab\(name, preserveFocus = false\)/,
@@ -238,21 +229,9 @@ assert.match(options, /const attentionMarkup = !attentionItems\.length \? ''/, '
 assert.match(options, /attentionItems = actionItems\.filter\(\(item\) => !\['overdue', 'clear'\]/, 'Overdue Todos should only be listed in the due alerts');
 assert.match(options, /translateText\('report\.projectStatus'\)/, 'Report should show a scannable project status list');
 assert.match(options, /projectTrendDetail/, 'Report should have an expandable project detail panel');
-assert.match(options, /createReportChartSection/, 'Report charts should be wrapped in independent collapse sections');
-assert.match(options, /dataset\.reportChart = id/, 'Report chart sections should expose a collapse identity');
-assert.match(options, /wrapReportChartContent/, 'Report charts should be grouped after rendering');
-assert.match(options, /reportChartCollapsed/, 'Report chart collapse state should be tracked');
-assert.match(options, /let reportChartCollapsed = new Set\(\)/, 'Todo Tracker should be visible when the project report is opened');
-assert.match(css, /\.report-chart-title/, 'Report chart collapse headings should have dedicated styles');
 assert.match(css, /\.report-action-grid\s*\{/, 'Report should group actionable items in a compact grid');
 assert.match(css, /\.report-due-alerts\s*\{/, 'Report due alerts should have a dedicated compact style');
-assert.match(css, /\.report-due-alerts\s*\{[^}]*border:\s*0;[^}]*border-left:\s*3px\s+solid/s, 'Due alerts should use a single accent edge instead of a nested frame');
 assert.match(css, /\.report-due-alert\s*\{[^}]*border:\s*0;[^}]*border-top:\s*1px\s+solid/s, 'Due alert rows should use separators instead of individual boxes');
-assert.match(options, /class="report-due-alerts-title"/, 'Due alerts should have a distinct title block');
-assert.match(options, /class="report-due-alerts-summary(?:\s|\")/, 'Due alerts should expose a compact summary');
-assert.match(options, /class="report-due-alert-date(?:\s|\")/, 'Due alert dates should have a dedicated metadata element');
-assert.match(css, /\.report-due-alerts\s*\{[^}]*background:\s*var\(--surface-soft\)/s, 'Due alerts should sit in a soft visual container');
-assert.match(css, /\.report-due-alert-badge\s*\{/, 'Due alerts should have a dedicated status badge style');
 assert.match(css, /\.report-due-alert\s*\{[^}]*height:\s*auto;[^}]*min-height:\s*36px;[^}]*line-height:\s*1\.4/s, 'Due alert rows should stay compact on one line so the charts appear sooner');
 assert.match(css, /\.report-project-row\s*\{/, 'Report should render projects as scannable status rows');
 assert.match(options, /data-report-project-tooltip/, 'Project progress bars should expose Todo summary tooltips');

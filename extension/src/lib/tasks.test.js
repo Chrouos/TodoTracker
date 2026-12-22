@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  compareTodoTasks, dueTodoAlerts, entriesForTask, flattenTodoTree, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
+  attentionLevel, compareTodoTasks, dueTodoAlerts, entriesForTask, flattenTodoTree, orderOpenTodos, promoteTodoTasksWithEntries, todoHealth,
 } from './tasks.js';
 
 test('returns completed work records for a todo, newest first', () => {
@@ -257,4 +257,18 @@ test('open Todos put groups with work in progress first and keep subtasks under 
   ]);
   assert.deepEqual(rows.map((row) => [row.id, row.depth]), [['parent', 0], ['child', 1], ['urgent', 0], ['orphan', 0]]);
   assert.deepEqual(orderOpenTodos([]), []);
+});
+
+test('attention level is danger for overdue or urgent, warning for due today or high, none when done', () => {
+  const none = { isLate: false, dueDelta: null };
+  const overdue = { isLate: true, dueDelta: -2 };
+  const today = { isLate: false, dueDelta: 0 };
+  assert.equal(attentionLevel({ status: 'open', priority: 'normal' }, none), '');
+  assert.equal(attentionLevel({ status: 'open', priority: 'normal' }, overdue), 'danger');
+  assert.equal(attentionLevel({ status: 'open', priority: 'urgent' }, none), 'danger');
+  assert.equal(attentionLevel({ status: 'open', priority: 'urgent' }, today), 'danger');
+  assert.equal(attentionLevel({ status: 'open', priority: 'high' }, none), 'warning');
+  assert.equal(attentionLevel({ status: 'open', priority: 'normal' }, today), 'warning');
+  assert.equal(attentionLevel({ status: 'open', priority: 'high' }, overdue), 'danger');
+  assert.equal(attentionLevel({ status: 'done', priority: 'urgent' }, overdue), '');
 });

@@ -94,7 +94,7 @@ export function stackedBarSVG(data, locale = 'zh-TW', { width = 760, goalHours =
   const zones = data.dates.map((date, index) => {
     const details = data.detailsByDate[index] || [];
     const detailText = details.map((item) => `${item.name} ${formatDuration(item.seconds, locale)}`).join(' · ');
-    return `<rect class="trend-hover-zone" data-trend-date="${esc(date)}" x="${(PL + index * step).toFixed(1)}" y="${PT}" width="${step.toFixed(1)}" height="${ih}" fill="transparent" tabindex="0"><title>${esc(date)} · ${formatDuration(data.dailyTotals[index], locale)}${detailText ? ` · ${esc(detailText)}` : ''}</title></rect>`;
+    return `<rect class="trend-hover-zone" data-trend-date="${esc(date)}" x="${(PL + index * step).toFixed(1)}" y="${PT}" width="${step.toFixed(1)}" height="${ih}" fill="transparent" tabindex="0" role="img" aria-label="${esc(date)} · ${esc(formatDuration(data.dailyTotals[index], locale))}${detailText ? ` · ${esc(detailText)}` : ''}"></rect>`;
   }).join('');
 
   const tops = data.dates.map(() => 0);

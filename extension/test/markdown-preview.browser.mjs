@@ -84,25 +84,23 @@ async function open(storage) {
   return { context, page, errors };
 }
 
-test('the note editor setting uses the remaining desktop columns and stacks on narrow screens', async () => {
+test('settings controls share one right edge and stay inside narrow screens', async () => {
   const { context, page } = await open(seed());
   await page.locator('[data-tab="settings"]').click();
-  const editor = page.locator('#stNotesEditor');
-  const goal = page.locator('#stGoal');
-  const round = page.locator('#stRound');
-  const editorBox = await editor.boundingBox();
-  const goalBox = await goal.boundingBox();
-  const roundBox = await round.boundingBox();
-  assert.ok(Math.abs(editorBox.y - goalBox.y) < 4);
-  assert.ok(editorBox.x >= goalBox.x + goalBox.width);
-  assert.ok(Math.abs(editorBox.x + editorBox.width - roundBox.x - roundBox.width) < 1);
-
-  await page.setViewportSize({ width: 390, height: 800 });
-  const narrowEditor = await editor.boundingBox();
-  const narrowGoal = await goal.boundingBox();
-  assert.ok(narrowEditor.y > narrowGoal.y);
-  assert.equal(narrowEditor.x, narrowGoal.x);
-  assert.equal(narrowEditor.width, narrowGoal.width);
+  const layout = () => page.evaluate(() => [...document.querySelectorAll('#p-settings .set-row')]
+    .filter((row) => row.offsetParent)
+    .map((row) => {
+      const control = row.querySelector('.set-control').getBoundingClientRect();
+      return { right: Math.round(control.right), left: control.left, rowLeft: row.getBoundingClientRect().left };
+    }));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const rows = await layout();
+    assert.ok(rows.length > 8);
+    assert.equal(new Set(rows.map((row) => row.right)).size, 1, `one right edge at ${width}px`);
+    assert.ok(rows.every((row) => row.left >= row.rowLeft), `controls stay in their row at ${width}px`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no sideways scroll at ${width}px`);
+  }
   await context.close();
 });
 
@@ -151,17 +149,19 @@ test('a data reload keeps focus in the notes editor unless the editor setting ch
   await page.locator('#tdMore').click();
   const notes = page.locator('#tdNotes');
   await notes.fill('draft');
-  // 儲存設定會走 load()；click() 不會移動焦點
-  const reload = () => page.evaluate(async () => {
-    document.getElementById('saveSettings').click();
+  // 改設定會走 load()；直接觸發 change 不會移動焦點
+  const change = (id, value) => page.evaluate(async ([id, value]) => {
+    const control = document.getElementById(id);
+    control.value = value;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 200));
-  });
-  await reload();
+  }, [id, value]);
+  await change('stRound', '15');
+  assert.equal(storage.settings.roundToMin, 15);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'tdNotes');
   assert.equal(await notes.inputValue(), 'draft');
 
-  await page.evaluate(() => { document.getElementById('stNotesEditor').value = 'source'; });
-  await reload();
+  await change('stNotesEditor', 'source');
   assert.equal(storage.settings.notesEditor, 'source');
   assert.equal(await page.locator('#tdNotes').evaluate((textarea) => textarea.closest('.markdown-editor')?.classList.contains('is-source')), true);
   assert.deepEqual(errors, []);

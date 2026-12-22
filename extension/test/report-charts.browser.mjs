@@ -73,8 +73,8 @@ test.after(async () => {
   server.close();
 });
 
-async function open(storage, width = 1200, colorScheme = 'light') {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme });
+async function open(storage, width = 1200, colorScheme = 'light', options = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, ...options });
   await context.exposeBinding('__get', (_, key) => {
     if (key == null) return structuredClone(storage);
     const keys = Array.isArray(key) ? key : [key];
@@ -106,11 +106,187 @@ const pickRange = async (page, name) => {
   await page.locator(`#range [data-range="${name}"].active`).waitFor();
 };
 
-test('today: the chart says which days it covers', async () => {
-  const { context, page, errors } = await open(seed());
+const pickDays = async (page, from, to) => {
+  await page.locator('#range [data-range="custom"]').click();
+  await page.locator('#reportRangeFrom').fill(dayKey(daysAgo(from)));
+  await page.locator('#reportRangeTo').fill(dayKey(daysAgo(to)));
+  await page.locator('#reportApplyRange').click();
+};
+const headings = (page) => page.locator('#byProject h2').allTextContents();
+
+test('headings name a period only where the chart covers other days than the selected range', async () => {
+  const storage = seed();
+  storedEntries(storage).push({ ...entry('now', 'a', 0, 0), startedAt: new Date(Date.now() - 1000).toISOString(), endedAt: new Date().toISOString() });
+  const { context, page, errors } = await open(storage);
   await pickRange(page, 'today');
-  assert.match(await page.locator('.project-trend-toolbar').first().textContent(), /最近 6 天/);
-  assert.match(await page.locator('#projectTrendTooltip').textContent(), /這 6 天總計 6h/);
+  assert.deepEqual(await headings(page), ['每日工時 · 最近 6 天', '專案時間分配 · 今天']);
+  await pickRange(page, 'all');
+  assert.deepEqual(await headings(page), ['每日工時 · 最近 30 天', '專案時間分配 · 全部']);
+  await pickRange(page, 'week');
+  assert.equal((await headings(page))[0], '每日工時');
+  await pickDays(page, 5, 1);
+  assert.deepEqual(await headings(page), ['每日工時', '專案時間分配']);
+
+  // 往前翻一天後「最近 6 天」就不對了，改寫實際日期
+  await page.locator('#range [data-range="back"]').click();
+  await pickRange(page, 'today');
+  for (let i = 0; i < 3; i += 1) await page.locator('#rangePrev').click();
+  const slash = (days) => dayKey(daysAgo(days)).replaceAll('-', '/');
+  assert.deepEqual(await headings(page), [`每日工時 · ${slash(8)} ～ ${slash(3)}`, `專案時間分配 · ${slash(3)}`]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the default view shows the chart and the project share with the other three sections closed', async () => {
+  const storage = seed();
+  storage.tags = [{ id: 'dev', name: 'Dev', color: '#3c8a5c' }];
+  const { context, page, errors } = await open(storage);
+  await pickRange(page, 'all');
+  assert.equal(await page.locator('.project-trend-svg').isVisible(), true);
+  assert.equal(await page.locator('#projectShare').isVisible(), true);
+  const sections = page.locator('#p-report [data-collapse]');
+  assert.deepEqual(await sections.locator('span:last-child').allTextContents(), ['標籤時間分配', 'Todo Tracker', '工作區狀態']);
+  for (const id of ['rep-tags', 'rep-tracker', 'rep-insights']) {
+    assert.equal(await page.locator(`[data-collapse="${id}"]`).getAttribute('aria-expanded'), 'false', id);
+    assert.equal(await page.locator(`[data-collapse-body="${id}"]`).isVisible(), false, id);
+  }
+
+  // 打開過的區塊下次還是開著
+  await page.locator('[data-collapse="rep-tags"]').press('Enter');
+  await page.locator('#tagShare').waitFor();
+  await page.waitForFunction(async () => !(await chrome.storage.local.get('uiCollapsed')).uiCollapsed.includes('rep-tags'));
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('initialLoading')?.hidden);
+  await pickRange(page, 'all');
+  assert.equal(await page.locator('#tagShare').isVisible(), true);
+  assert.equal(await page.locator('#todoTracker').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the tag section is left out when there is nothing to show', async () => {
+  const { context, page, errors } = await open(seed());
+  await pickRange(page, 'all');
+  assert.equal(await page.locator('[data-collapse="rep-tags"]').isVisible(), false);
+  assert.equal(await page.locator('[data-collapse="rep-tracker"]').isVisible(), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+/** 圖上每個顏色，和分配清單、圖例裡看得見的顏色方塊 */
+const colourKeys = (page) => page.evaluate(() => {
+  const colours = (selector, property) => [...document.querySelectorAll(selector)]
+    .filter((node) => node.getClientRects().length).map((node) => getComputedStyle(node)[property]);
+  return {
+    chart: [...new Set(colours('.project-trend-svg .trend-segment', 'fill'))],
+    share: colours('#projectShare .swatch', 'backgroundColor'),
+    legend: colours('#trendLegend .swatch', 'backgroundColor'),
+  };
+});
+
+test('every colour on the chart has exactly one key, whatever the range', async () => {
+  const storage = seed();
+  // 超過圖表上限，才會有「其他」；各區間的前幾名不同
+  for (let i = 0; i < 9; i += 1) {
+    storage.projects.push({ id: `p${i}`, name: `P${i}`, color: `#${(0x203050 + i * 0x141a0b).toString(16)}`, notes: [] });
+    storedEntries(storage).push(entry(`p${i}-recent`, `p${i}`, 4, 0.2 + i / 10), entry(`p${i}-old`, `p${i}`, 50, 9 - i));
+  }
+  const { context, page, errors } = await open(storage);
+  const expectKeys = async (label, { legend }) => {
+    const { chart, share, legend: shown } = await colourKeys(page);
+    assert.ok(chart.length > 1, `${label}: the chart needs colours to check`);
+    const keys = [...share, ...shown];
+    chart.forEach((colour) => assert.equal(keys.filter((key) => key === colour).length, 1, `${label}: ${colour} in ${JSON.stringify({ share, shown })}`));
+    assert.equal(shown.length > 0, legend, `${label}: the legend only fills in what the list leaves out`);
+  };
+  await pickRange(page, 'today');
+  await expectKeys('today', { legend: true });
+  await pickRange(page, 'all');
+  await expectKeys('all', { legend: true });
+  await pickDays(page, 5, 1);
+  await page.waitForFunction(() => !document.querySelector('#trendLegend').childElementCount);
+  await expectKeys('custom', { legend: false });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+const layoutOf = (page) => page.evaluate(() => ['trendHeading', 'projectTrend', 'projectShare', 'reportInsights']
+  .map((id) => JSON.stringify(document.getElementById(id).getBoundingClientRect())).concat(document.documentElement.scrollHeight));
+const tooltipInViewport = (page) => page.locator('#projectTrendTooltip').evaluate((tooltip) => {
+  const rect = tooltip.getBoundingClientRect();
+  return rect.left >= 0 && rect.top >= 0 && rect.right <= document.documentElement.clientWidth && rect.bottom <= innerHeight;
+});
+
+for (const width of [1200, 420]) test(`hovering or focusing a day shows its total beside the bar without moving the page (${width}px)`, async () => {
+  const { context, page, errors } = await open(seed(), width);
+  await pickRange(page, 'all');
+  const tooltip = page.locator('#projectTrendTooltip');
+  const bar = page.locator(`.trend-segment[data-trend-date="${dayKey(daysAgo(3))}"]`).first();
+  await bar.scrollIntoViewIfNeeded();
+  const before = await layoutOf(page);
+  assert.equal(await tooltip.isVisible(), false);
+
+  await bar.hover();
+  assert.match(await tooltip.textContent(), /當日總計 6h/);
+  assert.match(await tooltip.locator('strong').last().textContent(), /Alpha 3h \(50%\)/, 'the project under the pointer stands out');
+  assert.equal(await tooltipInViewport(page), true);
+  assert.deepEqual(await layoutOf(page), before, 'nothing moves');
+  const gap = await tooltip.evaluate((node, day) => {
+    const tops = [...document.querySelectorAll(`.trend-segment[data-trend-date="${day}"]`)].map((segment) => segment.getBoundingClientRect().top);
+    return Math.min(...tops) - node.getBoundingClientRect().bottom;
+  }, dayKey(daysAgo(3)));
+  assert.ok(gap >= 0 && gap < 24, `the tooltip sits just above the bar: ${gap}`);
+  await page.mouse.move(2, 2);
+  assert.equal(await tooltip.isVisible(), false);
+
+  // 第一天和最後一天最靠近視窗邊緣
+  for (const day of [29, 3, 0]) {
+    await page.locator(`.trend-hover-zone[data-trend-date="${dayKey(daysAgo(day))}"]`).focus();
+    assert.match(await tooltip.textContent(), day === 3 ? /當日總計 6h/ : /當日總計 0m/);
+    assert.equal(await tooltipInViewport(page), true, `day ${day}`);
+  }
+  await page.keyboard.press('Shift+Tab');
+  assert.match(await tooltip.textContent(), new RegExp(dayKey(daysAgo(1)).replaceAll('-', '/')), 'the keyboard moves between days');
+  await page.locator('#reportProject').focus();
+  assert.equal(await tooltip.isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('tapping a bar keeps the day detail open until something else is tapped', async () => {
+  const { context, page, errors } = await open(seed(), 420, 'light', { hasTouch: true });
+  await pickRange(page, 'all');
+  const tooltip = page.locator('#projectTrendTooltip');
+  await page.locator(`.trend-segment[data-trend-date="${dayKey(daysAgo(3))}"]`).first().tap();
+  assert.match(await tooltip.textContent(), /當日總計 6h/);
+  assert.equal(await tooltip.isVisible(), true);
+  await page.locator('#trendHeading').tap();
+  assert.equal(await tooltip.isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+for (const width of [1200, 420]) test(`Todo Tracker fits the page the first time it is opened (${width}px)`, async () => {
+  const storage = seed();
+  storedEntries(storage).push({ ...entry('tracked', 'a', 1, 1), taskId: 't' });
+  const { context, page, errors } = await open(storage, 800);
+  await pickRange(page, 'all');   // 週一的「本週」還沒有紀錄，圖會是空的
+  // 收合時改變寬度，展開後要照新的寬度排
+  await page.setViewportSize({ width, height: 900 });
+  await page.waitForFunction(() => Math.abs(document.querySelector('.project-trend-svg').getBoundingClientRect().width - document.getElementById('byProject').clientWidth) < 2);
+  await page.locator('[data-collapse="rep-tracker"]').click();
+  await page.locator('.todo-tracker-work').waitFor();
+  const shown = await page.locator('.todo-tracker').evaluate((tracker) => ({
+    days: [...tracker.querySelectorAll('.todo-tracker-axis > div > span')].map((day) => day.textContent),
+    cell: tracker.querySelector('.todo-tracker-work').getBoundingClientRect().width,
+    fits: tracker.getBoundingClientRect().width <= document.getElementById('byProject').clientWidth,
+  }));
+  assert.equal(shown.days.length, width === 1200 ? 9 : 5, JSON.stringify(shown));
+  assert.equal(shown.days.at(-1), dayKey(new Date()).slice(5).replace('-', '/'), 'the latest day stays in view');
+  assert.ok(shown.cell > 30 && shown.fits, JSON.stringify(shown));
+
+  await page.locator('.todo-tracker-work').click();
+  assert.match(await page.locator('#todoTrackerDetail').textContent(), /Task[\s\S]*1h/);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -119,6 +295,7 @@ test('Todo Tracker defaults to work in the visible dates and can show unfinished
   const storage = seed();
   storedEntries(storage).push({ ...entry('tracked', 'a', 14, 1), taskId: 't' });
   const { context, page } = await open(storage);
+  await page.locator('[data-collapse="rep-tracker"]').click();
   const tracker = page.locator('#todoTracker');
   const filter = tracker.locator('select');
   assert.equal(await filter.inputValue(), 'worked');
@@ -133,24 +310,27 @@ test('Todo Tracker defaults to work in the visible dates and can show unfinished
   await context.close();
 });
 
-test('similar gray projects use distinct colors in the report legend and share bars', async () => {
+test('similar gray projects use distinct colors on the chart and in the share list', async () => {
   const storage = seed();
   storage.projects[0].color = '#a8a8a8';
   storage.projects[1].color = '#a0a0a0';
   const { context, page } = await open(storage);
   await pickRange(page, 'all');
-  const swatchColor = (selector) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
-  const first = await swatchColor('.trend-legend [data-trend-project="a"] .swatch');
-  const second = await swatchColor('.trend-legend [data-trend-project="b"] .swatch');
+  const colour = (selector, property) => page.locator(selector).first().evaluate((node, name) => getComputedStyle(node)[name], property);
+  const bar = (id) => colour(`.trend-segment[data-project-id="${id}"]`, 'fill');
+  const swatch = (id) => colour(`#projectShare [data-trend-project="${id}"] .swatch`, 'backgroundColor');
+  const first = await bar('a');
+  const second = await bar('b');
   assert.equal(first, 'rgb(168, 168, 168)');
   assert.notEqual(second, first);
   assert.notEqual(second, 'rgb(160, 160, 160)');
-  assert.equal(await swatchColor('#projectShare [data-trend-project="b"] .swatch'), second);
+  assert.equal(await swatch('a'), first);
+  assert.equal(await swatch('b'), second);
   assert.equal(storage.projects[1].color, '#a0a0a0');
   await context.close();
 });
 
-test('a one-day range draws visible bars, a goal line and a complete legend', async () => {
+test('a one-day range draws visible bars, a goal line and a complete colour key', async () => {
   const { context, page, errors } = await open(seed());
   await page.locator('#range [data-range="custom"]').click();
   const day = dayKey(daysAgo(3));
@@ -165,9 +345,8 @@ test('a one-day range draws visible bars, a goal line and a complete legend', as
   assert.equal(await page.locator('.project-trend-svg .trend-goal-line').count(), 1);
   assert.match(await page.locator('.project-trend-svg').textContent(), /目標 8h/);
 
-  const legend = await page.locator('.trend-legend').textContent();
-  assert.match(legend, /未分類/, 'every colour on the chart needs a legend entry');
-  assert.equal(await page.locator('.trend-legend button').count(), 2, 'only real projects can be focused');
+  assert.match(await page.locator('#projectShare').textContent(), /未分類/, 'every colour on the chart needs a name');
+  assert.equal(await page.locator('#projectShare button').count(), 2, 'only real projects can be focused');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -179,12 +358,20 @@ test('all time: the share matches the KPI while the chart is labelled as the las
   const share = await page.locator('.report-share').textContent();
   assert.match(share, /Alpha[\s\S]*7h[\s\S]*70%/);
   assert.match(share, /全部/);
-  assert.match(await page.locator('.project-trend-toolbar').first().textContent(), /最近 30 天/);
+  assert.match(await page.locator('#trendHeading').textContent(), /最近 30 天/);
   assert.equal(await page.locator('.report-share-row.is-static').count(), 1);
 
   await page.locator('.report-share-row[data-trend-project="a"]').click();
   await page.locator('#projectTrendDetail').waitFor();
   assert.equal(await page.locator('.report-share-row[data-trend-project="a"]').getAttribute('aria-pressed'), 'true');
+  const detail = await page.locator('#projectTrendDetail').evaluate((box) => ({
+    top: box.getBoundingClientRect().top,
+    listBottom: document.getElementById('projectShare').getBoundingClientRect().bottom,
+    nextTop: document.querySelector('[data-collapse="rep-tracker"]').getBoundingClientRect().top,
+    text: box.textContent,
+  }));
+  assert.ok(detail.top >= detail.listBottom && detail.top - detail.listBottom < 40 && detail.top < detail.nextTop, `the detail opens right under the list: ${JSON.stringify(detail)}`);
+  assert.match(detail.text, /最近 30 天[\s\S]*3h/, 'its hours cover the chart days, not all time, so it says which');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -250,9 +437,10 @@ test('work without a Todo or notes is not reported as a problem', async () => {
 });
 
 test('collapsed section headings align', async () => {
-  const { context, page, errors } = await open(seed());
-  await page.locator('[data-collapse="rep-trend"]').click();
-  await page.locator('#byProject').waitFor({ state: 'hidden' });
+  const storage = seed();
+  storage.tags = [{ id: 'dev', name: 'Dev', color: '#3c8a5c' }];
+  const { context, page, errors } = await open(storage);
+  await pickRange(page, 'all');
   const rows = await page.locator('#p-report h2.sec').evaluateAll((headings) => headings.map((heading) => {
     const mark = heading.querySelector('.mark');
     const style = getComputedStyle(mark);
@@ -264,48 +452,35 @@ test('collapsed section headings align', async () => {
       markWeight: style.fontWeight,
     };
   }));
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 3);
   const same = (key) => assert.equal(new Set(rows.map((row) => row[key])).size, 1, `${key}: ${JSON.stringify(rows)}`);
   ['height', 'markLeft', 'titleLeft', 'markColor', 'markWeight'].forEach(same);
   assert.deepEqual(errors, []);
   await context.close();
 });
 
-test('report disclosures animate height in both directions and respect reduced motion', async () => {
+test('report sections animate height in both directions and respect reduced motion', async () => {
   const { context, page } = await open(seed());
-  const tracker = page.locator('[data-report-chart="tracker"]');
-  const summary = tracker.locator(':scope > summary');
-  const toggleDuringTransition = () => summary.evaluate(async (element) => {
-    const details = element.parentElement;
-    const before = details.getBoundingClientRect().height;
-    element.click();
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return { before, during: details.getBoundingClientRect().height };
-  });
-  const closing = await toggleDuringTransition();
-  await page.waitForFunction(() => {
-    const details = document.querySelector('[data-report-chart="tracker"]');
-    return !details.open && details.offsetHeight <= details.querySelector('summary').offsetHeight + 1;
-  }, null, { timeout: 2000 });
-  const closedHeight = (await tracker.boundingBox()).height;
-  assert.ok(closing.during > closedHeight && closing.during <= closing.before, JSON.stringify({ ...closing, closedHeight }));
-  const opening = await toggleDuringTransition();
-  assert.ok(opening.during >= closedHeight && opening.during < closing.before, JSON.stringify(opening));
-
-  const body = page.locator('#reportInsights');
-  const heading = page.locator('[data-collapse="rep-insights"]');
-  await heading.click();
-  await body.waitFor({ state: 'visible' });
-  await heading.click();
-  await page.waitForFunction(() => document.getElementById('reportInsights').getAnimations().length > 0);
-  await body.waitFor({ state: 'hidden' });
+  for (const [id, bodyId] of [['rep-tracker', 'todoTrackerSection'], ['rep-insights', 'reportInsights']]) {
+    const body = page.locator(`#${bodyId}`);
+    const heading = page.locator(`[data-collapse="${id}"]`);
+    const animated = () => page.waitForFunction((name) => {
+      const element = document.getElementById(name);
+      return element.getAnimations().length > 0 && element.offsetHeight < element.scrollHeight;
+    }, bodyId);
+    await heading.click();
+    await animated();
+    await page.waitForFunction((name) => !document.getElementById(name).getAnimations().length, bodyId);
+    assert.equal(await body.isVisible(), true);
+    await heading.click();
+    await animated();
+    await body.waitFor({ state: 'hidden' });
+  }
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const reducedHeight = await summary.evaluate((element) => {
-    element.click();
-    return element.parentElement.getBoundingClientRect().height;
-  });
-  assert.ok(Math.abs(reducedHeight - closedHeight) < 1);
+  await page.locator('[data-collapse="rep-tracker"]').click();
+  await page.locator('#todoTrackerSection').waitFor();
+  assert.equal(await page.locator('#todoTrackerSection').evaluate((body) => body.getAnimations().length), 0);
   await context.close();
 });
 
@@ -363,7 +538,10 @@ for (const colorScheme of ['light', 'dark']) test(`KPI changes stay readable and
   await pickDay(4, '2h');
   assert.match(await page.locator('#kTimeDelta').textContent(), /▼ 75%/);
   assert.notEqual(await expectReadable('#kTimeDelta .kpi-delta-down'), up, 'up and down should look different');
-  assert.equal(await page.locator('#kDaysDelta span').count(), 0, 'an unchanged value stays neutral');
+  const secondary = (id) => page.locator(`.kpi:has(#${id})`);
+  assert.equal(await secondary('kDays').getAttribute('title'), '有紀錄的日子平均 2h · 與上一期持平', 'the average per recorded day, then an unchanged value without an arrow');
+  assert.match(await secondary('kAvg').getAttribute('title'), /^▼ \d+% 較上一期$/);
+  assert.equal(await secondary('kAvg').locator('.kpi-delta').count(), 0, 'only the total time shows its change on the page');
   assert.deepEqual(errors, []);
   await context.close();
 });

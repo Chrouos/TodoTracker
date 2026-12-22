@@ -818,7 +818,7 @@ $('reportGaps').addEventListener('click', (e) => {
     startedAt: gap.dataset.gapStart, endedAt: gap.dataset.gapEnd,
   });
 });
-$('byProject').addEventListener('click', (e) => {
+$('tagShare').addEventListener('click', (e) => {
   const tag = e.target.closest('[data-report-tag]')?.dataset.reportTag;
   if (!tag) return;
   // 點標籤列就用它篩選整份報表，再點一次取消
@@ -894,7 +894,7 @@ function isEditingRenderedList() {
   if (projectsView.isEditingNote()) return true;
   const active = document.activeElement;
   return Boolean(active?.matches('input, textarea, select, [contenteditable="true"]')
-    && active.closest('#byProject, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));
+    && active.closest('#todoTracker, #projList, #pjNoteList, #projectWorkspace, #todoList, #schList, #tagList, #entryList'));
 }
 
 // popup、web 或其他分頁改了資料時同步畫面；自己的寫入已由 load() 畫過，比對後不會重畫

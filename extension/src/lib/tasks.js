@@ -192,6 +192,14 @@ export function taskMetrics(task, entries) {
   };
 }
 
+/** 未完成的 Todo 有多需要注意：逾期或緊急是 danger，今天到期或高優先是 warning，其餘是空字串 */
+export function attentionLevel(task, metrics) {
+  if (task.status === 'done') return '';
+  if (metrics.isLate || task.priority === 'urgent') return 'danger';
+  if (metrics.dueDelta === 0 || task.priority === 'high') return 'warning';
+  return '';
+}
+
 /** 歷時講成人話：不到一天顯示小時，超過就顯示天 */
 export function leadLabel(leadMs, locale = 'zh-TW') {
   if (leadMs === null || leadMs === undefined) return '';

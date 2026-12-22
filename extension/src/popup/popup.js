@@ -423,7 +423,7 @@ function renderTodo() {
           ${t.depth ? '<span class="todo-branch" aria-hidden="true">↳</span>' : ''}
           <button class="check${done ? ' is-done' : ''}" data-check="${t.id}" role="checkbox" aria-checked="${done}" aria-label="${translate(currentLocale, done ? 'todo.reopen' : 'todo.markDone')}" title="${translate(currentLocale, done ? 'todo.reopen' : 'todo.markDone')}"><span aria-hidden="true">${done ? '✓' : ''}</span></button>
           <div class="main">
-            <div class="t1 todo-title"><span class="todo-title-text">${esc(t.title)}</span>${['urgent', 'high'].includes(normalizePriority(t.priority)) ? ` <span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority, currentLocale)}</span>` : ''}${urgentDue ? ` <span class="badge${due.isLate ? ' overdue' : ' due-today'}">${dueLabel(due, done, currentLocale)}</span>` : ''}</div>
+            <div class="t1 todo-title"><span class="todo-title-text">${esc(t.title)}</span>${!done && ['urgent', 'high'].includes(normalizePriority(t.priority)) ? ` <span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority, currentLocale)}</span>` : ''}${urgentDue ? ` <span class="badge${due.isLate ? ' overdue' : ' due-today'}">${dueLabel(due, done, currentLocale)}</span>` : ''}</div>
             <div class="t2">${p ? esc(p.name) : translate(currentLocale, 'project.uncategorized')}${t.dueDate ? ' · ' + t.dueDate : ''}</div>
           </div>
           <button class="btn-ghost btn-sm act" data-add-subtask="${t.id}" title="${translate(currentLocale, 'todo.addSubtask')}">${translate(currentLocale, 'popup.addSubtaskButton')}</button>

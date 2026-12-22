@@ -122,6 +122,11 @@ const recordToasts = (page) => page.evaluate(() => {
     if (toast.textContent) window.__toasts.push(toast.textContent);
   }).observe(toast, { childList: true });
 });
+// 頁面寫入 storage 是非同步的；等 Node 這邊的 storage 出現預期的值
+async function waitForStored(check) {
+  for (let i = 0; i < 60 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(check(), `not stored: ${check}`);
+}
 const waitForToast = (page, text) => page.waitForFunction((expected) => window.__toasts.includes(expected), text);
 
 test('popup: Space on a focused button does that button\'s job, not the timer', async () => {
@@ -581,8 +586,22 @@ test('options: saving settings shows a toast instead of a browser dialog', async
   page.on('dialog', async (dialog) => { asked += 1; await dialog.accept(); });
   await page.locator('[data-tab="settings"]').click();
   await recordToasts(page);
-  await page.locator('#saveSettings').click();
+  await page.locator('#stRound').selectOption('15');
   await waitForToast(page, '設定已儲存');
+  assert.equal(storage.settings.roundToMin, 15, 'a change is saved without a save button');
+  assert.equal(storage.settings.idleThresholdMin, 5, 'other settings keep their stored value');
+  await page.locator('#stLanguage').selectOption('en');
+  await page.locator('#tab-btn-settings', { hasText: 'Settings' }).waitFor();
+  assert.equal(storage.settings.language, 'en');
+  assert.equal(await page.locator('#stRound option:checked').textContent(), '15 minutes');
+  const theme = page.getByRole('radio', { name: 'Dark' });
+  await page.locator('.seg-radio', { hasText: 'Light' }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  assert.equal(storage.settings.theme, 'dark');
+  assert.equal(await theme.evaluate((radio) => radio === document.activeElement && radio.checked), true, 'the radio keeps focus after saving');
+  assert.notEqual(await page.locator('.seg:has([name="stTheme"])').evaluate((node) => getComputedStyle(node).outlineStyle), 'none', 'keyboard focus is visible');
   assert.equal(asked, 0);
   await context.close();
 });
@@ -834,6 +853,7 @@ test('options: the report filters by project and tag and shows time by tag', asy
   const { context, page, errors } = await open(OPTIONS, storage, { width: 1280, height: 860 }, { now: reportNow() });
   await page.locator('[data-range="today"]').click();
   assert.equal(await page.locator('#kCount').textContent(), '2');
+  await page.locator('[data-collapse="rep-tags"]').click();
   assert.deepEqual(await page.locator('#tagShare [data-report-tag]').evaluateAll((rows) => rows.map((row) => row.dataset.reportTag)), ['dev', 'meet']);
   await page.locator('#reportProject').selectOption('ops');
   assert.equal(await page.locator('#kCount').textContent(), '1');
@@ -912,17 +932,12 @@ test('options: notification settings save, and the test button reports a blocked
   await page.locator('[data-tab="settings"]').click();
   await recordToasts(page);
   await page.locator('#stDigest').fill('08:30');
-  await page.locator('#stLongTimer').fill('3');
-  await page.locator('#saveSettings').click();
+  await page.locator('#stLongTimer').fill('99');
+  await page.locator('#stLongTimer').press('Tab');
   await waitForToast(page, '設定已儲存');
-  assert.equal(storage.settings.dailyDigestTime, '08:30');
-  assert.equal(storage.settings.longTimerHours, 3);
-
-  await page.evaluate(() => { window.__toasts = []; });
-  await page.locator('#stDigest').fill('');
-  await page.locator('#saveSettings').click();
-  await waitForToast(page, '設定已儲存');
-  assert.equal(storage.settings.dailyDigestTime, '', 'empty turns the digest off');
+  await waitForStored(() => storage.settings.longTimerHours === 24 && storage.settings.dailyDigestTime === '08:30');
+  assert.equal(await page.locator('#stLongTimer').inputValue(), '24', 'the clamped value is written back');
+  assert.equal(await page.locator('#stNotificationStatus').textContent(), '已允許');
 
   await page.locator('#stTestNotification').click();
   const sent = await page.evaluate(() => window.__notifications);
@@ -1381,7 +1396,7 @@ test('options: the entry list filters by tag, including entries without tags', a
 test('options: settings show how much local storage is used', async () => {
   const { context, page, errors } = await open(`${OPTIONS}#settings`, seed(), { width: 1280, height: 860 });
   await page.waitForFunction(() => document.getElementById('stStorageUsage').textContent);
-  assert.equal(await page.locator('#stStorageUsage').textContent(), '目前使用 2.5 MB 本機空間');
+  assert.equal(await page.locator('#stStorageUsage').textContent(), '2.5 MB');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -1467,4 +1482,170 @@ test('options: tags, JSON backup and CSV export work from their split modules', 
   assert.match(text, /"Web",""?,?"First entry"/);
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('options: a setting switch stores off, hides its value and restores the default', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(`${OPTIONS}#settings`, storage, { width: 1280, height: 860 });
+  for (const { id, key, off, initial, restored } of [
+    { id: 'stGoal', key: 'dailyGoalHours', off: 0, initial: '8', restored: 8 },
+    { id: 'stDigest', key: 'dailyDigestTime', off: '', initial: '09:00', restored: '09:00' },
+    { id: 'stLongTimer', key: 'longTimerHours', off: 0, initial: '4', restored: 4 },
+  ]) {
+    const toggle = page.locator(`#${id}On`);
+    const input = page.locator(`#${id}`);
+    assert.equal(await input.inputValue(), initial);
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    await waitForStored(() => storage.settings[key] === off);
+    await input.waitFor({ state: 'hidden' });
+    assert.equal(await toggle.isChecked(), false);
+    await page.keyboard.press('Space');
+    await waitForStored(() => storage.settings[key] === restored);
+    await input.waitFor({ state: 'visible' });
+    assert.equal(await input.inputValue(), String(restored));
+    assert.equal(await page.evaluate(() => document.activeElement.id), `${id}On`, 'the switch keeps focus');
+  }
+
+  // 輸入 0 跟關掉開關一樣；清空不算關閉，離開時放回原值
+  await page.locator('#stGoal').fill('');
+  await page.locator('#stGoal').press('Tab');
+  assert.equal(await page.locator('#stGoal').inputValue(), '8');
+  await page.locator('#stGoal').fill('0');
+  await page.locator('#stGoal').press('Enter');
+  await waitForStored(() => storage.settings.dailyGoalHours === 0);
+  await page.locator('#stGoal').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#stGoalOn').isChecked(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: saving one setting leaves the field being typed alone', async () => {
+  const storage = seed();
+  const { context, page, errors } = await open(`${OPTIONS}#settings`, storage, { width: 1280, height: 860 });
+  await page.locator('#stIdle').fill('42');
+  // 別處的變更觸發重畫時，焦點還在這一欄
+  await page.evaluate(() => {
+    const round = document.getElementById('stRound');
+    round.value = '30';
+    round.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await waitForStored(() => storage.settings.roundToMin === 30);
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('#stIdle').inputValue(), '42');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'stIdle');
+  assert.equal(storage.settings.idleThresholdMin, 5, 'not saved until the edit is finished');
+  await page.locator('#stIdle').press('Tab');
+  await waitForStored(() => storage.settings.idleThresholdMin === 42);
+  assert.equal(storage.settings.roundToMin, 30);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: a digest time is not saved half typed', async () => {
+  const storage = seed();
+  const { context, page } = await open(`${OPTIONS}#settings`, storage, { width: 1280, height: 860 });
+  await page.evaluate(() => {
+    const input = document.getElementById('stDigest');
+    input.focus();
+    for (const value of ['01:00', '', '14:00']) {
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  await page.waitForTimeout(100);
+  assert.equal(storage.settings.dailyDigestTime, undefined, 'a passing time could send a summary at once');
+  await page.locator('#stDigest').blur();
+  await waitForStored(() => storage.settings.dailyDigestTime === '14:00');
+  await context.close();
+});
+
+const day = (offset) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return localInput(date.toISOString()).slice(0, 10);
+};
+const attentionSeed = () => {
+  const storage = seed();
+  const base = storage.tasks[1];
+  storage.tasks = [
+    { ...base, id: 'normal', title: 'Normal' },
+    { ...base, id: 'late', title: 'Late', dueDate: day(-4) },
+    { ...base, id: 'today', title: 'Today', dueDate: day(0), dueTime: '11:00' },
+    { ...base, id: 'child', title: 'Child', parentId: 'normal' },
+    { ...base, id: 'done', title: 'Done', status: 'done', priority: 'urgent', dueDate: day(-9), completedAt: ago(60) },
+  ];
+  return storage;
+};
+
+test('options: Todo rows that need attention stand out from normal ones', async () => {
+  const { context, page, errors } = await open(`${OPTIONS}#todos`, attentionSeed(), { width: 1280, height: 860 });
+  await page.locator('#tdStatusFilter').selectOption('all');
+  const look = (id) => page.locator(`#todoList [data-todo-id="${id}"]`).evaluate((row) => {
+    const tag = row.querySelector('.badge');
+    return {
+      row: getComputedStyle(row).backgroundColor,
+      bar: getComputedStyle(row.querySelector('.todo-attention')).backgroundColor,
+      tag: tag && getComputedStyle(tag).backgroundColor,
+      title: Math.round(row.querySelector('.todo-title').getBoundingClientRect().left),
+      text: row.querySelector('.todo-meta').textContent,
+      duration: row.querySelector('.activity-duration')?.textContent ?? null,
+    };
+  });
+  const [normal, late, today, child, done] = await Promise.all(['normal', 'late', 'today', 'child', 'done'].map(look));
+  assert.notEqual(late.row, normal.row, 'an overdue row is tinted');
+  assert.equal(today.row, normal.row, 'due today only gets a bar');
+  assert.equal(new Set([normal.bar, late.bar, today.bar]).size, 3);
+  assert.equal(normal.tag, null);
+  assert.notEqual(late.tag, today.tag);
+  assert.deepEqual([done.row, done.bar, done.tag], [normal.row, normal.bar, null], 'a finished Todo no longer asks for attention');
+  assert.equal(late.title, normal.title, 'tinted rows keep their text aligned');
+  assert.ok(child.title > normal.title, 'a subtask is indented');
+  assert.match(today.text, /^截止日期 \d{4}-\d{2}-\d{2} 11:00 · 歷時/);
+  assert.doesNotMatch(normal.text, /開單/);
+  assert.match(await page.locator('[data-todo-id="normal"] .todo-meta [title]').first().getAttribute('title'), /^開單時間 /);
+  assert.equal(normal.duration, null, 'no placeholder when nothing was worked');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: the report says each due date once and keeps the date in the tooltip', async () => {
+  const { context, page, errors } = await open(`${OPTIONS}#report`, attentionSeed(), { width: 1280, height: 860 });
+  const rows = page.locator('#reportDueAlerts [data-report-task-id]');
+  assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.textContent.replace(/\s+/g, ' ').trim())),
+    ['LateWeb 逾期 4 天', 'TodayWeb 11:00 今天到期']);
+  assert.equal(await rows.first().getAttribute('title'), day(-4).replaceAll('-', '/'));
+  await rows.first().click();
+  await page.locator('[data-todo-id="late"].report-focus').waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('options: the report toolbar stays on one row in every range and language', async () => {
+  for (const language of ['zh-TW', 'en', 'ja']) {
+    const storage = reportSeed();
+    storage.settings.language = language;
+    const { context, page } = await open(`${OPTIONS}#report`, storage, { width: 1058, height: 860 });
+    await page.locator('#reportProject').selectOption('ops');   // 連「清除篩選」都在時最擠
+    for (const range of ['today', 'week', 'month', 'all', 'custom']) {
+      await page.locator(`#range [data-range="${range}"]`).click();
+      const { rows, overflow, clipped, selects } = await page.locator('#p-report > .toolbar').evaluate((bar) => {
+        const boxes = [...bar.querySelectorAll('button, input, select, summary')].filter((node) => node.checkVisibility()).map((node) => node.getBoundingClientRect());
+        const outer = bar.getBoundingClientRect();
+        return {
+          rows: new Set(boxes.map((box) => Math.round((box.top + box.height / 2) / 8))).size,
+          overflow: Math.max(...boxes.map((box) => box.right)) > outer.right + 1,
+          clipped: [...bar.querySelectorAll('.seg')].some((node) => node.scrollWidth > node.clientWidth),
+          selects: [...bar.querySelectorAll('select')].map((node) => node.getBoundingClientRect().width),
+        };
+      });
+      assert.equal(rows, 1, `${language} ${range} is one row`);
+      assert.equal(overflow, false, `${language} ${range} fits`);
+      assert.equal(clipped, false, `${language} ${range} buttons are not cut off`);
+      assert.ok(Math.min(...selects) >= 100, `${language} ${range} filters stay readable: ${selects}`);
+    }
+    assert.ok(await page.locator('[data-export-scope="report"] summary').getAttribute('aria-label'));
+    assert.ok(await page.locator('#reportFilterClear').getAttribute('aria-label'));
+    await context.close();
+  }
 });

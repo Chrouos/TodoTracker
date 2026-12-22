@@ -65,7 +65,7 @@ export function createSchedulesController({ getState, getLocale, load, syncMarkd
               title="${s.enabled ? translateText('common.disabled') : translateText('common.enabled')}">${translateText(s.enabled ? 'common.enabled' : 'common.disabled')}</button>
             <span class="swatch" style="background:${p ? p.color : '#9a9898'}"></span>
             <div class="main">
-              <div class="ellipsis">${esc(s.title)}
+              <div class="todo-title"><span class="todo-title-text">${esc(s.title)}</span>
                 <span class="badge priority-${priority}">${priorityLabel(priority, getLocale())}</span>
                 ${s.enabled ? '' : `<span class="badge">${translateText('schedule.disabled')}</span>`}</div>
               <div class="sub num">${bits}</div>

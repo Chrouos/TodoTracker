@@ -10,6 +10,28 @@
 </head>
 <body>
 <div id="initialLoading" class="initial-loading" data-i18n="app.loading">載入中…</div>
+<!-- 線條圖示：viewBox 16、線寬 1.5，顏色跟著文字走（.icon） -->
+<svg hidden aria-hidden="true">
+  <symbol id="icon-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2.2 1.8 3 3.8 3 6s-.8 4.2-3 6c-2.2-1.8-3-3.8-3-6s.8-4.2 3-6Z"/></symbol>
+  <symbol id="icon-contrast" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2v12a6 6 0 0 0 0-12Z" fill="currentColor"/></symbol>
+  <symbol id="icon-monitor" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1"/><path d="M6 13.5h4"/></symbol>
+  <symbol id="icon-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1.25M8 13.25v1.25M1.5 8h1.25M13.25 8h1.25M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9"/></symbol>
+  <symbol id="icon-moon" viewBox="0 0 16 16"><path d="M13.5 9.5A5.75 5.75 0 0 1 6.5 2.5a5.75 5.75 0 1 0 7 7Z"/></symbol>
+  <symbol id="icon-pencil" viewBox="0 0 16 16"><path d="m3 13 .6-2.6 7.2-7.2 2 2-7.2 7.2L3 13Z"/></symbol>
+  <symbol id="icon-keyboard" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1"/><path d="M4 6.75h.01M6.7 6.75h.01M9.3 6.75h.01M12 6.75h.01M5 9.5h6"/></symbol>
+  <symbol id="icon-target" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.25"/></symbol>
+  <symbol id="icon-pause" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.5 6v4M9.5 6v4"/></symbol>
+  <symbol id="icon-round" viewBox="0 0 16 16"><path d="M3 13.5h10M8 10.5v-8M5 5.5l3-3 3 3"/></symbol>
+  <symbol id="icon-list" viewBox="0 0 16 16"><path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.75 4h.01M2.75 8h.01M2.75 12h.01"/></symbol>
+  <symbol id="icon-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></symbol>
+  <symbol id="icon-bell" viewBox="0 0 16 16"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1H3l1-1ZM6.75 14h2.5"/></symbol>
+  <symbol id="icon-file" viewBox="0 0 16 16"><path d="M9.5 2H4v12h8V4.5L9.5 2ZM8 6v5M6 9l2 2 2-2"/></symbol>
+  <symbol id="icon-cloud" viewBox="0 0 16 16"><path d="M4.5 12.5a3 3 0 0 1-.3-6 4 4 0 0 1 7.7.8 2.6 2.6 0 0 1-.4 5.2h-7Z"/></symbol>
+  <symbol id="icon-disk" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></symbol>
+  <symbol id="icon-trash" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.75 7v4M9.25 7v4"/></symbol>
+  <symbol id="icon-export" viewBox="0 0 16 16"><path d="M8 10V2M5 4.75 8 2l3 2.75M3 9v4.5h10V9"/></symbol>
+  <symbol id="icon-close" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+</svg>
 <div class="wrap">
   <header>
     <h1 data-i18n="app.name">TodoTracker</h1>
@@ -106,9 +128,9 @@
         <button class="seg-btn range-back" data-range="back" hidden data-i18n="common.back">返回</button>
       </div>
       <div class="custom-range" id="reportCustomRange" hidden>
-        <label><span data-i18n="entry.start">開始</span> <input id="reportRangeFrom" type="date" /></label>
+        <label><span class="sr-only" data-i18n="entry.start">開始</span> <input id="reportRangeFrom" type="date" /></label>
         <span>～</span>
-        <label><span data-i18n="entry.end">結束</span> <input id="reportRangeTo" type="date" /></label>
+        <label><span class="sr-only" data-i18n="entry.end">結束</span> <input id="reportRangeTo" type="date" /></label>
         <button id="reportApplyRange" class="btn-sm" type="button" data-i18n="report.apply">套用</button>
       </div>
       <div class="range-step" id="rangeStep">
@@ -120,10 +142,10 @@
       <div class="report-filters" role="group" aria-label="報表篩選" data-i18n-aria-label="report.filters">
         <select id="reportProject" aria-label="依專案篩選" data-i18n-aria-label="report.filterProject"></select>
         <select id="reportTag" aria-label="依標籤篩選" data-i18n-aria-label="report.filterTag"></select>
-        <button id="reportFilterClear" type="button" class="btn-sm" data-i18n="report.clearFilters" hidden>清除篩選</button>
+        <button id="reportFilterClear" type="button" class="icon-btn" title="清除篩選" aria-label="清除篩選" data-i18n-title="report.clearFilters" data-i18n-aria-label="report.clearFilters" hidden><svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg></button>
       </div>
       <details class="export-menu" data-export-scope="report">
-        <summary class="btn" data-i18n="common.export">匯出</summary>
+        <summary class="btn icon-btn" title="匯出" aria-label="匯出" data-i18n-title="common.export" data-i18n-aria-label="common.export"><svg class="icon" aria-hidden="true"><use href="#icon-export" /></svg></summary>
         <div class="export-menu-list">
           <button type="button" data-export="today" data-i18n="entry.copyToday">複製今日總結</button>
           <button type="button" data-export="range" data-i18n="entry.copyRange">複製區間總結</button>
@@ -133,28 +155,37 @@
     </div>
 
     <div class="kpis">
-      <div class="kpi"><span class="cap" data-i18n="report.totalTime">總時數</span><span id="kTime" class="num">0m</span><span id="kTimeDelta" class="kpi-delta cap"></span></div>
-      <div class="kpi"><span class="cap" data-i18n="report.count">筆數</span><span id="kCount" class="num">0</span><span id="kCountDelta" class="kpi-delta cap"></span></div>
-      <div class="kpi"><span class="cap" data-i18n="report.averagePerEntry">平均每筆</span><span id="kAvg" class="num">—</span><span id="kAvgDelta" class="kpi-delta cap"></span></div>
-      <div class="kpi"><span class="cap" data-i18n="report.activeDays">有紀錄天數</span><span id="kDays" class="num">0</span><span id="kDaysDelta" class="kpi-delta cap"></span></div>
+      <div class="kpi kpi-main"><span class="cap" data-i18n="report.totalTime">總時數</span><span id="kTime" class="num">0m</span><span id="kTimeDelta" class="kpi-delta cap"></span></div>
+      <div class="kpi"><span class="cap" data-i18n="report.count">筆數</span><span id="kCount" class="num">0</span></div>
+      <div class="kpi"><span class="cap" data-i18n="report.averagePerEntry">平均每筆</span><span id="kAvg" class="num">—</span></div>
+      <div class="kpi"><span class="cap" data-i18n="report.activeDays">有紀錄天數</span><span id="kDays" class="num">0</span></div>
     </div>
 
     <div id="reportDueAlerts" aria-live="polite"></div>
     <div id="reportGaps"></div>
 
-    <h2 class="sec" data-collapse="rep-insights" data-collapse-default="closed">
-      <span class="mark">[+]</span> <span data-i18n="report.workspaceStatus">工作區狀態</span>
-    </h2>
-    <div id="reportInsights" data-collapse-body="rep-insights" class="report-insights" data-i18n-aria-label="report.insights" aria-label="Todo 健康狀態與專案狀況"></div>
-
-    <div class="report-panel report-panel-donut">
-      <h2 class="sec" data-collapse="rep-trend"><span class="mark">[-]</span> <span data-i18n="report.projectTimeTrend">專案時間與每日趨勢</span></h2>
-      <div id="byProject" data-collapse-body="rep-trend">
-        <div id="projectTrend"></div>
-        <div id="todoTracker"></div>
-        <div id="todoTrackerDetail" hidden></div>
-      </div>
+    <div id="byProject">
+      <h2 id="trendHeading" class="report-chart-heading"></h2>
+      <div id="projectTrend"></div>
+      <div id="trendLegend" class="trend-legend"></div>
+      <div id="projectShare" class="report-share"></div>
+      <div id="projectTrendDetail" class="project-trend-detail" hidden></div>
+      <div id="projectTrendTooltip" class="project-trend-tooltip" role="tooltip" hidden></div>
     </div>
+
+    <div id="tagShareSection" hidden>
+      <h2 class="sec" data-collapse="rep-tags" data-collapse-default="closed"><span class="mark">[+]</span> <span data-i18n="report.tagShare">標籤時間分配</span></h2>
+      <div id="tagShare" data-collapse-body="rep-tags"></div>
+    </div>
+
+    <h2 class="sec" data-collapse="rep-tracker" data-collapse-default="closed"><span class="mark">[+]</span> <span data-i18n="report.todoTracker">Todo Tracker</span></h2>
+    <div id="todoTrackerSection" data-collapse-body="rep-tracker">
+      <div id="todoTracker"></div>
+      <div id="todoTrackerDetail" hidden></div>
+    </div>
+
+    <h2 class="sec" data-collapse="rep-insights" data-collapse-default="closed"><span class="mark">[+]</span> <span data-i18n="report.workspaceStatus">工作區狀態</span></h2>
+    <div id="reportInsights" data-collapse-body="rep-insights" class="report-insights" data-i18n-aria-label="report.insights" aria-label="Todo 健康狀態與專案狀況"></div>
   </section>
 
   <!-- ── 專案 ── -->
@@ -404,74 +435,134 @@
 
   <!-- ── 設定 ── -->
   <section id="p-settings" role="tabpanel" aria-labelledby="tab-btn-settings" hidden>
-    <div class="card">
-      <div class="grid4">
-        <label class="field">
-          <span data-i18n="settings.language">語言</span>
+    <h2 class="sec" data-i18n="settings.general">一般</h2>
+    <div class="set-list">
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-globe" /></svg>
+        <div class="set-text">
+          <label for="stLanguage" class="set-label" data-i18n="settings.language">語言</label>
+        </div>
+        <div class="set-control">
           <select id="stLanguage">
             <option value="auto" data-i18n="settings.language.auto">依瀏覽器語言</option>
             <option value="zh-TW" data-i18n="settings.language.zhTW">繁體中文</option>
             <option value="en" data-i18n="settings.language.en">English</option>
             <option value="ja" data-i18n="settings.language.ja">日本語</option>
           </select>
-        </label>
-        <label class="field">
-          <span data-i18n="settings.theme">主題</span>
-          <select id="stTheme">
-            <option value="auto" data-i18n="settings.theme.auto">跟隨系統</option>
-            <option value="light" data-i18n="settings.theme.light">淺色</option>
-            <option value="dark" data-i18n="settings.theme.dark">深色</option>
-          </select>
-        </label>
-        <label class="field">
-          <span data-i18n="settings.idleLabel">閒置提醒（分）</span>
-          <input id="stIdle" type="number" min="1" step="1" />
-          <span class="hint" data-i18n="settings.idleHint">閒置達設定時間或鎖定螢幕後，會詢問是否扣除這段時間。</span>
-        </label>
-        <label class="field">
-          <span data-i18n="settings.roundLabel">每筆進位（分）</span>
-          <select id="stRound">
-            <option value="0" data-i18n="settings.roundNone">不進位</option><option value="5">5</option>
-            <option value="6">6</option><option value="15">15</option><option value="30">30</option>
-          </select>
-          <span class="hint" data-i18n="settings.roundHint">往上進位。例如設 15 分鐘，8 分鐘會記成 15 分鐘。</span>
-        </label>
-        <label class="field">
-          <span data-i18n="settings.goalLabel">每日目標（小時）</span>
-          <input id="stGoal" type="number" min="0" max="24" step="0.5" />
-          <span class="hint" data-i18n="settings.goalHint">顯示在 popup 的今日進度；設 0 就不顯示。</span>
-        </label>
-        <label class="field settings-notes-editor">
-          <span data-i18n="settings.editorLabel">筆記編輯方式</span>
+        </div>
+      </div>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-contrast" /></svg>
+        <div class="set-text">
+          <span id="stThemeLabel" class="set-label" data-i18n="settings.theme">主題</span>
+        </div>
+        <div class="set-control">
+          <div class="seg" role="radiogroup" aria-labelledby="stThemeLabel">
+            <label class="seg-btn seg-radio"><input type="radio" name="stTheme" value="auto" class="sr-only" /><svg class="icon" aria-hidden="true"><use href="#icon-monitor" /></svg><span data-i18n="settings.theme.auto">跟隨系統</span></label>
+            <label class="seg-btn seg-radio"><input type="radio" name="stTheme" value="light" class="sr-only" /><svg class="icon" aria-hidden="true"><use href="#icon-sun" /></svg><span data-i18n="settings.theme.light">淺色</span></label>
+            <label class="seg-btn seg-radio"><input type="radio" name="stTheme" value="dark" class="sr-only" /><svg class="icon" aria-hidden="true"><use href="#icon-moon" /></svg><span data-i18n="settings.theme.dark">深色</span></label>
+          </div>
+        </div>
+      </div>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-pencil" /></svg>
+        <div class="set-text">
+          <label for="stNotesEditor" class="set-label" data-i18n="settings.editorLabel">筆記編輯方式</label>
+          <span class="set-hint" data-i18n="settings.editorHint">兩種都以 Markdown 儲存</span>
+        </div>
+        <div class="set-control">
           <select id="stNotesEditor">
-            <option value="toolbar" data-i18n="settings.editorToolbar">工具列編輯器</option>
+            <option value="toolbar" data-i18n="settings.editorToolbar">格式工具列</option>
             <option value="source" data-i18n="settings.editorSource">Markdown 原始碼</option>
           </select>
-          <span class="hint" data-i18n="settings.editorHint">工具列會幫你插入粗體、斜體、標題、清單等 Markdown；資料仍以 Markdown 儲存。</span>
-        </label>
+        </div>
       </div>
-      <div class="grid4 settings-notifications">
-        <label class="field">
-          <span data-i18n="settings.digestTime">每日摘要時間</span>
-          <input id="stDigest" type="time" />
-          <span class="hint" data-i18n="settings.digestHint">列出已逾期與今天到期的 Todo（包含沒設截止時間的）；Chrome 晚開也會補發。留空就關閉。</span>
-        </label>
-        <label class="field">
-          <span data-i18n="settings.longTimer">計時過長提醒（小時）</span>
-          <input id="stLongTimer" type="number" min="0" max="24" step="0.5" />
-          <span class="hint" data-i18n="settings.longTimerHint">計時超過這個時數會提醒你是否忘了停止；設 0 就關閉。</span>
-        </label>
+      <div class="set-row" id="stShortcutsRow" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#icon-keyboard" /></svg>
+        <div class="set-text">
+          <span class="set-label" data-i18n="settings.shortcutLabel">快捷鍵</span>
+          <span id="stShortcuts" class="set-hint set-shortcuts"></span>
+        </div>
+        <div class="set-control">
+          <button id="stShortcutsEdit" type="button" class="btn-sm" data-i18n="settings.shortcutEdit">變更快捷鍵</button>
+        </div>
       </div>
-      <div class="actions"><button id="saveSettings" class="btn-primary" data-i18n="common.save">儲存設定</button></div>
-      <div class="shortcut-row">
-        <span class="cap" data-i18n="settings.notifications">通知</span>
-        <span id="stNotificationStatus" class="cap grow" role="status"></span>
-        <button id="stTestNotification" type="button" class="btn-sm" data-i18n="settings.testNotification">發送測試通知</button>
+    </div>
+
+    <h2 class="sec" data-i18n="settings.timing">計時</h2>
+    <div class="set-list">
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-target" /></svg>
+        <div class="set-text">
+          <label for="stGoalOn" id="stGoalLabel" class="set-label" data-i18n="settings.goalLabel">每日目標</label>
+          <span class="set-hint" data-i18n="settings.goalHint">顯示在 popup 的今日進度</span>
+        </div>
+        <div class="set-control">
+          <span class="set-value" hidden><input id="stGoal" type="number" min="0" max="24" step="0.5" aria-labelledby="stGoalLabel stGoalUnit" /><span id="stGoalUnit" class="set-unit" data-i18n="settings.unitHours">小時</span></span>
+          <input id="stGoalOn" type="checkbox" role="switch" class="switch" />
+        </div>
       </div>
-      <div id="stShortcutsRow" class="shortcut-row" hidden>
-        <span class="cap" data-i18n="settings.shortcutLabel">快捷鍵</span>
-        <span id="stShortcuts" class="cap num grow"></span>
-        <button id="stShortcutsEdit" type="button" class="btn-sm" data-i18n="settings.shortcutEdit">變更快捷鍵</button>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-pause" /></svg>
+        <div class="set-text">
+          <label for="stIdle" class="set-label" data-i18n="settings.idleLabel">閒置提醒</label>
+          <span class="set-hint" data-i18n="settings.idleHint">閒置或鎖定螢幕後，詢問是否扣除這段時間</span>
+        </div>
+        <div class="set-control">
+          <span class="set-value"><input id="stIdle" type="number" min="1" step="1" aria-describedby="stIdleUnit" /><span id="stIdleUnit" class="set-unit" data-i18n="settings.unitMinutes">分鐘</span></span>
+        </div>
+      </div>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-round" /></svg>
+        <div class="set-text">
+          <label for="stRound" class="set-label" data-i18n="settings.roundLabel">每筆進位</label>
+          <span class="set-hint" data-i18n="settings.roundHint">往上進位，例如 8 分鐘記成 15 分鐘</span>
+        </div>
+        <div class="set-control">
+          <select id="stRound">
+            <option value="0" data-i18n="settings.roundNone">不進位</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="15">15</option>
+            <option value="30">30</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="sec" data-i18n="settings.notificationsGroup">通知與提醒</h2>
+    <div class="set-list">
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-list" /></svg>
+        <div class="set-text">
+          <label for="stDigestOn" id="stDigestLabel" class="set-label" data-i18n="settings.digestTime">每日摘要</label>
+          <span class="set-hint" data-i18n="settings.digestHint">列出逾期與今天到期的 Todo</span>
+        </div>
+        <div class="set-control">
+          <span class="set-value" hidden><input id="stDigest" type="time" aria-labelledby="stDigestLabel" /></span>
+          <input id="stDigestOn" type="checkbox" role="switch" class="switch" />
+        </div>
+      </div>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-clock" /></svg>
+        <div class="set-text">
+          <label for="stLongTimerOn" id="stLongTimerLabel" class="set-label" data-i18n="settings.longTimer">計時過長提醒</label>
+          <span class="set-hint" data-i18n="settings.longTimerHint">超過時數就問你是否忘了停止</span>
+        </div>
+        <div class="set-control">
+          <span class="set-value" hidden><input id="stLongTimer" type="number" min="0" max="24" step="0.5" aria-labelledby="stLongTimerLabel stLongTimerUnit" /><span id="stLongTimerUnit" class="set-unit" data-i18n="settings.unitHours">小時</span></span>
+          <input id="stLongTimerOn" type="checkbox" role="switch" class="switch" />
+        </div>
+      </div>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-bell" /></svg>
+        <div class="set-text">
+          <span class="set-label" data-i18n="settings.notifications">Chrome 通知</span>
+          <span id="stNotificationStatus" class="set-hint" role="status"></span>
+        </div>
+        <div class="set-control">
+          <button id="stTestNotification" type="button" class="btn-sm" data-i18n="settings.testNotification">發送測試通知</button>
+        </div>
       </div>
     </div>
 
@@ -487,34 +578,57 @@
     <div id="tagList"></div>
   </div>
 
-    <h2 class="sec" data-collapse="set-data"><span class="mark">[-]</span> <span data-i18n="settings.data">資料</span></h2>
-    <div class="card" data-collapse-body="set-data">
-      <p class="cap" data-i18n="settings.dataHint">資料只存在這台瀏覽器。換機器或重裝前記得備份。</p>
-      <p id="stLastBackup" class="cap"></p>
-      <p id="stStorageUsage" class="cap"></p>
-      <div class="actions">
-        <button id="backup" data-i18n="settings.backup">↓ 匯出備份 JSON</button>
-        <button id="restoreBtn" data-i18n="settings.restore">↑ 匯入備份</button>
-        <input id="restoreFile" type="file" accept="application/json" hidden />
-        <button id="wipe" class="btn-danger" data-i18n="settings.wipe">[x] 清空所有資料</button>
+    <h2 class="sec" data-i18n="settings.data">資料與備份</h2>
+    <div class="set-list">
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-file" /></svg>
+        <div class="set-text">
+          <span class="set-label" data-i18n="settings.localBackup">備份檔</span>
+          <span id="stLastBackup" class="set-hint"></span>
+        </div>
+        <div class="set-control">
+          <button id="backup" type="button" class="btn-sm" data-i18n="settings.backup">匯出備份 JSON</button>
+          <button id="restoreBtn" type="button" class="btn-sm" data-i18n="settings.restore">匯入備份</button>
+          <input id="restoreFile" type="file" accept="application/json" hidden />
+        </div>
       </div>
-    </div>
-
-    <h2 class="sec" data-i18n="driveBackup.title">Google Drive 備份</h2>
-    <div class="card">
-      <p class="cap" data-i18n="driveBackup.hint">自動備份到你的 Google Drive，保留最近 7 份。</p>
-      <p id="driveBackupStatus" class="cap" role="status"></p>
-      <p id="driveBackupFeedback" class="cap" role="status"></p>
-      <div class="actions">
-        <button id="driveBackupConnect" hidden data-i18n="driveBackup.connect">連結 Google Drive</button>
-        <button id="driveBackupDisconnect" hidden data-i18n="driveBackup.disconnect">中斷連結</button>
-        <button id="driveBackupNow" hidden data-i18n="backup.now">立即備份</button>
-        <button id="driveBackupList" hidden data-i18n="driveBackup.history">載入備份版本</button>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-cloud" /></svg>
+        <div class="set-text">
+          <span class="set-label" data-i18n="driveBackup.title">Google Drive 備份</span>
+          <span id="driveBackupStatus" class="set-hint" role="status"></span>
+          <span id="driveBackupFeedback" class="set-hint" role="status"></span>
+        </div>
+        <div class="set-control">
+          <button id="driveBackupConnect" type="button" class="btn-sm" hidden data-i18n="driveBackup.connect">連結 Google Drive</button>
+          <button id="driveBackupNow" type="button" class="btn-sm" hidden data-i18n="backup.now">立即備份</button>
+          <button id="driveBackupList" type="button" class="btn-sm" hidden data-i18n="driveBackup.history">載入備份版本</button>
+          <button id="driveBackupDisconnect" type="button" class="btn-sm" hidden data-i18n="driveBackup.disconnect">中斷連結</button>
+        </div>
+        <div id="driveBackupRestoreControls" class="set-more" hidden>
+          <label for="driveBackupVersion" data-i18n="driveBackup.version">備份版本</label>
+          <select id="driveBackupVersion"></select>
+          <button id="driveBackupRestore" type="button" class="btn-sm" data-i18n="settings.restore">匯入備份</button>
+        </div>
       </div>
-      <div id="driveBackupRestoreControls" class="actions" hidden>
-        <label for="driveBackupVersion" data-i18n="driveBackup.version">備份版本</label>
-        <select id="driveBackupVersion"></select>
-        <button id="driveBackupRestore" data-i18n="settings.restore">匯入備份</button>
+      <div class="set-row">
+        <svg class="icon" aria-hidden="true"><use href="#icon-disk" /></svg>
+        <div class="set-text">
+          <span class="set-label" data-i18n="settings.storageUsage">已用空間</span>
+        </div>
+        <div class="set-control">
+          <span id="stStorageUsage" class="set-unit num"></span>
+        </div>
+      </div>
+      <div class="set-row is-danger">
+        <svg class="icon" aria-hidden="true"><use href="#icon-trash" /></svg>
+        <div class="set-text">
+          <span id="stWipeLabel" class="set-label" data-i18n="settings.wipe">清空所有資料</span>
+          <span class="set-hint" data-i18n="settings.wipeHint">清空前會先下載一份備份</span>
+        </div>
+        <div class="set-control">
+          <button id="wipe" type="button" class="btn-sm btn-danger" aria-describedby="stWipeLabel" data-i18n="settings.wipeAction">清空</button>
+        </div>
       </div>
     </div>
   </section>

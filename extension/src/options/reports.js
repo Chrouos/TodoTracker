@@ -22,58 +22,6 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
 export function createReportsController({ getState, getLocale, fmtShort, slashDate, displayClock, shortDate, UNCLASSIFIED, GAPS_HIDDEN_KEY, customRange, rangeAnchor, rangeStart, rangeEnd, reportFilterActive, reportMatches, reportTimer, reportTasks, inRange, renderRangeStep, renderIdleBanner, renderMarkdownPreview, initializeMarkdownPreviews, getRangeOffset, getReportFilter, getTodoFocusId, getRange, workedEntries }) {
   const translateText = (key, variables) => translate(getLocale(), key, variables);
 
-  function createReportChartSection(id, title) {
-    const details = document.createElement('details');
-    details.className = 'report-chart-collapse';
-    details.dataset.reportChart = id;
-    const summary = document.createElement('summary');
-    summary.className = 'report-chart-title';
-    summary.innerHTML = `<span class="mark">[-]</span><span>${esc(title)}</span>`;
-    const body = document.createElement('div');
-    body.className = 'report-chart-body';
-    details.append(summary, body);
-    return { details, body };
-  }
-
-  function wrapReportChartContent() {
-    const wrap = document.querySelector('#byProject .project-trend-wrap');
-    if (!wrap || wrap.querySelector('.report-chart-collapse')) return;
-
-    const trend = document.createElement('div');
-    trend.className = 'report-trend-body';
-    [
-      wrap.querySelector('.project-trend-toolbar'),
-      wrap.querySelector('#projectTrend'),
-      wrap.querySelector('#projectTrendTooltip'),
-      wrap.querySelector('.trend-legend'),
-      wrap.querySelector('#projectShare'),
-      wrap.querySelector('#tagShare'),
-      wrap.querySelector('#projectTrendDetail'),
-    ].filter(Boolean).forEach((node) => trend.append(node));
-
-    const tracker = createReportChartSection('tracker', translateText('report.todoTracker'));
-    [wrap.querySelector('#todoTracker'), wrap.querySelector('#todoTrackerDetail')]
-      .filter(Boolean).forEach((node) => tracker.body.append(node));
-
-    wrap.replaceChildren(trend, tracker.details);
-    bindReportChartCollapses();
-  }
-
-  function bindReportChartCollapses() {
-    document.querySelectorAll('#byProject [data-report-chart]').forEach((details) => {
-      const id = details.dataset.reportChart;
-      const mark = details.querySelector('.report-chart-title .mark');
-      const paintMark = () => { if (mark) mark.textContent = details.open ? '[-]' : '[+]'; };
-      details.open = !reportChartCollapsed.has(id);
-      paintMark();
-      details.addEventListener('toggle', () => {
-        if (details.open) reportChartCollapsed.delete(id);
-        else reportChartCollapsed.add(id);
-        paintMark();
-      });
-    });
-  }
-
   function reportKpis(from, to) {
     const rows = getState().entries.filter((e) => entryOverlapsRange(e, from, to) && reportMatches(e));
     const seconds = rows.reduce((s, e) => s + durationInRange(e, from, to), 0);
@@ -85,21 +33,31 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     // 計時中那段要停止才會存成紀錄；總時數算進去，筆數與平均只看已存的紀錄
     const now = new Date();
     const running = runningSecondsSince(reportTimer(), from, to && to < now ? to : now);
-    return { seconds: seconds + running, count: rows.length, average: rows.length ? seconds / rows.length : 0, days };
+    return { seconds: seconds + running, count: rows.length, average: rows.length ? seconds / rows.length : 0, days, dayAverage: days ? seconds / days : 0 };
   }
 
   // 數字和單位分開，單位才能縮小變淡
   const kpiDurationHtml = (seconds) => esc(fmtShort(seconds)).replace(/\D+/g, (unit) => `<span class="kpi-unit">${unit}</span>`);
 
-  function renderKpiDeltas(from, to) {
+  function renderKpiDeltas(from, to, dayAverage) {
     const bounds = comparisonBounds(getRange(), { from, to }, new Date());
     const current = bounds && reportKpis(bounds.current.from, bounds.current.to);
     const previous = bounds && reportKpis(bounds.previous.from, bounds.previous.to);
-    [['kTimeDelta', 'seconds'], ['kCountDelta', 'count'], ['kAvgDelta', 'average'], ['kDaysDelta', 'days']].forEach(([id, key]) => {
-      const delta = bounds ? deltaPercent(current[key], previous[key]) : null;
-      if (delta === null) $(id).textContent = '';
-      else if (delta === 0) $(id).textContent = translateText('report.noChange');
-      else $(id).innerHTML = `<span class="kpi-delta-${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span> ${esc(translateText('report.vsPrevious'))}`;
+    const deltaOf = (key) => (bounds ? deltaPercent(current[key], previous[key]) : null);
+    const change = (delta) => `${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}%`;
+    const time = deltaOf('seconds');
+    if (time === null) $('kTimeDelta').textContent = '';
+    else if (time === 0) $('kTimeDelta').textContent = translateText('report.noChange');
+    else $('kTimeDelta').innerHTML = `<span class="kpi-delta-${time > 0 ? 'up' : 'down'}">${change(time)}</span> ${esc(translateText('report.vsPrevious'))}`;
+    // 次要數字的增減收進提示，畫面上只比總時數
+    [['kCount', 'count'], ['kAvg', 'average'], ['kDays', 'days']].forEach(([id, key]) => {
+      const delta = deltaOf(key);
+      const comparison = delta === null ? ''
+        : delta === 0 ? translateText('report.noChange')
+          : `${change(delta)} ${translateText('report.vsPrevious')}`;
+      const average = key === 'days' && dayAverage
+        ? translateText('report.activeDayAverage', { duration: fmtShort(dayAverage) }) : '';
+      $(id).closest('.kpi').title = [average, comparison].filter(Boolean).join(' · ');
     });
   }
 
@@ -109,7 +67,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     $('kCount').textContent = kpis.count;
     if (kpis.count) $('kAvg').innerHTML = kpiDurationHtml(kpis.average); else $('kAvg').textContent = '—';
     $('kDays').textContent = kpis.days;
-    renderKpiDeltas(from, to);
+    renderKpiDeltas(from, to, kpis.dayAverage);
   }
 
   // 總時數含計時中的時間，開著報表時每分鐘更新
@@ -215,33 +173,28 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     const today = fmtDate(new Date().toISOString());
     const all = dueTodoAlerts(reportTasks(), today, Number.MAX_SAFE_INTEGER, 3);
     const visible = all.slice(0, 3);
-    const overdueCount = all.filter((task) => task.alertKind === 'overdue').length;
-    const todayCount = all.filter((task) => task.alertKind === 'today').length;
     if (!visible.length) {
       mount.innerHTML = '';
       return;
     }
-    const counts = [
-      overdueCount ? translateText('report.dueAlertsOverdue', { count: overdueCount }) : '',
-      todayCount ? translateText('report.dueAlertsToday', { count: todayCount }) : '',
-    ].filter(Boolean).join(' · ');
+    const tagClass = { overdue: ' overdue', today: ' due-today', upcoming: '' };
     const rows = visible.map((task) => {
       const project = task.projectId && getState().projects.find((item) => item.id === task.projectId);
       const projectLabel = project ? pathOf(getState().projects, project.id).join(' / ') : '';
       const title = task.title?.trim() || translateText('report.dueAlertsNoTitle');
       const due = `${slashDate(task.dueDate)}${task.dueTime ? ` ${task.dueTime}` : ''}`;
-      return `<button type="button" class="report-due-alert report-due-alert-${task.alertKind}" data-report-task-id="${esc(task.id)}">
+      return `<button type="button" class="report-due-alert" data-report-task-id="${esc(task.id)}" title="${esc(due)}">
         <span class="report-due-alert-main"><strong>${esc(title)}</strong>${projectLabel ? `<span class="sub">${esc(projectLabel)}</span>` : ''}</span>
-        <span class="report-due-alert-meta"><span class="badge report-due-alert-badge">${esc(dueLabel(task, false, getLocale()))}</span><span class="report-due-alert-date">${esc(due)}</span></span>
+        ${task.alertKind === 'today' && task.dueTime ? `<span class="report-due-alert-time num">${esc(task.dueTime)}</span>` : ''}
+        <span class="badge${tagClass[task.alertKind]}">${esc(dueLabel(task, false, getLocale()))}</span>
       </button>`;
     }).join('');
     const more = all.length > visible.length
       ? `<span class="cap">${translateText('report.dueAlertsMore', { count: all.length - visible.length })}</span>`
       : '';
     mount.innerHTML = `<section class="report-due-alerts">
-      <div class="report-due-alerts-head"><div class="report-due-alerts-title"><span class="report-due-alerts-mark" aria-hidden="true">!</span><div><strong>${translateText('report.dueAlerts')}</strong><span class="cap">${translateText('report.dueAlertsHint')}</span></div></div>
-        <span class="report-due-alerts-summary cap">${counts}</span></div>
-      <div class="report-due-alert-list">${rows}</div>
+      <strong>${translateText('report.dueAlerts')}</strong>
+      ${rows}
       ${more}
     </section>`;
   }
@@ -263,12 +216,13 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
 
   let projectTrendState = null;
   let projectTrendSource = null;
-  let reportChartCollapsed = new Set();
+  let trendHoverDate = null;
   let todoTrackerState = null;
   let todoTrackerSource = null;
   let todoTrackerSelectedId = null;
   let todoTrackerFilter = 'worked';
   let todoTrackerViewStart = null;
+  let todoTrackerPaintedDays = 0;
   let todoTrackerHoveredTarget = null;
   let todoTrackerCollapsedIds = new Set();
   let todoTrackerKnownIds = new Set();
@@ -277,48 +231,47 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     return (left || null) === (right || null);
   }
 
-  function trendOverview() {
-    if (!projectTrendState) return '';
-    const total = projectTrendState.dailyTotals.reduce((sum, value) => sum + value, 0);
-    const activeDays = projectTrendState.dailyTotals.filter((value) => value > 0).length;
-    return total
-      ? `<strong>${esc(translateText('report.rangeTotal', { days: projectTrendState.dates.length, duration: fmtShort(total) }))}</strong><br><span>${esc(translateText('report.activeDayAverage', { duration: fmtShort(total / activeDays) }))}</span>`
-      : translateText('report.noProjectTime');
-  }
-
-  function trendSummary(date, projectId = null) {
-    if (!projectTrendState) return '';
+  /** 某一天的總工時與各專案；滑到某個專案的區段時，那一列加粗 */
+  function trendSummary(date, projectId) {
     const index = projectTrendState.dates.indexOf(date);
-    if (index < 0) return '';
     const total = projectTrendState.dailyTotals[index] || 0;
-    const details = projectTrendState.detailsByDate[index] || [];
-    const selected = projectId === null
-      ? null
-      : details.find((item) => sameTrendProject(item.id, projectId));
-    const rows = details.length
-      ? details.map((item) => {
-          const pct = total ? Math.round((item.seconds / total) * 100) : 0;
-          return `${esc(item.name)} ${fmtShort(item.seconds)} (${pct}%)`;
-        }).join(' · ')
-      : translateText('report.noProjectTime');
-    const selectedText = selected
-      ? `<strong>${esc(selected.name)} ${fmtShort(selected.seconds)} (${total ? Math.round((selected.seconds / total) * 100) : 0}%)</strong><br>`
-      : '';
-    return `${selectedText}<strong>${esc(slashDate(date))}</strong> · ${esc(translateText('report.dailyTotal', { duration: fmtShort(total) }))}<br><span>${rows}</span>`;
+    const rows = (projectTrendState.detailsByDate[index] || []).map((item) => {
+      const text = `${esc(item.name)} ${fmtShort(item.seconds)} (${Math.round((item.seconds / total) * 100)}%)`;
+      return `<br>${projectId !== undefined && sameTrendProject(item.id, projectId) ? `<strong>${text}</strong>` : text}`;
+    }).join('');
+    return `<strong>${esc(slashDate(date))}</strong> · ${esc(translateText('report.dailyTotal', { duration: fmtShort(total) }))}${rows}`;
   }
 
-  function setTrendHover(date, projectId = null) {
-    document.querySelectorAll('#byProject [data-trend-date]').forEach((element) => {
+  /** 對齊當天那一欄、放在長條上方，不蓋住長條，也不超出視窗 */
+  function positionTrendTooltip() {
+    if (!trendHoverDate) return;
+    const tooltip = $('projectTrendTooltip');
+    const onDay = (selector) => [...document.querySelectorAll(`#projectTrend ${selector}`)]
+      .filter((element) => element.dataset.trendDate === trendHoverDate)
+      .map((element) => element.getBoundingClientRect());
+    const [column] = onDay('.trend-hover-zone');
+    tooltip.hidden = !column || column.bottom < 0 || column.top > window.innerHeight;
+    if (tooltip.hidden) return;
+    const barTop = Math.min(column.bottom, ...onDay('.trend-segment').map((rect) => rect.top));
+    const { width, height } = tooltip.getBoundingClientRect();
+    const gap = 8;
+    const clamp = (value, max) => Math.round(Math.max(gap, Math.min(value, max - gap)));
+    tooltip.style.left = `${clamp(column.left + (column.width - width) / 2, document.documentElement.clientWidth - width)}px`;
+    tooltip.style.top = `${clamp(barTop - gap - height, window.innerHeight - height)}px`;
+  }
+
+  function setTrendHover(date, projectId) {
+    document.querySelectorAll('#projectTrend [data-trend-date]').forEach((element) => {
       element.classList.toggle('is-hovered', Boolean(date) && element.dataset.trendDate === date);
       element.classList.toggle('is-project-hovered', Boolean(projectId)
         && sameTrendProject(element.dataset.projectId, projectId));
     });
-    document.querySelectorAll('#byProject [data-project-id]').forEach((element) => {
-      element.classList.toggle('is-project-hovered', Boolean(projectId)
-        && sameTrendProject(element.dataset.projectId, projectId));
-    });
+    trendHoverDate = date;
     const tooltip = $('projectTrendTooltip');
-    if (tooltip) tooltip.innerHTML = date ? trendSummary(date, projectId) : trendOverview();
+    tooltip.hidden = !date;
+    if (!date) return;
+    tooltip.innerHTML = trendSummary(date, projectId);
+    positionTrendTooltip();
   }
 
   function applyTrendHighlight() {
@@ -369,7 +322,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
 
     box.hidden = false;
     box.innerHTML = `<div class="trend-detail-head">
-      <div><strong>${esc(project.name)} ${translateText('report.detail')}</strong><div class="sub">${esc(projectPath)} · ${translateText('project.includesChildren')}</div></div>
+      <div><strong>${esc(project.name)} ${translateText('report.detail')}</strong><div class="sub">${esc([projectPath, translateText('project.includesChildren'), trendPeriodLabel()].filter(Boolean).join(' · '))}</div></div>
       <button type="button" class="btn-sm" data-trend-detail-close>${translateText('common.collapse')}</button>
     </div>
     <div class="trend-detail-kpis">
@@ -639,9 +592,10 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     return result;
   }
 
-  function todoTrackerVisibleDays(mount, totalDays) {
+  // 收合時量不到自己的寬度，改量同寬的圖表區，第一次展開就是對的天數
+  function todoTrackerVisibleDays(totalDays) {
     const labelWidth = window.innerWidth <= 700 ? 160 : 220;
-    const availableWidth = Math.max(1, (mount?.clientWidth || 760) - labelWidth);
+    const availableWidth = Math.max(1, ($('byProject').clientWidth || 760) - labelWidth);
     return Math.min(totalDays, Math.max(5, Math.floor(availableWidth / 72)));
   }
 
@@ -712,12 +666,22 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     todoTrackerKnownIds = collapseState.knownIds;
   }
 
+  /** 寬度變了、能放的天數不同才重畫；保留右邊界，最新的日子不會被擠掉 */
+  function refitTodoTracker() {
+    if (!todoTrackerState) return;
+    const visibleDays = todoTrackerVisibleDays(todoTrackerState.dates.length);
+    if (visibleDays === todoTrackerPaintedDays) return;
+    todoTrackerViewStart += todoTrackerPaintedDays - visibleDays;
+    paintTodoTracker();
+  }
+
   function paintTodoTracker() {
     const mount = $('todoTracker');
     if (!mount || !todoTrackerState) return;
     hideTodoTrackerTooltip();
     const data = todoTrackerState;
-    const visibleDays = todoTrackerVisibleDays(mount, data.dates.length);
+    const visibleDays = todoTrackerVisibleDays(data.dates.length);
+    todoTrackerPaintedDays = visibleDays;
     if (todoTrackerViewStart === null) todoTrackerViewStart = todoTrackerDefaultStart(data.dates, visibleDays);
     todoTrackerViewStart = Math.max(0, Math.min(data.dates.length - visibleDays, todoTrackerViewStart));
     const visibleDates = data.dates.slice(todoTrackerViewStart, todoTrackerViewStart + visibleDays);
@@ -801,8 +765,9 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
   // 依實際寬度繪製，座標文字才不會隨視窗等比縮小
   let trendChartWidth = 0;
   function paintTrendChart() {
+    if (!projectTrendState) return;
+    setTrendHover(null);
     const mount = $('projectTrend');
-    if (!mount || !projectTrendState) return;
     trendChartWidth = mount.clientWidth;
     mount.innerHTML = stackedBarSVG(projectTrendState, getLocale(), {
       width: trendChartWidth || 760,
@@ -811,11 +776,36 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     applyTrendHighlight();
   }
   new ResizeObserver(() => {
-    const width = $('projectTrend')?.clientWidth;
-    if (width && width !== trendChartWidth) paintTrendChart();
+    const width = $('projectTrend').clientWidth;
+    if (!width || width === trendChartWidth) return;
+    paintTrendChart();
+    refitTodoTracker();
   }).observe($('byProject'));
 
-  function renderProjectShare(rows, labels, projects) {
+  // 「今天」和「全部」的圖表涵蓋的日子和所選區間不同，才需要標明；其他區間工具列已經寫了
+  function trendPeriodLabel() {
+    const { dates } = projectTrendSource;
+    if (getRange() === 'today' && getRangeOffset() < 0) return todoTrackerRangeLabel(dates[0], dates[dates.length - 1]);
+    return ['today', 'all'].includes(getRange()) ? translateText('report.lastDays', { days: dates.length }) : '';
+  }
+
+  function sharePeriodLabel() {
+    if (getRange() === 'all') return translateText('common.all');
+    if (getRange() !== 'today') return '';
+    return getRangeOffset() < 0 ? slashDate(fmtDate(rangeStart())) : translateText('report.today');
+  }
+
+  const headingWithPeriod = (key, period) => [translateText(key), period].filter(Boolean).join(' · ');
+
+  function shareRowContent(row, color, maxSeconds) {
+    return `<span class="report-share-name"><span class="swatch" style="background:${esc(color)}"></span><span>${esc(row.name)}</span></span>
+        <span class="report-share-track"><span style="--bar-width:${Math.max(1, Math.round((row.seconds / maxSeconds) * 100))}%;--project-color:${esc(color)}"></span></span>
+        <span class="num report-share-value">${fmtShort(row.seconds)}</span>
+        <span class="num report-share-pct">${Math.round(row.share * 100)}%</span>`;
+  }
+
+  /** 所選區間的專案占比，同時是上方圖表的顏色對照；回傳列出的專案，圖例只補這裡沒有的 */
+  function renderProjectShare(rows, labels) {
     const from = rangeStart();
     const to = rangeEnd();
     const now = new Date();
@@ -823,31 +813,22 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     const items = rows.map((entry) => ({ projectId: entry.projectId, seconds: durationInRange(entry, from, to) }));
     const running = runningSecondsSince(reportTimer(), from, to && to < now ? to : now);
     if (running) items.push({ projectId: getState().timer.projectId, seconds: running });
-    const share = buildProjectShare({ items, projects, labels });
-    if (!share.total) return '';
+    const share = buildProjectShare({ items, projects: reportProjects, labels });
     const maxSeconds = Math.max(...share.rows.map((row) => row.seconds));
-    const lastDay = to ? fmtDate(new Date(to.getTime() - 1)) : null;
-    const firstDay = fmtDate(from);
-    const rangeLabel = !lastDay
-      ? translateText('common.all')
-      : firstDay === lastDay ? slashDate(firstDay) : todoTrackerRangeLabel(firstDay, lastDay);
     const shareRows = share.rows.map((row) => {
-      const content = `<span class="report-share-name"><span class="swatch" style="background:${esc(row.color)}"></span><span>${esc(row.name)}</span></span>
-        <span class="report-share-track"><span style="--bar-width:${Math.max(1, Math.round((row.seconds / maxSeconds) * 100))}%;--project-color:${esc(row.color)}"></span></span>
-        <span class="num report-share-value">${fmtShort(row.seconds)}</span>
-        <span class="num report-share-pct">${Math.round(row.share * 100)}%</span>`;
+      const content = shareRowContent(row, row.color, maxSeconds);
       return isFocusableTrendProject(row)
         ? `<button class="report-share-row" type="button" data-trend-project="${esc(row.id)}" aria-pressed="false">${content}</button>`
         : `<div class="report-share-row is-static" data-project-id="${esc(row.id)}">${content}</div>`;
     }).join('');
-    return `<section class="report-share" aria-label="${esc(translateText('report.projectShare'))}">
-      <div class="project-trend-toolbar"><strong class="report-chart-heading">${esc(translateText('report.projectShare'))}</strong><span class="cap">${esc(rangeLabel)}</span></div>
-      ${shareRows}
-    </section>`;
+    $('projectShare').hidden = !share.total;
+    $('projectShare').innerHTML = share.total
+      ? `<h2 class="report-chart-heading">${esc(headingWithPeriod('report.projectShare', sharePeriodLabel()))}</h2>${shareRows}`
+      : '';
+    return share.rows;
   }
 
   function renderTagShare(rows) {
-    if (!getState().tags.length) return '';
     const from = rangeStart();
     const to = rangeEnd();
     const now = new Date();
@@ -856,76 +837,55 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     const running = runningSecondsSince(timer, from, to && to < now ? to : now);
     if (running) items.push({ tagIds: timer.tagIds, seconds: running });
     const share = buildTagShare({ items, tags: getState().tags, untaggedLabel: translateText('report.noTag') });
-    if (!share.total) return '';
+    const visible = Boolean(getState().tags.length && share.total);
+    $('tagShareSection').hidden = !visible;
+    if (!visible) { $('tagShare').innerHTML = ''; return; }
     const maxSeconds = Math.max(...share.rows.map((row) => row.seconds));
     const multiTagged = items.some((item) => (item.tagIds || []).length > 1);
     const shareRows = share.rows.map((row) => {
       const color = /^#[0-9a-f]{6}$/i.test(row.color || '') ? row.color : '#9a9898';
       return `<button class="report-share-row" type="button" data-report-tag="${esc(row.id)}" aria-pressed="${getReportFilter().tagId === row.id}">
-        <span class="report-share-name"><span class="swatch" style="background:${esc(color)}"></span><span>${esc(row.name)}</span></span>
-        <span class="report-share-track"><span style="--bar-width:${Math.max(1, Math.round((row.seconds / maxSeconds) * 100))}%;--project-color:${esc(color)}"></span></span>
-        <span class="num report-share-value">${fmtShort(row.seconds)}</span>
-        <span class="num report-share-pct">${Math.round(row.share * 100)}%</span>
+        ${shareRowContent(row, color, maxSeconds)}
       </button>`;
     }).join('');
-    return `<section class="report-share" aria-label="${esc(translateText('report.tagShare'))}">
-      <div class="project-trend-toolbar"><strong class="report-chart-heading">${esc(translateText('report.tagShare'))}</strong></div>
-      ${shareRows}
-      ${multiTagged ? `<p class="cap report-share-note">${esc(translateText('report.tagShareNote'))}</p>` : ''}
-    </section>`;
+    $('tagShare').innerHTML = `${shareRows}
+      ${multiTagged ? `<p class="cap report-share-note">${esc(translateText('report.tagShareNote'))}</p>` : ''}`;
   }
 
-  function renderProjectTrend(entries, dates, trackerEntries, rangeRows) {
-    const report = $('byProject');
-    const todoTrackerMount = report.querySelector('#todoTracker');
-    const todoTrackerDetail = report.querySelector('#todoTrackerDetail');
-    const neutralLabels = { unclassified: translateText('todo.unclassified'), other: translateText('report.otherProjects') };
-    const projects = reportProjects;
-    const data = buildProjectTrendData({
-      entries,
-      projects,
-      dates,
-      durationSec: db.durationSec,
-      labels: neutralLabels,
-    });
-    projectTrendState = data;
-    projectTrendSource = { entries, dates };
-
-    // 圖上的每個顏色都要對得到圖例；未分類與其他沒有專案明細，只顯示不能點
-    const projectLinks = data.series
+  /** 圖上的每個顏色都要對得到名稱：分配清單沒有的專案才放圖例。未分類與其他沒有明細，只顯示不能點 */
+  function renderTrendLegend(shareRows) {
+    const listed = new Set(shareRows.map((row) => row.id));
+    $('trendLegend').innerHTML = projectTrendState.series.filter((series) => !listed.has(series.id))
       .map((series) => (isFocusableTrendProject(series)
         ? `<button class="trend-project-link" type="button" data-trend-project="${esc(series.id)}" aria-pressed="false">
         <span class="swatch" style="background:${esc(series.color)}"></span>${esc(series.name)}</button>`
         : `<span class="trend-project-link is-static" data-project-id="${esc(series.id)}">
         <span class="swatch" style="background:${esc(series.color)}"></span>${esc(series.name)}</span>`))
       .join('');
-    const chartLabel = getRange() === 'today' || getRange() === 'all'
-      ? `${translateText('report.dailyHours')} · ${translateText('report.lastDays', { days: dates.length })}`
-      : translateText('report.dailyHours');
+  }
 
-    $('byProject').innerHTML = `<div class="project-trend-wrap">
-      <div class="project-trend-toolbar"><strong class="report-chart-heading">${esc(chartLabel)}</strong><span class="cap">${dates.length ? esc(todoTrackerRangeLabel(dates[0], dates[dates.length - 1])) : ''}</span></div>
-      <div id="projectTrend"></div>
-      <div id="projectTrendTooltip" class="project-trend-tooltip"></div>
-      <div class="trend-legend">${projectLinks || `<span class="mute">${translateText('report.noFocusableProject')}</span>`}</div>
-      <div id="projectShare">${renderProjectShare(rangeRows, neutralLabels, projects)}</div>
-      <div id="tagShare">${renderTagShare(rangeRows)}</div>
-      <div id="projectTrendDetail" class="project-trend-detail" hidden></div>
-    </div>`;
-    const trendDetail = report.querySelector('#projectTrendDetail');
-    if (todoTrackerMount && todoTrackerDetail && trendDetail) {
-      trendDetail.before(todoTrackerMount, todoTrackerDetail);
-    }
-    wrapReportChartContent();
+  function renderProjectTrend(entries, dates, trackerEntries, rangeRows) {
+    const labels = { unclassified: translateText('todo.unclassified'), other: translateText('report.otherProjects') };
+    projectTrendState = buildProjectTrendData({
+      entries,
+      projects: reportProjects,
+      dates,
+      durationSec: db.durationSec,
+      labels,
+    });
+    projectTrendSource = { entries, dates };
+
+    $('trendHeading').textContent = headingWithPeriod('report.dailyHours', trendPeriodLabel());
+    renderTrendLegend(renderProjectShare(rangeRows, labels));
     paintTrendChart();
-    setTrendHover(null);
     renderTrendDetails(highlightProjectId);
+    renderTagShare(rangeRows);
     todoTrackerViewStart = null;
     buildTodoTracker(trackerEntries);
     paintTodoTracker();
   }
 
-  $('byProject').addEventListener('change', (e) => {
+  $('todoTrackerSection').addEventListener('change', (e) => {
     const filter = e.target.closest('[data-todo-tracker-filter]');
     if (!filter) return;
     todoTrackerFilter = filter.value;
@@ -933,7 +893,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     paintTodoTracker();
   });
 
-  $('byProject').addEventListener('click', (e) => {
+  $('todoTrackerSection').addEventListener('click', (e) => {
     const trackerShift = e.target.closest('[data-todo-tracker-shift]');
     if (trackerShift) {
       todoTrackerViewStart = Math.max(0, (todoTrackerViewStart || 0) + Number(trackerShift.dataset.todoTrackerShift || 0));
@@ -955,6 +915,16 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     if (e.target.closest('[data-todo-tracker-close]')) {
       todoTrackerSelectedId = null;
       renderTodoTrackerDetail();
+    }
+  });
+
+  $('byProject').addEventListener('click', (e) => {
+    const bar = e.target.closest('[data-trend-date]');
+    if (bar) {
+      // 觸控點一下就放開：把焦點留在那一天，明細才不會馬上消失
+      const date = bar.dataset.trendDate;
+      document.querySelector(`#projectTrend .trend-hover-zone[data-trend-date="${date}"]`).focus({ preventScroll: true });
+      setTrendHover(date, bar.dataset.projectId);
       return;
     }
     const project = e.target.closest('[data-trend-project]');
@@ -974,7 +944,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
 
   $('byProject').addEventListener('pointerover', (e) => {
     const target = e.target.closest('[data-trend-date]');
-    if (target) setTrendHover(target.dataset.trendDate, target.dataset.projectId || null);
+    if (target) setTrendHover(target.dataset.trendDate, target.dataset.projectId);
   });
 
   $('byProject').addEventListener('pointerout', (e) => {
@@ -984,7 +954,7 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
 
   $('byProject').addEventListener('focusin', (e) => {
     const target = e.target.closest('[data-trend-date]');
-    if (target) setTrendHover(target.dataset.trendDate, target.dataset.projectId || null);
+    if (target) setTrendHover(target.dataset.trendDate, target.dataset.projectId);
   });
 
   $('byProject').addEventListener('focusout', (e) => {
@@ -992,13 +962,13 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     setTrendHover(null);
   });
 
-  $('byProject').addEventListener('pointerover', (e) => {
+  $('todoTrackerSection').addEventListener('pointerover', (e) => {
     const target = e.target.closest('[data-todo-tracker-id]');
     if (!target || e.relatedTarget?.closest?.('[data-todo-tracker-id]') === target) return;
     showTodoTrackerTooltip(target);
   });
 
-  $('byProject').addEventListener('pointerout', (e) => {
+  $('todoTrackerSection').addEventListener('pointerout', (e) => {
     const target = e.target.closest('[data-todo-tracker-id]');
     if (!target) return;
     const next = e.relatedTarget?.closest?.('[data-todo-tracker-id]');
@@ -1009,12 +979,12 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     hideTodoTrackerTooltip();
   });
 
-  $('byProject').addEventListener('focusin', (e) => {
+  $('todoTrackerSection').addEventListener('focusin', (e) => {
     const target = e.target.closest('[data-todo-tracker-id]');
     if (target) showTodoTrackerTooltip(target);
   });
 
-  $('byProject').addEventListener('focusout', (e) => {
+  $('todoTrackerSection').addEventListener('focusout', (e) => {
     const target = e.target.closest('[data-todo-tracker-id]');
     if (!target) return;
     const next = e.relatedTarget?.closest?.('[data-todo-tracker-id]');
@@ -1025,8 +995,9 @@ export function createReportsController({ getState, getLocale, fmtShort, slashDa
     hideTodoTrackerTooltip();
   });
 
-  window.addEventListener('resize', repositionTodoTrackerTooltip);
-  window.addEventListener('scroll', repositionTodoTrackerTooltip, true);
+  const repositionTooltips = () => { repositionTodoTrackerTooltip(); positionTrendTooltip(); };
+  window.addEventListener('resize', repositionTooltips);
+  window.addEventListener('scroll', repositionTooltips, true);
 
   return { render: renderReport };
 }

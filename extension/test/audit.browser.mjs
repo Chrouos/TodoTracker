@@ -171,6 +171,23 @@ async function axeSerious(page) {
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
 }
 
+for (const colorScheme of ['light', 'dark']) {
+  test(`the tag and Todo Tracker report sections have no serious accessibility problems when opened (${colorScheme})`, async () => {
+    const { page, problems } = await visit('options/options.html', { tab: 'report', colorScheme });
+    // 展開狀態會記住，light 打開過的 dark 就不用再點
+    for (const id of ['rep-tags', 'rep-tracker']) {
+      const heading = page.locator(`[data-collapse="${id}"]`);
+      if (await heading.getAttribute('aria-expanded') === 'false') await heading.click();
+    }
+    await page.locator('#tagShare').waitFor();
+    await page.locator('#todoTrackerSection').waitFor();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await axeSerious(page), []);
+    assert.deepEqual(problems, []);
+    await page.close();
+  });
+}
+
 test('popup panels that start collapsed have no serious accessibility problems', async () => {
   const { page, problems } = await visit('popup/popup.html', { width: 380, height: 600 });
   await page.locator('#toggleDetails').click();

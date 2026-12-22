@@ -95,6 +95,17 @@ xxs 1 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · section 96
 | input | bg surface-soft · 1px hairline · radius 4 · height 40 · padding 12 |
 | input:focus | bg canvas · 1px ink border |
 | textarea | 同 input · min-height 96 |
+| switch（Extension） | 原生 checkbox + `role="switch"` · 開＝ink 填色、關＝hairline-strong 外框；關閉時隱藏旁邊的數值欄位 |
+
+### 需要注意的 Todo（Extension）
+
+等級只由 `lib/tasks.js` 的 `attentionLevel()` 決定，標籤樣式只寫在 `tokens.css`。
+
+| 等級 | 條件 | 列 | 標籤 |
+|---|---|---|---|
+| danger | 逾期、緊急 | 左側紅條 + 約 6% 紅底 | 實心紅底、粗體 |
+| warning | 今天到期、高 | 左側琥珀條，不加底色 | 淺琥珀底、無框 |
+| 一般、已完成 | 其他 | 不加任何標示 | 無 |
 
 ## ASCII 標記
 
@@ -112,12 +123,18 @@ xxs 1 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · section 96
 
 靜態的區塊標題不加標記，直接寫文字就好。
 
+> Extension 例外（2026-12）：設定列、主題切換與報表工具列的圖示按鈕改用線條圖示。圖示是 `options.html` 內的 SVG `<symbol>`，16–18px、線寬 1.5、`currentColor`、`aria-hidden`；只有圖示的按鈕必須有可讀名稱與 tooltip。不用圖示庫，也不用 emoji。
+
 ## 套用到 TodoTracker 的決定
 
 - 計時器面板是**唯一**的 `surface-dark` 區塊 —— 對應 OpenCode 的 hero TUI mockup。
 - Extension 的深色模式跟隨系統 `prefers-color-scheme`，只覆寫 `tokens.css` 的 token；面板上的文字一律用 `--on-dark`。
 - 時間數字用等寬字 + `font-variant-numeric: tabular-nums`，跳秒時不會抖動。
-- 專案顏色只以 8px 方塊（radius 0）呈現，不做彩色底、不做漸層。
+- 專案顏色只以 8px 方塊（radius 0）呈現，不做彩色底、不做漸層；彩色底只留給上面的 danger 列與標籤。Todo 列不重複專案顏色，標題列已經有了。
+- 同一件事只說一次：完整日期、開單時間、次要比較放進 tooltip。
+- 報表預設只放總覽數字、截止提醒、每日工時和專案時間分配；其餘明細是同層的收合區塊，預設收合，不做巢狀收合。
+- 圖上每個顏色都要有看得見的名稱：專案時間分配就是圖例，清單裡沒有的專案才另外列圖例。
+- 設定改了就存，沒有儲存按鈕。
 - Todo 勾選框用 `[ ]` / `[x]` 純文字，不用 checkbox 元件。
 - 分隔線一律 1px hairline，不用留白或陰影分區。
-- 沒有動畫過場；狀態切換即時。
+- 沒有動畫過場；狀態切換即時。Extension 的開關例外：顏色與滑動可有過場（150ms 以內，且只在 `prefers-reduced-motion: no-preference`）。
