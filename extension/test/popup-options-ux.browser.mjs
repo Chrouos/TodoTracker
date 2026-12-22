@@ -1269,7 +1269,9 @@ test('options: project notes are a card wall that stays put while one card opens
     const { x, y, width, height } = item.getBoundingClientRect();
     return [item.dataset.noteId, x, y + scrollY, width, height];
   }));
-  const [short, tableCard, goal, link] = await Promise.all(['short', 'table', 'goal', 'link'].map(box));
+  // 打開專案時頁面會平滑捲動，要一次量完；分開量會量到不同時間的位置
+  const closed = new Map((await wall()).map(([id, , y, width, height]) => [id, { y, width, height }]));
+  const [short, tableCard, goal, link] = ['short', 'table', 'goal', 'link'].map((id) => closed.get(id));
   assert.equal(short.y, tableCard.y, 'cards share a row');
   assert.equal(tableCard.y, goal.y, 'three cards fit in a row');
   assert.deepEqual([tableCard.height, goal.height, link.height], Array(3).fill(short.height), 'every closed card has the same height');
