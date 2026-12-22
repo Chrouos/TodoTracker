@@ -5,6 +5,6 @@ const bridge = await readFile(new URL('../../web/lib/bridge.ts', import.meta.url
 
 assert.match(
   bridge,
-  /process\.env\.NEXT_PUBLIC_EXTENSION_ID \|\| 'ifgemlmkijpnmeiniemmpmchpibicgon'/,
+  /process\.env\.NEXT_PUBLIC_EXTENSION_ID \|\| 'ifgemlmkljpnmeiniemnpmchpibicgon'/,
   'Web bridge should default to the published Chrome Web Store item ID',
 );

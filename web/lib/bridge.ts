@@ -7,7 +7,7 @@
  */
 
 export const EXTENSION_ID =
-  process.env.NEXT_PUBLIC_EXTENSION_ID || 'ifgemlmkijpnmeiniemmpmchpibicgon';
+  process.env.NEXT_PUBLIC_EXTENSION_ID || 'ifgemlmkljpnmeiniemnpmchpibicgon';
 
 type Reply<T> = { ok: true; data: T } | { ok: false; error: string };
 
