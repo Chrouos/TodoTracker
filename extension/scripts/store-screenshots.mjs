@@ -75,6 +75,16 @@ function seed() {
     startedAt: day(offset, sh, sm), endedAt: day(offset, eh, em), createdAt: day(offset, eh, em), deletedAt: null,
   }));
   const calendarPlans = [
+    { id: 'p4', title: T('週會', 'Weekly meeting'), projectId: 'ops', taskId: 't7', notes: '', allDay: false, startedAt: day(-3, 9, 0), endedAt: day(-3, 10, 0), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p5', title: T('導覽列斷點', 'Nav fixes'), projectId: 'fe', taskId: 't2', notes: '', allDay: false, startedAt: day(-3, 10, 0), endedAt: day(-3, 12, 0), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p6', title: T('元件盤點', 'Component audit'), projectId: 'web', taskId: 't9', notes: '', allDay: false, startedAt: day(-3, 13, 30), endedAt: day(-3, 15, 30), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p7', title: T('文獻閱讀', 'Literature'), projectId: 'research', taskId: 't5', notes: '', allDay: false, startedAt: day(-2, 9, 0), endedAt: day(-2, 11, 0), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p8', title: T('一對一', '1:1'), projectId: 'ops', taskId: null, notes: '', allDay: false, startedAt: day(-2, 13, 0), endedAt: day(-2, 14, 0), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p9', title: T('beta 清單', 'Beta checklist'), projectId: 'fe', taskId: 't3', notes: '', allDay: false, startedAt: day(-2, 14, 0), endedAt: day(-2, 16, 30), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p10', title: T('產品需求', 'Requirements'), projectId: 'web', taskId: 't1', notes: '', allDay: false, startedAt: day(-1, 9, 30), endedAt: day(-1, 11, 30), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p11', title: T('表格捲動', 'Table fix'), projectId: 'fe', taskId: 't2', notes: '', allDay: false, startedAt: day(-1, 13, 0), endedAt: day(-1, 15, 0), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p12', title: T('手機版選單', 'Mobile menu'), projectId: 'fe', taskId: 't2', notes: '', allDay: false, startedAt: day(0, 9, 0), endedAt: day(0, 10, 30), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
+    { id: 'p13', title: T('整理重點', 'Summary'), projectId: 'research', taskId: 't5', notes: '', allDay: false, startedAt: day(0, 13, 0), endedAt: day(0, 14, 30), createdAt: day(-4, 9), updatedAt: day(-4, 9) },
     { id: 'p1', title: T('beta 測試準備', 'Beta prep'), projectId: 'fe', taskId: 't3', notes: '', allDay: false, startedAt: day(1, 9, 30), endedAt: day(1, 12, 0), createdAt: day(-1, 9), updatedAt: day(-1, 9) },
     { id: 'p2', title: T('實驗設計審閱', 'Design review'), projectId: 'research', taskId: 't6', notes: '', allDay: false, startedAt: day(1, 14, 0), endedAt: day(1, 16, 0), createdAt: day(-1, 9), updatedAt: day(-1, 9) },
     { id: 'p3', title: T('新人導覽', 'Onboarding'), projectId: 'ops', taskId: 't8', notes: '', allDay: false, startedAt: day(0, 15, 0), endedAt: day(0, 17, 30), createdAt: day(-1, 9), updatedAt: day(-1, 9) },

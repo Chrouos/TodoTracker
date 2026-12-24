@@ -8,7 +8,11 @@ TodoTracker 是一個 Chrome 擴充，用來記錄工作時間、管理 Todo，�
 
 <img src="extension/store-assets/screenshots/4-todos-zh-tw.png" width="640" alt="管理頁的 Todo 分頁：逾期與今天到期的 Todo 排在最前面">
 
-截圖使用示範資料。[其他截圖](extension/store-assets/screenshots/)包含報表與日曆。
+<img src="extension/store-assets/screenshots/5-calendar-zh-tw.png" width="640" alt="日曆的週檢視：每天分成計畫與實際兩欄，截止日顯示在日期下方">
+
+<img src="extension/store-assets/screenshots/2-report-zh-tw.png" width="640" alt="本週報表：工時總計與每日趨勢">
+
+截圖使用示範資料，英文版在[截圖資料夾](extension/store-assets/screenshots/)。
 
 ## 安裝
 
