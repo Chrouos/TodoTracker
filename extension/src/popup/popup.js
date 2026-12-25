@@ -5,6 +5,7 @@ import { flattenTree, indentLabel } from '../lib/tree.js';
 import { autoGrow } from '../lib/autogrow.js';
 import { idleSeconds } from '../lib/idle.js';
 import { stash } from '../lib/stash.js';
+import { projectIdForTask } from '../lib/entry-relations.js';
 import { createToast } from '../lib/toast.js';
 import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 
@@ -199,7 +200,6 @@ function renderEstimate() {
 }
 
 function startTicking() {
-  if (ticker) return;
   const tick = () => {
     if (!state.timer) return;
     const sec = (Date.now() - new Date(state.timer.startedAt).getTime()) / 1000;
@@ -208,8 +208,8 @@ function startTicking() {
     const minute = Math.floor(sec / 60);
     if (minute !== tickMinute) { tickMinute = minute; renderStats(); renderEstimate(); }
   };
-  tick();
-  ticker = setInterval(tick, 1000);
+  tick(); // 開始時間可能剛改過（例如扣掉閒置），不等下一秒
+  if (!ticker) ticker = setInterval(tick, 1000);
 }
 function stopTicking() { clearInterval(ticker); ticker = null; tickMinute = null; }
 
@@ -545,7 +545,11 @@ $('desc').addEventListener('blur', flushDesc);
 window.addEventListener('pagehide', flushDesc);
 $('project').addEventListener('change', (e) =>
   patchCurrent({ projectId: e.target.value || null, taskId: null }));
-$('task').addEventListener('change', (e) => patchCurrent({ taskId: e.target.value || null }));
+// Todo 有專案時一起帶上，紀錄才不會變成未分類
+$('task').addEventListener('change', (e) => patchCurrent({
+  taskId: e.target.value || null,
+  projectId: projectIdForTask(e.target.value, state.tasks, current().projectId) || null,
+}));
 
 // 打字時不重繪，避免游標跳掉
 async function patchCurrentQuiet(patch) {

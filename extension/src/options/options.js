@@ -601,7 +601,10 @@ $('mgTimerProject').addEventListener('change', async (event) => {
   renderTimer();
 });
 $('mgTimerTask').addEventListener('change', async (event) => {
-  await patchManagementTimer({ taskId: event.target.value || null });
+  await patchManagementTimer({
+    taskId: event.target.value || null,
+    projectId: projectIdForTask(event.target.value, S.tasks, (S.timer || timerDraft).projectId) || null,
+  });
   renderTimer();
 });
 $('mgTimerTags').addEventListener('click', async (event) => {

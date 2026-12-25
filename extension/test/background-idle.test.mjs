@@ -47,6 +47,14 @@ test('a new timer is not affected by an old heartbeat', async () => {
   assert.equal(idleSeconds(storage.timer), 0);
 });
 
+test('moving the start of a new timer back does not count as time away', async () => {
+  reset({ lastSeen: now - 15 * hour });
+  await db.startTimer({ description: 'Forgot to start' });
+  await db.setTimerStart(iso(now - 3 * hour));
+  await fire('alarm', { name: 'tt-tick' });
+  assert.equal(idleSeconds(storage.timer), 0);
+});
+
 test('waking up locked still records the whole night, and keeping it asks no more', async () => {
   reset({ lastSeen: now - 15 * hour, timer: timer() });
   await fire('idle', 'locked');

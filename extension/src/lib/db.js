@@ -587,7 +587,8 @@ async function startTimer({
     planId: (await listCalendarPlans()).some((plan) => plan.id === planId) ? planId : null,
     idleSince: null,
   };
-  await write(K.timer, timer);
+  // lastSeen 還停在上一次計時；不一起更新的話，補改開始時間後中間會被當成離開
+  await chrome.storage.local.set({ [K.timer]: timer, lastSeen: Date.now() });
   return timer;
 }
 

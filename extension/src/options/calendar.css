@@ -85,6 +85,9 @@ body.calendar-active #tabs .tab { flex-shrink: 0; }
 .cal-timed { position: absolute; z-index: 2; touch-action: none; box-shadow: 0 0 0 1px var(--canvas); }
 .cal-timed:hover, .cal-timed:focus-visible { z-index: 24 !important; }
 .cal-timed .cal-event-title { white-space: normal; max-height: 30px; }
+/* 欄位窄時把時間折成兩行，結束時間才不會被截掉 */
+.cal-timed { gap: 0; align-items: stretch; }
+.cal-timed .cal-event-time { white-space: normal; line-height: 1.15; }
 /* 重疊時標題只留一行才不會被上層蓋住；太短的事件放不下時間，完整內容在 title 提示 */
 .cal-timed.cal-stacked .cal-event-title,
 .cal-timed.cal-compact .cal-event-title { white-space: nowrap; max-height: none; }

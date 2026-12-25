@@ -1,5 +1,6 @@
 'use client';
 
+import { projectIdForTask } from '@/lib/entryRelations';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@/lib/store';
 import { useLiveField } from '@/lib/useLiveField';
@@ -96,8 +97,8 @@ export default function TimerPanel() {
     : draft;
 
   const patch = (p: Partial<Draft>) => {
-    if (timer) act('patchTimer', { ...p, ...(p.projectId !== undefined ? { taskId: null } : {}) });
-    else setDraft((d) => ({ ...d, ...p, ...(p.projectId !== undefined ? { taskId: '' } : {}) }));
+    if (timer) act('patchTimer', { ...p, ...(p.projectId !== undefined && p.taskId === undefined ? { taskId: null } : {}) });
+    else setDraft((d) => ({ ...d, ...p, ...(p.projectId !== undefined && p.taskId === undefined ? { taskId: '' } : {}) }));
   };
 
   const toggle = async () => {
@@ -155,7 +156,7 @@ export default function TimerPanel() {
               <option key={p.id} value={p.id}>{indentLabel(p.name, p.depth)}</option>
             ))}
           </select>
-          <select aria-label="Todo" value={live.taskId} onChange={(e) => patch({ taskId: e.target.value })}>
+          <select aria-label="Todo" value={live.taskId} onChange={(e) => patch({ taskId: e.target.value, projectId: projectIdForTask(e.target.value, data.tasks, live.projectId) })}>
             <option value="">— 不綁 todo —</option>
             {openTasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
           </select>

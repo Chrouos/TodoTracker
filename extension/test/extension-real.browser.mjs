@@ -158,3 +158,59 @@ test('saving an edit leaves untouched times and a status changed elsewhere alone
   assert.equal(task.status, 'done');
   await options.close();
 });
+
+for (const language of ['zh-TW', 'en', 'ja']) {
+  test(`popup header fits its width with the side panel button (${language})`, async () => {
+    await worker.evaluate((value) => chrome.storage.local.set({ settings: { language: value } }), language);
+    const popup = await openPage('popup/popup.html');
+    await popup.setViewportSize({ width: 380, height: 600 });
+    await popup.locator('#openSidePanel').waitFor({ state: 'visible' });
+    const { overflow, tops } = await popup.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      tops: new Set([...document.querySelectorAll('header button')].map((button) => Math.round(button.getBoundingClientRect().top))).size,
+    }));
+    assert.deepEqual({ overflow, tops }, { overflow: 0, tops: 1 });
+    await popup.close();
+  });
+}
+
+test('choosing a Todo brings its project, and dropping idle time updates the clock at once', async () => {
+  await worker.evaluate(() => chrome.storage.local.set({
+    settings: { language: 'en' },
+    projects: [{ id: 'site', name: 'Site', color: '#427bba', parentId: null, notes: [] }],
+    tasks: [{ id: 'fix', title: 'Fix it', projectId: 'site', status: 'todo', priority: 'normal' }],
+  }));
+  const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60e3).toISOString();
+  await setTimer({ startedAt: minutesAgo(80), idlePeriods: [{ since: minutesAgo(35), until: minutesAgo(10) }] });
+  const popup = await openPage('popup/popup.html');
+  await popup.locator('[data-tab="track"]').click();
+  await popup.locator('#idleDrop').click();
+  await popup.locator('#idleBar').waitFor({ state: 'hidden' });
+  assert.match(await popup.locator('#clock').textContent(), /^00:55:/);
+  await popup.locator('#toggleDetails').click();
+  await popup.locator('#task').selectOption('fix');
+  await popup.waitForFunction(() => document.getElementById('project').value === 'site');
+  const timer = await readTimer();
+  assert.deepEqual([timer.taskId, timer.projectId], ['fix', 'site']);
+  await popup.close();
+
+  await setTimer();
+  const options = await openPage('options/options.html');
+  await options.locator('[data-tab="timer"]').click();
+  await options.locator('#mgTimerTask').selectOption('fix');
+  await options.waitForFunction(() => document.getElementById('mgTimerProject').value === 'site');
+  assert.equal((await readTimer()).projectId, 'site');
+
+  // 專案封存後不在下拉裡；拿掉 Todo 不能連專案一起拿掉
+  await worker.evaluate(async () => {
+    const { projects } = await chrome.storage.local.get('projects');
+    await chrome.storage.local.set({ projects: projects.map((project) => ({ ...project, archivedAt: new Date().toISOString(), archived: true })) });
+  });
+  await options.reload();
+  await options.locator('#initialLoading').waitFor({ state: 'hidden' });
+  await options.locator('[data-tab="timer"]').click();
+  await options.locator('#mgTimerTask').selectOption('');
+  await options.waitForFunction(async () => (await chrome.storage.local.get('timer')).timer.taskId === null);
+  assert.equal((await readTimer()).projectId, 'site');
+  await options.close();
+});

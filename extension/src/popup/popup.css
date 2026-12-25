@@ -3,7 +3,7 @@ body { width: 380px; max-height: 600px; overflow-y: auto; }
 html.is-panel body { width: auto; max-height: none; }
 
 header {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   padding: var(--md) var(--lg);
   border-bottom: 1px solid var(--hairline);
 }
