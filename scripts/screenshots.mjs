@@ -1,4 +1,4 @@
-// 拍商店與 README 用的截圖（1280×800）。用法：node scripts/screenshots.mjs
+// 拍商店與 README 用的截圖（1280×800），以及商店的宣傳圖塊。用法：node scripts/screenshots.mjs
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, root, wait } from './demo/chrome.mjs';
@@ -21,7 +21,8 @@ const COPY = {
   },
 };
 
-const browser = await launch({ now: NOW, serve: (_, response) => {
+const browser = await launch({ now: NOW, serve: ({ url }, response) => {
+  if (url === '/icon.png') return response.end(readFileSync(join(root, 'extension/icons/icon128.png')));
   response.setHeader('content-type', 'text/html; charset=utf-8');
   response.end(readFileSync(join(root, 'scripts/screenshots/stage.html')));
 } });
@@ -53,6 +54,15 @@ try {
       writeFileSync(file, await capture(stage.session));
       console.log(file);
     }
+  }
+  mkdirSync(join(root, 'docs/images/promo'), { recursive: true });
+  const popupShot = `data:image/png;base64,${shots.timer.toString('base64')}`;
+  for (const [size, width, height] of [['small', 440, 280], ['marquee', 1400, 560]]) {
+    const { session: tile } = await openTab('http://stage.example/', { width, height });
+    await evaluate(tile, `promo(${JSON.stringify({ size, src: popupShot })})`);
+    const file = join(root, 'docs/images/promo', `${size}-${width}x${height}.png`);
+    writeFileSync(file, await capture(tile));
+    console.log(file);
   }
   if (browser.errors.length) throw new Error(browser.errors.join('\n'));
 } catch (error) { console.error(error.message); process.exitCode = 1; }

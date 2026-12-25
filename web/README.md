@@ -44,7 +44,7 @@ NEXT_PUBLIC_EXTENSION_ID=你的擴充ID
 | `/projects/[id]/workspace` | 專案工作區：Todo、日誌與工時放在同一頁 |
 | `/todos` | Todo CRUD、可直接對某個 todo 計時、累積時數 |
 | `/schedules` | 固定週期的工作，到點自動開 Todo |
-| `/reports` | 區間報表、專案甜甜圈、時間軸、每日折線圖、明細編輯、手動補登、CSV |
+| `/reports` | 區間報表、專案甜甜圈、時間軸、每日長條圖、明細編輯、手動補登、CSV |
 | `/settings` | 閒置門檻 / 每筆進位、備份匯出匯入 |
 
 ## 結構

@@ -133,7 +133,7 @@ export type ProjectGroup = {
 };
 
 /**
- * 產生連續的每日序列（沒有紀錄的日子補 0），折線圖才不會斷掉。
+ * 產生連續的每日序列（沒有紀錄的日子補 0），每日趨勢圖才不會漏掉日期。
  * from / to 都含在內。
  */
 export function dailySeries(

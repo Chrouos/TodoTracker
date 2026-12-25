@@ -87,7 +87,7 @@ export function currentWeekDateRange(d = new Date()) {
   return { from: fmtDate(from), to: fmtDate(to) };
 }
 
-/** 連續每日序列（沒紀錄的日子補 0），折線圖才不會斷掉。durationOf 用來取秒數 */
+/** 連續每日序列（沒紀錄的日子補 0），每日趨勢圖才不會漏掉日期。durationOf 用來取秒數 */
 export function dailySeries(entries, from, to, durationOf) {
   const bucket = new Map();
   for (const d = startOfDay(from); d <= to; d.setDate(d.getDate() + 1)) {

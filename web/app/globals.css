@@ -242,6 +242,9 @@ main.page { padding: var(--xxl) 0 var(--section); }
 .chart-box { border: 1px solid var(--hairline); padding: var(--lg) var(--md); }
 .scroll-x { overflow-x: auto; }
 
+.daily-bar-zone { fill: transparent; }
+.daily-bar:hover .daily-bar-zone { fill: var(--ink); fill-opacity: .06; }
+
 .chart-split {
   display: flex; align-items: center; gap: var(--xxl);
   border: 1px solid var(--hairline); padding: var(--lg);

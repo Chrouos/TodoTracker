@@ -3,7 +3,7 @@ import {
   buildProjectTrendData,
   buildProjectDetailData,
 } from '../src/lib/project-trend.js';
-import { heatmapSVG, stackedAreaSVG } from '../src/lib/charts.js';
+import { heatmapSVG, stackedBarsSVG } from '../src/lib/charts.js';
 
 const projects = [
   { id: 'project-a', parentId: null, name: '專案 A', color: '#61b5dc' },
@@ -49,17 +49,22 @@ assert.deepEqual(detail.dailyTotals, [10800, 1800]);
 assert.equal(detail.tasksDone, 1);
 assert.equal(detail.tasksTotal, 2);
 
-const stacked = stackedAreaSVG(data, '2026-08-11');
+const stacked = stackedBarsSVG(data);
 const heatmap = heatmapSVG(data);
 assert.match(stacked, /role="img"/);
 assert.match(stacked, /data-trend-date="2026-08-10"/);
 assert.match(stacked, /<title>/);
-const polygons = [...stacked.matchAll(/<polygon[^>]+points="([^"]+)"/g)]
-  .map((match) => match[1].split(' ').map((point) => point.split(',').map(Number)));
-assert.deepEqual(polygons[1].slice(-2), [[742, 226], [48, 71.5]],
-  'stacked area polygons should reverse both x and y coordinates for the lower edge');
-const early = [...stackedAreaSVG(data, '2026-08-10').matchAll(/points="([^"]+)"/g)][0][1].split(' ').map((point) => Number(point.split(',')[0]));
-assert.deepEqual(early, [48, 76, 76, 48], 'days that have not happened yet should not be drawn, and a single day needs a visible width');
+const bars = [...stacked.matchAll(/<rect class="trend-segment" data-project-id="([^"]*)" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)]
+  .map(([, id, ...box]) => ({ id, box: box.map(Number) }));
+assert.equal(bars.length, data.series.flatMap((series) => series.values).filter(Boolean).length, 'a project without time that day should not be drawn');
+for (const x of new Set(bars.map((bar) => bar.box[0]))) {
+  const stack = bars.filter((bar) => bar.box[0] === x).map((bar) => bar.box);
+  assert.ok(Math.abs(stack[0][1] + stack[0][3] - 226) < 0.2, 'the first segment should sit on the baseline');
+  for (let i = 1; i < stack.length; i += 1) {
+    assert.ok(Math.abs(stack[i - 1][1] - (stack[i][1] + stack[i][3]) - 2) < 0.2, 'segments should be stacked with a thin gap');
+  }
+}
+assert.equal([...stacked.matchAll(/class="trend-total"/g)].length, 2, 'each day should show its total');
 assert.match(heatmap, /role="img"/);
 assert.match(heatmap, /data-trend-date="2026-08-11"/);
 assert.match(heatmap, /data-project-id="project-a"/);
@@ -68,7 +73,7 @@ assert.match(heatmap, /專案 A/);
 const empty = buildProjectTrendData({
   entries: [], projects, dates: [], durationSec: () => 0,
 });
-assert.match(stackedAreaSVG(empty), /沒有可顯示的資料/);
+assert.match(stackedBarsSVG(empty), /沒有可顯示的資料/);
 assert.match(heatmapSVG(empty), /沒有可顯示的資料/);
 
 console.log('report trend contract passed');

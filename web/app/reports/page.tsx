@@ -7,7 +7,7 @@ import EntryDialog, { type EntryDraft } from '@/components/EntryDialog';
 import Section from '@/components/Section';
 import CopyButton from '@/components/CopyButton';
 import { buildSummary } from '@/lib/summary';
-import { DonutChart, LineChart, TimelineChart } from '@/components/Charts';
+import { DonutChart, DailyBarChart, TimelineChart } from '@/components/Charts';
 import {
   durationSec, dailySeries, timelineData, fmtHM, fmtDate, fmtClock,
   startOfDay, startOfWeek, startOfMonth,
@@ -42,6 +42,8 @@ export default function ReportsPage() {
   const closedAt = tasks.filter((t) => t.status === 'done' && t.completedAt && t.completedAt >= from).map((t) => t.completedAt!);
 
   if (status === 'disconnected') return <Disconnected />;
+  // 頁面是預先產生的，資料到之前先不畫日期，否則會是建置那天的日期
+  if (status === 'loading') return <h1>報表</h1>;
 
   const totalSec = rows.reduce((s, e) => s + durationSec(e), 0);
   const activeDays = new Set(rows.map((e) => fmtDate(e.startedAt))).size;
@@ -70,7 +72,7 @@ export default function ReportsPage() {
   const crumbNames = pathOf(projects, focusId);
   const crumbIds = ancestorIds(projects, focusId);
 
-  // 折線圖用連續日期，區間太短就往前補，才看得出趨勢
+  // 每日趨勢用連續日期，區間太短就往前補，才看得出趨勢
   const today = startOfDay();
   const lineFrom =
     range === 'today' ? new Date(today.getTime() - 6 * 864e5)
@@ -209,7 +211,7 @@ export default function ReportsPage() {
 
       <Section id="rep-line" title={`每日趨勢 · ${lineLabel}`}>
         <div className="chart-box">
-          <LineChart data={series} />
+          <DailyBarChart data={series} />
         </div>
       </Section>
 

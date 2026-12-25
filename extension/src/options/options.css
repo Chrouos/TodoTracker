@@ -594,6 +594,7 @@ section[hidden] { display: none; }
 .project-heatmap-svg .heatmap-label,
 .project-heatmap-svg .heatmap-cell-text { fill: var(--text-mute); font: 11px var(--font-mono); }
 .project-heatmap-svg .heatmap-cell-text.has-value { fill: var(--ink); }
+.project-trend-svg .trend-total { fill: var(--ink); font-size: 12px; font-weight: 700; paint-order: stroke; stroke: var(--canvas); stroke-width: 4px; }
 .project-trend-svg .trend-hover-zone { cursor: crosshair; }
 .project-trend-svg .trend-hover-zone.is-hovered { fill: var(--ink); fill-opacity: .06; }
 .project-trend-svg .trend-segment.is-dimmed,

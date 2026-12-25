@@ -80,24 +80,71 @@ PRIVACY
 Removing the extension also deletes its data, so export a backup from the settings page first.
 ```
 
-## 螢幕截圖
+## 圖片資產
 
-商店最多放 5 張，依下列順序上傳。都是 1280×800，沒有透明通道。
+所有圖片都是 24 位元 PNG，沒有透明通道，尺寸符合後台要求。商店圖示用 `extension/icons/icon128.png`。
 
-1. `docs/images/zh/timer.png`：計時
-2. `docs/images/zh/report.png`：報表
-3. `docs/images/zh/calendar.png`：日曆檢視
-4. `docs/images/zh/todos.png`：Todo
-5. `docs/images/zh/entries.png`：紀錄與總結
+| 後台欄位 | 「中文（台灣）」 | 「英文」 |
+| --- | --- | --- |
+| 在地化宣傳影片 | 中文影片的 YouTube 網址 | 英文影片的 YouTube 網址 |
+| 在地化螢幕截圖 | `docs/images/zh/` 5 張 | `docs/images/en/` 5 張 |
 
-英文版使用 `docs/images/en/` 裡的同名檔案。標題是英文，介面畫面仍是中文。
+下面幾格不分語言，只填一次：
+
+| 後台欄位 | 內容 |
+| --- | --- |
+| 通用宣傳影片 | 英文影片的 YouTube 網址 |
+| 通用螢幕截圖 | `docs/images/en/` 5 張；先刪掉 0.3.2 版的舊圖 |
+| 小型宣傳圖塊 | `docs/images/promo/small-440x280.png` |
+| 跑馬燈宣傳圖塊 | `docs/images/promo/marquee-1400x560.png` |
+
+截圖依序上傳：`timer.png`、`report.png`、`calendar.png`、`todos.png`、`entries.png`。英文版標題是英文，介面畫面仍是中文。
 
 ## 介紹影片
 
-- 中文：`docs/video/todotracker-zh.mp4`
-- 英文：`docs/video/todotracker-en.mp4`
+商店只接受 YouTube 網址，所以要先上傳到 YouTube。瀏覽權限選「公開」或「不公開」（有連結就能看），不要選「私人」。配樂與音效由 `scripts/video/soundtrack.mjs` 合成，沒有使用第三方素材。
 
-商店只接受 YouTube 網址。先把影片上傳到 YouTube，再把網址填入對應語言的「宣傳影片」。配樂與音效由 `scripts/video/soundtrack.mjs` 合成，沒有使用第三方素材。
+### 中文：`docs/video/todotracker-zh.mp4`
+
+標題：
+
+```text
+TodoTracker：Chrome 工具列上的工時計時器
+```
+
+說明：
+
+```text
+按一下開始計時，邊做邊記，收工時把一天的紀錄複製成日報。
+
+• 專案、Todo 與標籤
+• 每日趨勢、熱圖與日曆檢視
+• 不需要帳號，資料只存在你的瀏覽器
+
+原始碼：https://github.com/Chrouos/TodoTracker
+```
+
+### 英文：`docs/video/todotracker-en.mp4`
+
+標題：
+
+```text
+TodoTracker: a work timer in your Chrome toolbar
+```
+
+說明：
+
+```text
+Click to start, take notes as you work, and copy the day's log as a report when you are done.
+
+• Projects, to-dos and tags
+• Daily trends, a heatmap and a calendar view
+• No account needed. All data stays in your browser
+
+The interface is in Traditional Chinese only for now.
+
+Source code: https://github.com/Chrouos/TodoTracker
+```
 
 ## 隱私權分頁
 

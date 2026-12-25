@@ -115,9 +115,10 @@ export function TimelineChart({ tl, meta }: {
                   <rect x={bx} y={by} width={laneW - 2} height={bh}
                     fill={m.color} fillOpacity={0.16} stroke={m.color} strokeWidth={1} />
                   {showText && (
-                    <text x={bx + 4} y={by + 12} style={{ fontSize: 10, fill: 'var(--text-ink)' }}>
-                      {m.label.slice(0, Math.floor(laneW / 6))}
-                    </text>
+                    // 內層 svg 會裁掉超出色塊的字，中英文寬度不同也不會溢出
+                    <svg x={bx} y={by} width={laneW - 4} height={bh}>
+                      <text x={4} y={12} style={{ fontSize: 10, fill: 'var(--text-ink)' }}>{m.label}</text>
+                    </svg>
                   )}
                   <title>{`${m.label}\n${fmtClock(b.entry.startedAt)}–${fmtClock(b.entry.endedAt!)}`}</title>
                 </g>
@@ -130,72 +131,70 @@ export function TimelineChart({ tl, meta }: {
   );
 }
 
-/* ---------------- 折線圖：每日趨勢 ---------------- */
+/* ---------------- 長條圖：每日趨勢 ---------------- */
 
 export type Point = { date: string; seconds: number };
 
-export function LineChart({ data }: { data: Point[] }) {
-  const W = 720, H = 240, PL = 46, PR = 14, PT = 14, PB = 30;
+/** 每天的工時是各自獨立的總數，所以畫成長條；連成線會看起來像兩天之間有漸變 */
+export function DailyBarChart({ data }: { data: Point[] }) {
+  const W = 720, H = 240, PL = 46, PR = 14, PT = 24, PB = 30;
   const iw = W - PL - PR;
   const ih = H - PT - PB;
 
   const peak = Math.max(...data.map((d) => d.seconds), 0);
-  // 超過 4 小時就取 4 的倍數，格線才會落在整點，標籤不會是四捨五入後的假數字
+  // 上限取間隔的倍數，格線才會落在整點
   const hours = Math.max(1, Math.ceil(peak / 3600));
-  const maxH = hours <= 4 ? hours : Math.ceil(hours / 4) * 4;
-  const ticks = maxH <= 4 ? maxH : 4;
+  const step = Math.ceil(hours / 4);
+  const ticks = Math.ceil(hours / step);
+  const maxH = ticks * step;
 
-  const x = (i: number) => PL + (i * iw) / Math.max(1, data.length - 1);
+  const band = iw / Math.max(1, data.length);
+  const barW = Math.min(28, Math.max(1, band * 0.64));
+  const center = (i: number) => PL + (i + 0.5) * band;
   const y = (s: number) => PT + (1 - s / (maxH * 3600)) * ih;
 
-  const pts = data.map((d, i) => `${x(i).toFixed(1)},${y(d.seconds).toFixed(1)}`).join(' ');
-  const area = `${PL},${PT + ih} ${pts} ${x(data.length - 1).toFixed(1)},${PT + ih}`;
-
+  // 天數多時標籤會擠在一起，總時數只標最高的那天
+  const peakIndex = data.findIndex((d) => d.seconds === peak);
   const every = Math.max(1, Math.ceil(data.length / 8));
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}
-      role="img" aria-label="每日時數趨勢">
-      {/* 水平格線 + y 軸標籤 */}
-      {Array.from({ length: ticks + 1 }, (_, k) => {
-        const v = (maxH * 3600 * k) / ticks;
-        return (
-          <g key={k}>
-            <line x1={PL} x2={W - PR} y1={y(v)} y2={y(v)}
-              stroke="var(--hairline)" strokeWidth={1} />
-            <text x={PL - 8} y={y(v) + 4} textAnchor="end"
-              style={{ fontSize: 11, fill: 'var(--text-mute)', fontVariantNumeric: 'tabular-nums' }}>
-              {(v / 3600).toFixed(0)}h
-            </text>
-          </g>
-        );
-      })}
-
-      {/* 面積：極淡，只用來指示量體 */}
-      <polygon points={area} fill="var(--surface-card)" />
-
-      {/* 折線 */}
-      <polyline points={pts} fill="none" stroke="var(--ink)" strokeWidth={1.5}
-        strokeLinejoin="round" strokeLinecap="round" />
-
-      {/* 資料點 */}
-      {data.map((d, i) => (
-        <circle key={d.date} cx={x(i)} cy={y(d.seconds)} r={2.5}
-          fill={d.seconds ? 'var(--ink)' : 'var(--canvas)'}
-          stroke="var(--ink)" strokeWidth={1}>
-          <title>{`${d.date} · ${fmtHM(d.seconds)}`}</title>
-        </circle>
+    <svg className="daily-bars" viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}
+      role="img" aria-label="每日時數長條圖">
+      {Array.from({ length: ticks + 1 }, (_, k) => (
+        <g key={k}>
+          <line x1={PL} x2={W - PR} y1={y(k * step * 3600)} y2={y(k * step * 3600)}
+            stroke="var(--hairline)" strokeWidth={1} />
+          <text x={PL - 8} y={y(k * step * 3600) + 4} textAnchor="end"
+            style={{ fontSize: 11, fill: 'var(--text-mute)', fontVariantNumeric: 'tabular-nums' }}>
+            {k * step}h
+          </text>
+        </g>
       ))}
 
-      {/* x 軸標籤 */}
-      {data.map((d, i) =>
-        i % every === 0 || i === data.length - 1 ? (
-          <text key={d.date} x={x(i)} y={H - 10} textAnchor="middle"
-            style={{ fontSize: 11, fill: 'var(--text-mute)', fontVariantNumeric: 'tabular-nums' }}>
-            {d.date.slice(5)}
-          </text>
-        ) : null,
-      )}
+      {data.map((d, i) => (
+        <g key={d.date} className="daily-bar">
+          {/* 整欄都能 hover，不必對準細長條 */}
+          <rect className="daily-bar-zone" x={PL + i * band} y={PT} width={band} height={ih} />
+          {d.seconds > 0 && (
+            <rect x={center(i) - barW / 2} y={y(d.seconds)} width={barW}
+              height={Math.max(1, PT + ih - y(d.seconds))} fill="var(--ink)" />
+          )}
+          {d.seconds > 0 && (data.length <= 10 || i === peakIndex) && (
+            <text x={center(i)} y={y(d.seconds) - 7} textAnchor="middle"
+              style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-ink)', fontVariantNumeric: 'tabular-nums',
+                paintOrder: 'stroke', stroke: 'var(--canvas)', strokeWidth: 4 }}>
+              {fmtHM(d.seconds)}
+            </text>
+          )}
+          {i % every === 0 && (
+            <text x={center(i)} y={H - 10} textAnchor="middle"
+              style={{ fontSize: 11, fill: 'var(--text-mute)', fontVariantNumeric: 'tabular-nums' }}>
+              {d.date.slice(5)}
+            </text>
+          )}
+          <title>{`${d.date} · ${fmtHM(d.seconds)}`}</title>
+        </g>
+      ))}
     </svg>
   );
 }

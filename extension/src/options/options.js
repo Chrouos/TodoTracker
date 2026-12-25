@@ -3,7 +3,7 @@ import {
   addDays, fmtHM, fmtDate, fmtClock, startOfDay, startOfWeek, startOfMonth, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
   dailyReviewData, calendarEntryTooltip, calendarReviewData, toLocalInput, fromLocalInput,
 } from '../lib/time.js';
-import { stackedAreaSVG, heatmapSVG } from '../lib/charts.js';
+import { stackedBarsSVG, heatmapSVG } from '../lib/charts.js';
 import { initCollapse } from '../lib/collapse.js';
 import {
   childrenOf, descendantIds, flattenTree, rollup, pathOf, indentLabel, projectScope,
@@ -1046,7 +1046,7 @@ function renderProjectTrend(entries, dates, trackerEntries = entries) {
 
   $('byProject').innerHTML = `<div class="project-trend-wrap">
     <div class="project-trend-toolbar"><span class="mute">全部專案</span><span class="cap">${dates.length ? `${esc(dates[0])} ～ ${esc(dates[dates.length - 1])}` : ''}</span></div>
-    <div id="projectTrend">${stackedAreaSVG(data)}</div>
+    <div id="projectTrend">${stackedBarsSVG(data)}</div>
     <div id="projectTrendTooltip" class="project-trend-tooltip"></div>
     <div class="trend-legend">${projectLinks || '<span class="mute">沒有可聚焦的專案</span>'}</div>
     <div class="project-heatmap-title">專案 × 日期</div>
