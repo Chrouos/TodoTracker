@@ -10,6 +10,7 @@ extension-key.pem
 # macOS 的資料夾設定，以及打包給 Chrome 商店的檔案
 .DS_Store
 *.zip
+dist/
 
 # 設計討論的暫存檔
 .superpowers/

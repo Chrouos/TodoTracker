@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1280px; height: 800px; overflow: hidden; background: #f1eeee; color: #201d1d; font-family: "Noto Sans TC", "PingFang TC", "Helvetica Neue", sans-serif; }
+h1 { font-size: 36px; line-height: 1.4; letter-spacing: -.5px; white-space: pre-line; }
+p { margin-top: 10px; font-size: 18px; line-height: 1.6; color: #646262; white-space: pre-line; }
+img { display: block; background: #fdfcfc; }
+body.wide { padding: 36px 64px 0; }
+body.wide img { position: absolute; left: 64px; top: 158px; width: 1152px; border: 1px solid #cfcaca; border-bottom: 0; border-radius: 8px 8px 0 0; }
+body.popup { display: grid; grid-template-columns: 1fr 440px; align-items: center; gap: 56px; padding: 0 88px; }
+body.popup h1 { font-size: 52px; }
+body.popup p { margin-top: 24px; font-size: 21px; line-height: 1.8; }
+body.popup img { width: 440px; border: 1px solid #cfcaca; border-radius: 8px; }
+body.promo { background: #201d1d; color: #fdfcfc; }
+body.promo h1, body.promo p, body.promo > img { display: none; }
+#promo { display: none; }
+body.promo #promo { display: block; }
+.brand { display: flex; align-items: center; font-weight: 700; }
+.brand i { flex: none; aspect-ratio: 1; background: center / 100% url(/icon.png); mix-blend-mode: lighten; }
+.clock { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-weight: 700; font-variant-numeric: tabular-nums; }
+#promo img { position: absolute; }
+body.small { width: 440px; height: 280px; }
+body.small #promo { padding: 50px 0 0 44px; }
+body.small .brand { font-size: 30px; gap: 14px; }
+body.small .brand i { width: 72px; margin: 0 -8px 0 -14px; }
+body.small .clock { margin-top: 10px; font-size: 68px; letter-spacing: -2px; }
+body.small #promo img { display: none; }
+body.marquee { width: 1400px; height: 560px; }
+body.marquee #promo { padding: 220px 0 0 100px; }
+body.marquee .brand { font-size: 72px; gap: 32px; letter-spacing: -2px; }
+body.marquee .brand i { width: 120px; }
+body.marquee .clock { display: none; }
+body.marquee #promo img { left: 850px; top: 56px; width: 430px; border: 1px solid #646262; border-radius: 8px; }
+</style>
+<div><h1></h1><p></p></div><img>
+<div id="promo"><div class="brand"><i></i>TodoTracker</div><div class="clock">01:23:45</div><img></div>
+<script>
+window.show = async ({ kind, title, text, src }) => {
+  document.body.className = kind;
+  document.querySelector('h1').textContent = title;
+  document.querySelector('p').textContent = text;
+  const img = document.querySelector('img');
+  img.src = src; await img.decode(); await document.fonts.ready;
+};
+// 宣傳圖塊不分語言，所以只放品牌名與實際畫面
+window.promo = async ({ size, src }) => {
+  document.body.className = `promo ${size}`;
+  const img = document.querySelector('#promo img');
+  img.src = src; await img.decode(); await document.fonts.ready;
+};
+</script>
