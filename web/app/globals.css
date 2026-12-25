@@ -366,6 +366,9 @@ a.kpi:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .chart-box { border: 1px solid var(--hairline); padding: var(--lg) var(--md); }
 .scroll-x { overflow-x: auto; }
 
+.daily-bar-zone { fill: transparent; }
+.daily-bar:hover .daily-bar-zone { fill: var(--ink); fill-opacity: .06; }
+
 .chart-split {
   display: flex; align-items: center; gap: var(--xxl);
   border: 1px solid var(--hairline); padding: var(--lg);

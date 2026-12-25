@@ -104,6 +104,8 @@ export type Timer = {
   notes: string;
   tagIds: string[];
   idleSince: string | null;
+  /** 已經回來、還沒決定要不要扣掉的離開時間 */
+  idlePeriods?: { since: string; until: string }[];
 } | null;
 
 export type Settings = {

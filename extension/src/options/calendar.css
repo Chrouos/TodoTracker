@@ -24,7 +24,7 @@ body.calendar-active #tabs .tab { flex-shrink: 0; }
 .cal-event:hover { filter: brightness(.93); }
 .cal-event-title, .cal-event-time { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
 .cal-event-title { font-weight: 600; }
-.cal-event-time { font-size: 10px; opacity: .9; }
+.cal-event-time { font-size: 10px; }
 .cal-event.cal-actual { background: var(--cal-color); color: var(--cal-on); }
 /* 計畫／實際／截止不只靠顏色與空心實心區分：加斜紋和符號，色弱也分得出來 */
 .cal-event.cal-plan { background-image: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--cal-color) 14%, transparent) 5px 7px); }

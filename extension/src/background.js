@@ -8,6 +8,8 @@
 
 import * as db from './lib/db.js';
 import { getTimer, patchTimer, getSettings } from './lib/db.js';
+import { fillGap, idleSeconds, markActive, markIdle } from './lib/idle.js';
+import { STASH_DELAY } from './lib/stash.js';
 import { registerDriveBackup } from './lib/drive-backup-worker.js';
 import { fmtBadge, idleDetectionSeconds, idleStartedAt } from './lib/time.js';
 import { notificationTarget, OPTIONS_NAV_KEY } from './lib/report-navigation.js';
@@ -81,7 +83,7 @@ chrome.runtime.onStartup.addListener(async () => {
 });
 
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === ALARM_TICK) { refreshBadge(); checkLongTimer(); }
+  if (a.name === ALARM_TICK) { beat(); refreshBadge(); checkLongTimer(); }
   if (a.name === ALARM_SCHED) tickSchedules();
 });
 
@@ -240,31 +242,82 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 /**
- * 閒置偵測：使用者離開時記下時間點，回來時記下已閒置多久。
- * 不自動停止計時 —— 交給 popup 詢問使用者要不要扣掉。
+ * 計時中每分鐘記一次「還醒著」。下次醒來發現中間空了很久，代表電腦睡著了或 Chrome 被關掉，
+ * 這段收不到閒置事件，要自己補上，否則忘記停止就關機的話，整晚都會算成工作。
+ */
+let beating = Promise.resolve(false);
+const beat = () => (beating = beating.then(recordGap).catch((e) => {
+  console.error('[TodoTracker] 閒置檢查失敗', e);
+  return false;
+}));
+async function recordGap() {
+  const now = Date.now();
+  const { lastSeen } = await chrome.storage.local.get('lastSeen');
+  // alarm 可能晚幾分鐘才到，太短的空檔不算離開
+  const min = Math.max(5 * 60, idleDetectionSeconds((await getSettings()).idleThresholdMin)) * 1000;
+  const filled = lastSeen && now - lastSeen > min
+    ? await db.updateIdle((t) => fillGap(t, lastSeen, now, min)) : null;
+  if (await getTimer()) await chrome.storage.local.set({ lastSeen: now });
+  if (filled) await askIdle(filled);
+  return Boolean(filled);
+}
+
+async function askIdle(timer) {
+  const sec = idleSeconds(timer);
+  if (sec < 60) return;
+  const locale = await currentLocale();
+  notify(`ts-idle-${timer.entryId}`, translate(locale, 'timer.idle'), translate(locale, 'timer.idlePrompt', {
+    minutes: Math.round(sec / 60),
+  }));
+}
+
+/** 離開期間 Chrome 重開或擴充更新的話，不會收到「回來了」的事件，醒來時人在就收掉那段 */
+async function onWake() {
+  await beat();
+  if (!(await getTimer())?.idleSince) return;
+  const settings = await getSettings();
+  if (await chrome.idle.queryState(idleDetectionSeconds(settings.idleThresholdMin)) !== 'active') return;
+  const back = await db.updateIdle((t) => markActive(t));
+  if (back) await askIdle(back);
+}
+onWake().catch((e) => console.error('[TodoTracker] 閒置檢查失敗', e));
+
+/**
+ * 閒置偵測：使用者離開時記下時間點，回來時把這段收起來。
+ * 不自動停止計時 —— 交給 popup 與管理頁詢問使用者要不要扣掉。
  */
 chrome.idle.onStateChanged.addListener(async (state) => {
-  const t = await getTimer();
-  if (!t) return;
-  if (state === 'idle' || state === 'locked') {
-    if (!t.idleSince) {
-      // 回報 idle 時已經沒操作滿設定的分鐘數，從那時候開始算
-      const settings = await getSettings();
-      // 等設定的這段時間計時可能已經換了一筆，只更新偵測到閒置的那一筆
-      await patchTimer({ idleSince: idleStartedAt(state, new Date(), idleDetectionSeconds(settings.idleThresholdMin), t.startedAt) },
-        { expectedEntryId: t.entryId });
-    }
+  // 電腦剛醒來時，這個事件可能比每分鐘的檢查早到；先補上睡著的那段
+  await beat();
+  if (state === 'active') {
+    const back = await db.updateIdle((t) => markActive(t));
+    if (back) await askIdle(back);
+    return;
   }
-  // 回到 active 時保留 idleSince，讓 popup 與管理頁有機會問；使用者決定後才清掉
-  if (state === 'active' && t.idleSince) {
-    const sec = (Date.now() - new Date(t.idleSince).getTime()) / 1000;
-    if (sec < 60) return;
-    const locale = await currentLocale();
-    notify(`ts-idle-${t.entryId}`, translate(locale, 'timer.idle'), translate(locale, 'timer.idlePrompt', {
-      minutes: Math.round(sec / 60),
-    }));
-  }
+  // 回報 idle 時已經沒操作滿設定的分鐘數，從那時候開始算
+  const seconds = idleDetectionSeconds((await getSettings()).idleThresholdMin);
+  await db.updateIdle((t) => markIdle(t, idleStartedAt(state, new Date(), seconds, t.startedAt)));
 });
+
+/* popup 與管理頁交來保管的文字，見 lib/stash.js */
+const stashed = new Map();
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type !== 'stash') return false;
+  clearTimeout(stashed.get(msg.slot));
+  if (typeof msg.value !== 'string') return false;
+  stashed.set(msg.slot, setTimeout(() => saveStash(msg).catch((e) => console.error('[TodoTracker] 草稿沒有存到', e)), STASH_DELAY));
+  return false;
+});
+async function saveStash({ slot, entryId, value }) {
+  if (slot === 'notes') {
+    if (entryId) await db.saveTimerNotes({ entryId, notes: value });
+  } else if (entryId) {
+    await patchTimer({ description: value }, { expectedEntryId: entryId });
+  } else {
+    const { draft } = await chrome.storage.local.get('draft');
+    await chrome.storage.local.set({ draft: { projectId: null, taskId: null, tagIds: [], ...draft, description: value } });
+  }
+}
 
 /* ============================================================
  * 網頁橋接：Next.js 端用 chrome.runtime.sendMessage(EXT_ID, msg) 呼叫。

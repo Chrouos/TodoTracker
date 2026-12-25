@@ -29,6 +29,7 @@ const K = {
   notificationState: 'notificationState',
 };
 
+import { idleSeconds, trimIdle } from './idle.js';
 import { wouldCycle } from './tree.js';
 import { removeProjectData } from './relations.js';
 import { normalizeEstimateMinutes, promoteTodoTasksWithEntries } from './tasks.js';
@@ -595,7 +596,7 @@ async function patchTimer(patch, { expectedEntryId } = {}) {
   const t = await getTimer();
   if (!t) return null;
   if (expectedEntryId !== undefined && expectedEntryId !== t.entryId) return t;
-  const allowed = ['projectId', 'taskId', 'description', 'notes', 'tagIds', 'startedAt', 'idleSince', 'planId', 'longNotifiedAt'];
+  const allowed = ['projectId', 'taskId', 'description', 'notes', 'tagIds', 'startedAt', 'idleSince', 'idlePeriods', 'planId', 'longNotifiedAt'];
   const next = { ...t, ...Object.fromEntries(Object.entries(patch).filter(([key, value]) => allowed.includes(key) && value !== undefined)) };
   if (next.planId && (next.projectId !== t.projectId || next.taskId !== t.taskId)) {
     const plan = (await listCalendarPlans()).find((item) => item.id === next.planId);
@@ -610,8 +611,14 @@ async function setTimerStart(startedAt) {
   const t = await getTimer();
   const start = new Date(startedAt).getTime();
   if (!t || !Number.isFinite(start) || start >= Date.now()) return null;
-  const idleBeforeStart = t.idleSince && new Date(t.idleSince).getTime() <= start;
-  return patchTimer({ startedAt: new Date(start).toISOString(), ...(idleBeforeStart ? { idleSince: null } : {}) });
+  return patchTimer({ startedAt: new Date(start).toISOString(), ...trimIdle(t, start) });
+}
+
+/** 更新離開紀錄。change 收到目前的計時，回傳要改的欄位或 null；讀與寫在同一把鎖裡 */
+async function updateIdle(change) {
+  const t = await getTimer();
+  const patch = t && change(t);
+  return patch ? patchTimer(patch) : null;
 }
 
 /** A notes draft belongs to one timer, even after another interface stops it. */
@@ -627,18 +634,15 @@ async function saveTimerNotes({ entryId, notes }) {
 
 /**
  * 處理閒置提示但繼續計時。
- * 保留時只清除 idleSince；扣除時把計時起點往後移，避免結束 timer。
+ * 保留時只清除離開紀錄；扣除時把計時起點往後移，避免結束 timer。
  */
 async function resolveIdleTimer(discardSeconds = 0) {
   const t = await getTimer();
-  if (!t || !t.idleSince) return t;
+  if (!t || (!t.idleSince && !t.idlePeriods?.length)) return t;
 
-  const idleSince = new Date(t.idleSince).getTime();
   const now = Date.now();
   const requested = Number(discardSeconds);
-  const idleElapsed = Number.isFinite(idleSince)
-    ? Math.max(0, (now - idleSince) / 1000)
-    : 0;
+  const idleElapsed = idleSeconds(t, now);
   const seconds = Math.min(Math.max(0, Number.isFinite(requested) ? requested : 0), idleElapsed);
 
   let startedAt = t.startedAt;
@@ -648,7 +652,7 @@ async function resolveIdleTimer(discardSeconds = 0) {
     startedAt = new Date(adjustedStart).toISOString();
   }
 
-  return patchTimer({ startedAt, idleSince: null });
+  return patchTimer({ startedAt, idleSince: null, idlePeriods: [] });
 }
 
 /**
@@ -823,6 +827,7 @@ const locked_startTimer = locked(startTimer);
 const locked_patchTimer = locked(patchTimer);
 const locked_setTimerStart = locked(setTimerStart);
 const locked_saveTimerNotes = locked(saveTimerNotes);
+const locked_updateIdle = locked(updateIdle);
 const locked_resolveIdleTimer = locked(resolveIdleTimer);
 const locked_stopTimer = locked(stopTimer);
 const locked_snoozeBackupReminder = locked(snoozeBackupReminder);
@@ -857,6 +862,7 @@ export {
   locked_patchTimer as patchTimer,
   locked_setTimerStart as setTimerStart,
   locked_saveTimerNotes as saveTimerNotes,
+  locked_updateIdle as updateIdle,
   locked_resolveIdleTimer as resolveIdleTimer,
   locked_stopTimer as stopTimer,
   locked_snoozeBackupReminder as snoozeBackupReminder,

@@ -1186,6 +1186,8 @@ dialog .field { margin-bottom: var(--md); }
 .workspace-process { overflow-x: auto; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--success) 5%, var(--canvas)); }
 .workspace-process-svg { max-width: 100%; }
 .workspace-process-svg .axis-label { fill: var(--text-mute); font-size: 11px; font-variant-numeric: tabular-nums; }
+.workspace-process-svg .process-bar { pointer-events: none; }
+.workspace-process-svg .process-total { fill: var(--ink); font-size: 11px; font-weight: 700; paint-order: stroke; stroke: var(--canvas); stroke-width: 4px; pointer-events: none; }
 .workspace-process-svg rect[data-process-date] { cursor: crosshair; }
 .workspace-process-svg rect[data-process-date]:hover,
 .workspace-process-svg rect[data-process-date]:focus { fill: color-mix(in srgb, var(--ink) 8%, transparent); outline: none; }

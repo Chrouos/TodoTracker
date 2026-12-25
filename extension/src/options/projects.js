@@ -9,7 +9,7 @@ import { childrenOf, flattenTree, indentLabel, rollup } from '../lib/tree.js';
 import { groupCompletedTasks } from '../lib/workspace-history.js';
 import { linkNoteHost, orderProjectNotes, splitNoteTitle } from '../lib/project-notes.js';
 import { projectListRows } from '../lib/project-list.js';
-import { lineSVG } from '../lib/charts.js';
+import { dailyBarSVG } from '../lib/charts.js';
 import { entriesForTask, isDueIn, orderOpenTodos, taskMetrics } from '../lib/tasks.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { mountMarkdownEditor, normalizeMarkdownEditorMode } from '../lib/markdown-editor.js';
@@ -497,7 +497,7 @@ export function createProjectsController({ getState, getLocale, load, showToast,
       <h2>${esc(project.name)} ${translateText('project.workspace')}</h2>
       <p class="workspace-summary" data-workspace-summary>${summary.map((item) => `<span>${esc(item)}</span>`).join('')}</p>
       <div class="workspace-section" data-workspace-section="todo"><div class="workspace-section-head"><h3>Todo</h3><span class="cap">${translateText('project.todoProgress', { open: openTodos.length, total: shownTasks.length })}</span></div><div class="workspace-todo-board">${board || `<div class="empty">${translateText('project.noItems')}</div>`}</div></div>
-      <div class="workspace-section" data-workspace-section="process"><div class="workspace-section-head"><h3>${translateText('project.process')}</h3><span class="cap">${translateText('project.byDate')}</span></div><div class="workspace-process">${dailyChartRows.length ? lineSVG({ dates: dailyChartRows.map(([date]) => date), values: dailyChartRows.map(([, value]) => value) }, getLocale()) : `<div class="empty">${translateText('project.noWorkData')}</div>`}</div></div>`;
+      <div class="workspace-section" data-workspace-section="process"><div class="workspace-section-head"><h3>${translateText('project.process')}</h3><span class="cap">${translateText('project.byDate')}</span></div><div class="workspace-process">${dailyChartRows.length ? dailyBarSVG({ dates: dailyChartRows.map(([date]) => date), values: dailyChartRows.map(([, value]) => value) }, getLocale()) : `<div class="empty">${translateText('project.noWorkData')}</div>`}</div></div>`;
     if (notesBox) {
       // 筆記最常查，緊接在摘要後面，不必捲過 Todo 和歷程
       $('projectWorkspace').querySelector('[data-workspace-summary]').after(notesBox);

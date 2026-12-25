@@ -4,7 +4,7 @@ import {
   buildProjectDetailData,
   buildProjectShare,
 } from '../src/lib/project-trend.js';
-import { lineSVG, stackedBarSVG } from '../src/lib/charts.js';
+import { dailyBarSVG, stackedBarSVG } from '../src/lib/charts.js';
 import { formatCompactDuration } from '../src/lib/i18n.js';
 
 // 測試寫的是本機牆上時間，換算成 ISO 才能在任何時區跑（CI 也會用其他 TZ 跑）
@@ -59,7 +59,7 @@ assert.deepEqual(detail.projectSeries.map(({ id, seconds }) => ({ id, seconds })
 ]);
 
 const stacked = stackedBarSVG(data, 'zh-TW', { goalHours: 8 });
-const line = lineSVG({ dates: data.dates, values: data.dailyTotals });
+const line = dailyBarSVG({ dates: data.dates, values: data.dailyTotals });
 assert.match(stacked, /role="img"/);
 assert.match(stacked, /data-trend-date="2026-08-10"/);
 assert.match(stacked, /class="trend-hover-zone"[^>]*aria-label="2026-08-10 · [^"]+"/, 'each day is named for screen readers');
@@ -111,16 +111,16 @@ assert.equal(formatCompactDuration(7200), '2h');
 assert.equal(formatCompactDuration(4800), '1h 20m');
 
 assert.match(line, /class="workspace-process-svg"/);
-assert.match(line, /<polyline[^>]+stroke="var\(--ink\)"/);
 assert.match(line, /data-process-date="2026-08-10"/);
-assert.match(line, /<circle[^>]+data-process-date="2026-08-11"/);
+assert.doesNotMatch(line, /<polyline/, 'separate days should not be joined by a line');
+assert.equal([...line.matchAll(/class="process-bar"/g)].length, 2);
 assert.match(line, /<title>/);
 
 const empty = buildProjectTrendData({
   entries: [], projects, dates: [], durationSec: () => 0,
 });
 assert.match(stackedBarSVG(empty), /沒有可顯示的資料/);
-assert.match(lineSVG({ dates: [], values: [] }), /沒有可顯示的資料/);
+assert.match(dailyBarSVG({ dates: [], values: [] }), /沒有可顯示的資料/);
 
 const overnight = buildProjectTrendData({
   entries: [{

@@ -93,11 +93,11 @@ export default function EntryDialog({ draft, onClose }: { draft: EntryDraft; onC
       <div className="grid2">
         <label className="field"><span>開始</span>
           <input type="datetime-local" value={toLocalInput(form.startedAt)}
-            onChange={(e) => setForm({ ...form, startedAt: fromLocalInput(e.target.value) })} />
+            onChange={(e) => e.target.value && setForm({ ...form, startedAt: fromLocalInput(e.target.value) })} />
         </label>
         <label className="field"><span>結束</span>
           <input type="datetime-local" value={toLocalInput(form.endedAt)}
-            onChange={(e) => setForm({ ...form, endedAt: fromLocalInput(e.target.value) })} />
+            onChange={(e) => e.target.value && setForm({ ...form, endedAt: fromLocalInput(e.target.value) })} />
         </label>
       </div>
 

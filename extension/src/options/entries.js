@@ -237,6 +237,7 @@ export function createEntriesController({ getState, getLocale, load, showToast, 
     renderEntryTasks(e.taskId || '');
     $('enStart').value = toLocalInput(e.startedAt);
     $('enEnd').value = toLocalInput(e.endedAt);
+    entryDialogTimes = { startedAt: e.startedAt, endedAt: e.endedAt };
     entryDialogTags = [...(e.tagIds || [])];
     renderEntryTags();
     $('enNotes').value = e.notes || '';
@@ -248,6 +249,9 @@ export function createEntriesController({ getState, getLocale, load, showToast, 
 
   let entryDialogSnapshot = '';
   let entryDialogTags = [];
+  let entryDialogTimes = {};
+  // 欄位只到分鐘；沒改過就用原本的時間，不要把秒數吃掉
+  const dialogTime = (id, original) => ($(id).value === toLocalInput(original) ? original : fromLocalInput($(id).value));
   const entryDialogValues = () => JSON.stringify([...['enDesc', 'enProject', 'enTask', 'enStart', 'enEnd', 'enNotes'].map((id) => $(id).value), entryDialogTags]);
 
   function renderEntryTags() {
@@ -279,8 +283,8 @@ export function createEntriesController({ getState, getLocale, load, showToast, 
 
   $('entryForm').addEventListener('submit', async (ev) => {
     if (ev.submitter?.value !== 'save') return;
-    const start = fromLocalInput($('enStart').value);
-    const end = fromLocalInput($('enEnd').value);
+    const start = dialogTime('enStart', entryDialogTimes.startedAt);
+    const end = dialogTime('enEnd', entryDialogTimes.endedAt);
     if (new Date(end) <= new Date(start)) { alert(translateText('entry.endMustFollowStart')); return; }
     const id = $('enId').value;
     const old = getState().entries.find((x) => x.id === id);

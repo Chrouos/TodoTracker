@@ -12,7 +12,7 @@ import CopyButton from '@/components/CopyButton';
 import EntryDialog, { type EntryDraft } from '@/components/EntryDialog';
 import ProjectNotes from '@/components/ProjectNotes';
 import MarkdownPreview from '@/components/MarkdownPreview';
-import { LineChart, DonutChart } from '@/components/Charts';
+import { DailyBarChart, DonutChart } from '@/components/Charts';
 import { buildSummary } from '@/lib/summary';
 import {
   durationSec, dailySeries, fmtHM, fmtDate, fmtClock, daysBetween,
@@ -269,7 +269,7 @@ export default function ProjectDetail() {
       )}
 
       <Section id={`pd-trend-${project.id}`} title="每日趨勢 · 最近 30 天">
-        <div className="chart-box"><LineChart data={series} /></div>
+        <div className="chart-box"><DailyBarChart data={series} /></div>
       </Section>
 
       <Section id={`pd-todo-${project.id}`} title={`Todo（${openTasks.length} 個未完成）`}>

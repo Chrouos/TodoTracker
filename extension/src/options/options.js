@@ -1,3 +1,5 @@
+import { idleSeconds as pendingIdleSeconds } from '../lib/idle.js';
+import { stash } from '../lib/stash.js';
 import * as db from '../lib/db.js';
 import { applyTheme } from '../lib/theme.js';
 import { createCalendarController } from './calendar.js';
@@ -377,8 +379,7 @@ function renderTimerTabState() {
 
 // 跟 popup 一樣，閒置滿一分鐘才問
 function idleSeconds() {
-  if (!S.timer?.idleSince) return 0;
-  const seconds = (Date.now() - new Date(S.timer.idleSince).getTime()) / 1000;
+  const seconds = pendingIdleSeconds(S.timer);
   return seconds >= 60 ? seconds : 0;
 }
 
@@ -515,7 +516,10 @@ function renderTimer() {
   $('mgTimerIdleNotice').hidden = Boolean(timer);
   $('mgTimerStartField').hidden = !timer;
   if (timer && $('mgTimerStart') !== document.activeElement) $('mgTimerStart').value = toLocalInput(timer.startedAt);
-  $('mgTimerDescription').value = current.description || '';
+  // 正在輸入時不動，選字中的內容才不會被打斷
+  if ($('mgTimerDescription') !== document.activeElement || renderedTimerEntryId !== (timer?.entryId || null)) {
+    $('mgTimerDescription').value = current.description || '';
+  }
   if (!timerNotesDirty && (!isMarkdownEditorFocused($('mgTimerNotes')) || renderedTimerEntryId !== (timer?.entryId || null))) {
     $('mgTimerNotes').value = current.notes || '';
     renderedTimerEntryId = timer?.entryId || null;
@@ -589,6 +593,7 @@ async function reloadTimerViewPreservingScroll() {
 }
 
 $('mgTimerDescription').addEventListener('input', (event) => {
+  if (S.timer) stash('description', S.timer.entryId, event.target.value);
   patchManagementTimer({ description: event.target.value });
 });
 $('mgTimerProject').addEventListener('change', async (event) => {
@@ -618,6 +623,7 @@ $('mgTimerNotes').addEventListener('input', () => {
   $('mgTimerSaved').textContent = translateText('timer.saving');
   clearTimeout(timerNotesSaveTimer);
   const entryId = renderedTimerEntryId;
+  stash('notes', entryId, $('mgTimerNotes').value);
   timerNotesSaveTimer = setTimeout(() => flushManagementTimerNotes(entryId), 500);
 });
 $('mgTimerNotesEditToggle').addEventListener('click', editTimerNotes);

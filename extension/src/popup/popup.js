@@ -3,6 +3,8 @@ import { applyTheme } from '../lib/theme.js';
 import { initCollapse } from '../lib/collapse.js';
 import { flattenTree, indentLabel } from '../lib/tree.js';
 import { autoGrow } from '../lib/autogrow.js';
+import { idleSeconds } from '../lib/idle.js';
+import { stash } from '../lib/stash.js';
 import { createToast } from '../lib/toast.js';
 import { bindTabKeys, syncTabs } from '../lib/tabs.js';
 
@@ -36,6 +38,8 @@ let ticker = null;
 let tickMinute = null;
 let liveWrite = Promise.resolve();
 let liveNotesEntryId = null;
+/** 畫面上有還沒存的字：這時不能用儲存的內容蓋掉；反過來沒有的話，就不該拿畫面的舊字去覆寫 */
+let liveDirty = false;
 let currentLocale = 'zh-TW';
 /** 剛停止、還沒補工作紀錄的那筆 entry id */
 let pendingLogId = null;
@@ -243,8 +247,7 @@ async function completeLoggedTask(entry) {
 function renderIdle() {
   const bar = $('idleBar');
   const t = state.timer;
-  if (!t || !t.idleSince) { bar.hidden = true; return; }
-  const sec = (Date.now() - new Date(t.idleSince).getTime()) / 1000;
+  const sec = idleSeconds(t);
   if (sec < 60) { bar.hidden = true; return; }
   bar.hidden = false;
   $('idleText').textContent = `${translate(currentLocale, 'timer.idle')} · ${fmtHM(sec)}`;
@@ -258,9 +261,10 @@ function renderFields() {
   $('liveLog').hidden = !state.timer;
   $('timerStartField').hidden = !state.timer;
   if (state.timer && $('timerStart') !== document.activeElement) $('timerStart').value = toLocalInput(state.timer.startedAt);
-  if (state.timer && ($('liveText') !== document.activeElement || liveNotesEntryId !== state.timer.entryId)) {
+  if (state.timer && (liveNotesEntryId !== state.timer.entryId || (!liveDirty && $('liveText').value !== (state.timer.notes || '')))) {
     $('liveText').value = state.timer.notes || '';
     liveNotesEntryId = state.timer.entryId;
+    liveDirty = false;
     growLive();
   }
 
@@ -489,6 +493,7 @@ $('toggle').addEventListener('click', async () => {
     await commitLogDraft();
     // 停止後把這筆掛起來等使用者補工作紀錄
     const entry = await db.stopTimer();
+    stash('notes', null, null);
     pendingLogId = entry ? entry.id : null;
     await load();
     $('logText').focus();
@@ -532,6 +537,7 @@ function flushDesc() {
   return descWrite;
 }
 $('desc').addEventListener('input', () => {
+  stash('description', state.timer?.entryId, $('desc').value);
   clearTimeout(descSaveTimer);
   descSaveTimer = setTimeout(flushDesc, 500);
 });
@@ -559,8 +565,7 @@ $('idleKeep').addEventListener('click', async () => {
   await load();
 });
 $('idleDrop').addEventListener('click', async () => {
-  const t = state.timer;
-  const sec = (Date.now() - new Date(t.idleSince).getTime()) / 1000;
+  const sec = idleSeconds(state.timer);
   await db.resolveIdleTimer(sec);
   await load();
 });
@@ -595,19 +600,23 @@ async function flushPopupNotes() {
   const entryId = liveNotesEntryId;
   const notes = $('liveText').value;
   await liveWrite;
-  if (entryId) {
+  if (entryId && liveDirty) {
     state.timer = await db.saveTimerNotes({ notes, entryId });
+    if ($('liveText').value === notes) liveDirty = false;
   }
 }
 $('liveText').addEventListener('input', (e) => {
   if (!state.timer) return;
   const value = e.target.value;
   const entryId = liveNotesEntryId;
+  liveDirty = true;
+  stash('notes', entryId, value);
   $('liveSaved').textContent = '…';
   clearTimeout(liveSaveTimer);
   liveSaveTimer = setTimeout(async () => {
     liveWrite = db.saveTimerNotes({ notes: value, entryId });
     state.timer = await liveWrite;
+    if ($('liveText').value === value) liveDirty = false;
     if (state.timer?.entryId !== liveNotesEntryId && $('liveText').value === value) render();
   $('liveSaved').textContent = translate(currentLocale, 'popup.saved');
     setTimeout(() => { $('liveSaved').textContent = ''; }, 1200);
@@ -655,7 +664,8 @@ $('logText').addEventListener('keydown', (ev) => {
 
 /* Todo 分頁 */
 $('newTodo').addEventListener('keydown', async (e) => {
-  if (e.key !== 'Enter' || !e.target.value.trim()) return;
+  // 注音、拼音選字時的 Enter 是確認選字，不是送出
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !e.target.value.trim()) return;
   const savedTask = await db.upsertTask({
     title: e.target.value,
     projectId: $('todoCreateProject').value || null,

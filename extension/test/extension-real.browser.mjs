@@ -79,3 +79,82 @@ test('the manifest registers the side panel and its shortcut', async () => {
   // Chrome 依平台顯示快捷鍵：Windows/Linux 是 Alt+Shift+L，macOS 是 ⌥⇧L
   assert.match(commands.find((command) => command.name === 'open-side-panel').shortcut, /^(Alt\+Shift\+L|⌥⇧L)$/);
 });
+
+const readTimer = async () => (await worker.evaluate(() => chrome.storage.local.get('timer'))).timer;
+const setTimer = (extra = {}) => worker.evaluate((patch) => chrome.storage.local.set({ timer: {
+  entryId: 'live', clientEntryId: 'live', projectId: null, taskId: null, description: '', notes: '', tagIds: [],
+  startedAt: new Date(Date.now() - 3600e3).toISOString(), planId: null, idleSince: null, ...patch,
+} }), extra);
+
+test('notes typed right before the popup closes are kept', async () => {
+  await setTimer();
+  const popup = await openPage('popup/popup.html');
+  await popup.locator('#liveText').fill('last words');
+  await popup.close();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal((await readTimer()).notes, 'last words');
+});
+
+test('a stale popup does not overwrite notes written elsewhere', async () => {
+  await setTimer({ notes: 'old' });
+  const popup = await openPage('popup/popup.html');
+  await popup.locator('#liveText').focus();
+  await worker.evaluate(async () => {
+    const { timer } = await chrome.storage.local.get('timer');
+    await chrome.storage.local.set({ timer: { ...timer, notes: 'newer, from the management page' } });
+  });
+  await popup.waitForFunction(() => document.getElementById('liveText').value.startsWith('newer'));
+  await popup.locator('#toggle').click();
+  await popup.locator('#logBox').waitFor({ state: 'visible' });
+  assert.equal(await popup.locator('#logText').inputValue(), 'newer, from the management page');
+  await popup.close();
+});
+
+test('Enter that confirms an input method candidate does not add the Todo', async () => {
+  const popup = await openPage('popup/popup.html');
+  await popup.locator('[data-tab="todo"]').click();
+  await popup.locator('#newTodo').fill('寫文件');
+  const count = async () => (await worker.evaluate(() => chrome.storage.local.get('tasks'))).tasks.filter((task) => task.title === '寫文件').length;
+  await popup.locator('#newTodo').dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+  await popup.waitForTimeout(300);
+  assert.equal(await count(), 0);
+  await popup.locator('#newTodo').press('Enter');
+  await popup.waitForFunction(() => document.getElementById('newTodo').value === '');
+  assert.equal(await count(), 1);
+  await popup.close();
+});
+
+test('saving an edit leaves untouched times and a status changed elsewhere alone', async () => {
+  await worker.evaluate(() => chrome.storage.local.remove('timer'));
+  const options = await openPage('options/options.html');
+  const startedAt = new Date(Date.now() - 50e3).toISOString(), endedAt = new Date(Date.now() - 20e3).toISOString();
+  await options.evaluate(async (times) => {
+    const db = await import('/src/lib/db.js');
+    await db.upsertEntry({ id: 'short', description: 'Short call', ...times });
+    await db.upsertTask({ id: 'edited', title: 'Edited while finished' });
+  }, { startedAt, endedAt });
+  await options.reload();
+  await options.locator('#initialLoading').waitFor({ state: 'hidden' });
+
+  await options.locator('[data-tab="entries"]').click();
+  await options.locator('[data-edit-e="short"]').first().click();
+  await options.locator('#enDesc').fill('Short call, edited');
+  await options.locator('#entryForm button[value="save"]').click();
+  await options.waitForFunction(async () => (await (await import('/src/lib/db.js')).listEntries()).some((entry) => entry.description === 'Short call, edited'));
+  const entry = await options.evaluate(async () => (await (await import('/src/lib/db.js')).listEntries()).find((item) => item.id === 'short'));
+  assert.deepEqual([entry.startedAt, entry.endedAt], [startedAt, endedAt]);
+
+  await options.locator('[data-tab="todos"]').click();
+  await options.locator('[data-edit-t="edited"]').click();
+  await options.locator('#tdTitle').fill('Renamed');
+  await worker.evaluate(async () => {
+    const { tasks } = await chrome.storage.local.get('tasks');
+    await chrome.storage.local.set({ tasks: tasks.map((task) => (task.id === 'edited' ? { ...task, status: 'done', completedAt: new Date().toISOString() } : task)) });
+  });
+  await options.waitForTimeout(500);
+  await options.locator('#todoForm button[type="submit"]').click();
+  await options.waitForFunction(async () => (await (await import('/src/lib/db.js')).listTasks()).some((task) => task.title === 'Renamed'));
+  const task = await options.evaluate(async () => (await (await import('/src/lib/db.js')).listTasks()).find((item) => item.id === 'edited'));
+  assert.equal(task.status, 'done');
+  await options.close();
+});

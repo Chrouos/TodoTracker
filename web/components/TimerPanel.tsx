@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@/lib/store';
+import { useLiveField } from '@/lib/useLiveField';
 import { fmtHMS, fmtClock, toLocalInput, fromLocalInput } from '@/lib/time';
 import { flattenTree, indentLabel } from '@/lib/tree';
 import MarkdownBlockEditor, { type MarkdownEditorHandle } from '@/components/MarkdownBlockEditor';
@@ -10,11 +11,14 @@ import { timestampInsertionText } from '@/lib/markdown-editor';
 type Draft = { projectId: string; taskId: string; description: string };
 
 export default function TimerPanel() {
-  const { data, act, notify } = useStore();
+  const { data, act, actOrThrow, notify } = useStore();
   const { timer, projects, tasks } = data;
   const sourcePlan = data.calendarPlans.find((plan) => plan.id === timer?.planId);
   const [draft, setDraft] = useState<Draft>({ projectId: '', taskId: '', description: '' });
   const [elapsed, setElapsed] = useState(0);
+  // 描述先留在本地再寫回，否則每個字都要等擴充回應，注音會被打斷
+  const description = useLiveField(timer?.description ?? '', timer?.entryId, (value) =>
+    actOrThrow('patchTimer', { description: value, expectedEntryId: timer?.entryId }).then(() => true, () => false));
 
   // 計時中的即時紀錄：本地先收，500ms 後才寫回擴充
   const [notes, setNotes] = useState('');
@@ -88,7 +92,7 @@ export default function TimerPanel() {
   }, [timer]);
 
   const live = timer
-    ? { projectId: timer.projectId ?? '', taskId: timer.taskId ?? '', description: timer.description }
+    ? { projectId: timer.projectId ?? '', taskId: timer.taskId ?? '', description: description.value }
     : draft;
 
   const patch = (p: Partial<Draft>) => {
@@ -105,6 +109,7 @@ export default function TimerPanel() {
       await notesWrite.current;
       pendingNotes.current = null;
       dirty.current = false;
+      if (!await description.flush()) return;
       await act('stopTimer');
       setNotes('');
     } else {
@@ -141,7 +146,7 @@ export default function TimerPanel() {
         <input
           value={live.description}
           placeholder="在做什麼？"
-          onChange={(e) => patch({ description: e.target.value })}
+          onChange={(e) => (timer ? description.set(e.target.value) : patch({ description: e.target.value }))}
         />
         <div className="grid2">
           <select aria-label="專案" value={live.projectId} onChange={(e) => patch({ projectId: e.target.value })}>

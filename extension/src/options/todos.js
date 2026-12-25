@@ -207,7 +207,10 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
     initializeMarkdownPreviews($('todoList'));
   }
 
+  let openedStatus = null;   // 開始編輯時的狀態
+
   function resetTodoForm() {
+    openedStatus = null;
     $('tdId').value = ''; $('tdTitle').value = ''; $('tdNotes').value = '';
     syncMarkdownEditor($('tdNotes'));
     $('tdParent').value = '';
@@ -237,7 +240,8 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
       title: $('tdTitle').value,
       projectId: $('tdProject').value || null,
       parentId: $('tdParent').value || null,
-      status: $('tdStatus').value,
+      // 沒動過狀態就用最新的，編輯期間在別處結案的 Todo 才不會被重新打開
+      status: old && $('tdStatus').value === openedStatus ? old.status : $('tdStatus').value,
       priority: $('tdPriority').value,
       dueDate: $('tdDue').value || null,   // 開單／結案時間由 db.js 自己維護
       dueTime: $('tdDueTime').value || null,
@@ -287,7 +291,7 @@ export function createTodosController({ getState, getLocale, load, showToast, fm
       $('tdId').value = t.id; $('tdTitle').value = t.title;
       $('tdProject').value = t.projectId || '';
       $('tdParent').value = t.parentId || '';
-      $('tdStatus').value = t.status; $('tdNotes').value = t.notes || '';
+      $('tdStatus').value = t.status; openedStatus = t.status; $('tdNotes').value = t.notes || '';
       syncMarkdownEditor($('tdNotes'));
       $('tdPriority').value = normalizePriority(t.priority);
       $('tdDue').value = t.dueDate || '';

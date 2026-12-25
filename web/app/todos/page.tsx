@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
@@ -34,6 +34,7 @@ function Todos() {
   const { status, data, act, actOrThrow } = useStore();
   const { tasks, projects, entries, settings } = data;
   const [form, setForm] = useState(blank);
+  const openedStatus = useRef<Task['status'] | null>(null);   // 開始編輯時的狀態
   const [filter, setFilter] = useState('');
   const [showDone, setShowDone] = useState(false);
   // 總覽的數字點進來會帶 ?due=
@@ -69,7 +70,8 @@ function Todos() {
       id: form.id || undefined,
       title: form.title,
       projectId: form.projectId || null,
-      status: form.status,
+      // 沒動過狀態就用最新的，編輯期間在別處結案的 Todo 才不會被重新打開
+      status: old && form.status === openedStatus.current ? old.status : form.status,
       dueDate: form.dueDate || null,   // 開單／結案時間由 db.js 自己維護
       estimateMinutes: estimateMinutesFromHours(form.estimate),
       notes: form.notes,
@@ -80,10 +82,10 @@ function Todos() {
     setForm(blank());
   };
 
-  const edit = (t: Task) => setForm({
+  const edit = (t: Task) => { openedStatus.current = t.status; setForm({
     id: t.id, title: t.title, projectId: t.projectId ?? '', status: t.status,
     dueDate: t.dueDate ?? '', estimate: estimateHoursInput(t.estimateMinutes), notes: t.notes ?? '',
-  });
+  }); };
 
   const editing = form.id ? tasks.find((t) => t.id === form.id) : undefined;
   const editingMetrics = editing ? taskMetrics(editing, byTask.get(editing.id) ?? []) : null;

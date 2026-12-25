@@ -9,7 +9,7 @@ import EntryDialog, { type EntryDraft } from '@/components/EntryDialog';
 import Section from '@/components/Section';
 import CopyButton from '@/components/CopyButton';
 import { buildSummary } from '@/lib/summary';
-import { DonutChart, LineChart, TimelineChart } from '@/components/Charts';
+import { DonutChart, DailyBarChart, TimelineChart } from '@/components/Charts';
 import {
   dailySeries, durationSec, fmtClock, fmtDate, fmtHM, startOfDay, startOfMonth, startOfWeek,
   timelineData, UNCLASSIFIED_COLOR,
@@ -299,7 +299,7 @@ export default function ReportsPage() {
       </Section>
 
       <Section id="rep-trend" title={`每日趨勢 · ${range === 'all' ? '最近 30 天' : labelForRange(range, customFrom, customTo)}`}>
-        <div className="chart-box"><LineChart data={daily} /></div>
+        <div className="chart-box"><DailyBarChart data={daily} /></div>
       </Section>
 
       <Section id="rep-timeline" title={`時間軸 · ${timelineDates.length ? `${timelineDates[0]} ～ ${timelineDates[timelineDates.length - 1]}` : '沒有資料'}`}>
@@ -314,7 +314,7 @@ export default function ReportsPage() {
         {shownRows.map((entry) => {
           const project = projects.find((item) => item.id === entry.projectId);
           const task = tasks.find((item) => item.id === entry.taskId);
-          return <div className="item" key={entry.id}><span className="swatch" style={{ background: project?.color ?? UNCLASSIFIED_COLOR }} /><div className="grow"><div className="ellipsis">{entry.description || task?.title || '（無描述）'} {entry.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter(Boolean).map((tag) => <span className="badge" key={tag!.id}>{tag!.name}</span>)}</div><div className="sub">{project ? pathOf(projects, project.id).join(' / ') : '未分類'} · {fmtDate(entry.startedAt)} {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}</div></div><span className="num">{fmtHM(secondsInRange(entry, bounds.from, bounds.to))}</span><div className="act"><button className="btn-sm" onClick={() => setEditing({ id: entry.id, description: entry.description, notes: entry.notes ?? '', projectId: entry.projectId ?? '', taskId: entry.taskId ?? '', startedAt: entry.startedAt, endedAt: entry.endedAt! })}>[編輯]</button><button className="btn-sm btn-danger" onClick={() => removeEntry(entry.id)}>[x]</button></div></div>;
+          return <div className="item" key={entry.id}><span className="swatch" style={{ background: project?.color ?? UNCLASSIFIED_COLOR }} /><div className="grow"><div className="ellipsis">{entry.description || task?.title || '（無描述）'} {entry.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter(Boolean).map((tag) => <span className="badge" key={tag!.id}>{tag!.name}</span>)}</div><div className="sub">{project ? pathOf(projects, project.id).join(' / ') : '未分類'} · {fmtDate(entry.startedAt)} {fmtClock(entry.startedAt)}–{fmtClock(entry.endedAt!)}</div></div><span className="num">{fmtHM(secondsInRange(entry, bounds.from, bounds.to))}</span><div className="act"><button className="btn-sm" onClick={() => setEditing({ id: entry.id, description: entry.description, notes: entry.notes ?? '', projectId: entry.projectId ?? '', taskId: entry.taskId ?? '', startedAt: entry.startedAt, endedAt: entry.endedAt! })}>[編輯]</button><button className="btn-sm btn-danger" title="刪除" aria-label={`刪除：${entry.description || task?.title || '（無描述）'}`} onClick={() => removeEntry(entry.id)}>[x]</button></div></div>;
         })}
         {!shownRows.length && <div className="empty">目前範圍沒有工作紀錄</div>}
         <Pager label="明細" page={shownPage} pageCount={pageCount} onChange={setPage} />
