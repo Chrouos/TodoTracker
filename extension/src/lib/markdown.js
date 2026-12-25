@@ -1,30 +1,24 @@
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (char) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
-const inlineText = (value) => {
-  let text = escapeHTML(value);
-  text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  text = text.replace(/__([^_]+)__/g, '<strong>$1</strong>');
-  text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
-  return text;
-};
+// 程式碼與連結先換成佔位符，粗體／斜體才不會改到網址或程式碼裡的 _ 和 *
+function inline(value) {
+  const kept = [];
+  const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
+  const restore = (text) => text.replace(/\u0000(\d+)\u0000/g, (_, i) => restore(kept[Number(i)]));
+  const text = escapeHTML(String(value ?? '').replace(/\u0000/g, ''))
+    .replace(/`([^`\n]+)`/g, (_, code) => keep(`<code>${code}</code>`))
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)\u0000]+)\)/g, (_, label, url) =>
+      keep(`<a href="${url}" target="_blank" rel="noreferrer">${emphasis(label)}</a>`));
+  return restore(emphasis(text));
+}
 
-const inline = (value) => {
-  const text = String(value ?? '');
-  const parts = [];
-  const codePattern = /`([^`\n]+)`/g;
-  let cursor = 0;
-  let match;
-  while ((match = codePattern.exec(text))) {
-    if (match.index > cursor) parts.push(inlineText(text.slice(cursor, match.index)));
-    parts.push(`<code>${escapeHTML(match[1])}</code>`);
-    cursor = match.index + match[0].length;
-  }
-  if (cursor < text.length) parts.push(inlineText(text.slice(cursor)));
-  return parts.join('');
-};
+function emphasis(text) {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_]+)__/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+}
 
 export function shouldShowMarkdownToggle(text, scrollHeight, collapsedHeight) {
   return String(text ?? '').trim().length > 120 && scrollHeight > collapsedHeight + 24;

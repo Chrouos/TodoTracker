@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1280px; height: 800px; overflow: hidden; background: #f1eeee; color: #201d1d; font-family: "Berkeley Mono", "SF Mono", ui-monospace, Menlo, "PingFang TC", "Noto Sans TC", monospace; }
+h1 { font-size: 36px; line-height: 1.4; letter-spacing: -.5px; white-space: pre-line; }
+p { margin-top: 10px; font-size: 18px; line-height: 1.6; color: #646262; white-space: pre-line; }
+img { display: block; background: #fdfcfc; }
+body.wide { padding: 36px 64px 0; }
+body.wide img { position: absolute; left: 64px; top: 158px; width: 1152px; border: 1px solid #cfcaca; border-bottom: 0; border-radius: 8px 8px 0 0; }
+body.popup { display: grid; grid-template-columns: 1fr 440px; align-items: center; gap: 56px; padding: 0 88px; }
+body.popup h1 { font-size: 52px; }
+body.popup p { margin-top: 24px; font-size: 21px; line-height: 1.8; }
+body.popup img { width: 440px; border: 1px solid #cfcaca; border-radius: 8px; }
+</style>
+<div><h1></h1><p></p></div><img>
+<script>
+window.show = async ({ kind, title, text, src }) => {
+  document.body.className = kind;
+  document.querySelector('h1').textContent = title;
+  document.querySelector('p').textContent = text;
+  const img = document.querySelector('img');
+  img.src = src; await img.decode(); await document.fonts.ready;
+};
+</script>

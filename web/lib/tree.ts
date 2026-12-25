@@ -1,5 +1,5 @@
-import type { Entry, Project } from './types';
-import { durationSec } from './time';
+import type { Entry, Project } from './types.ts';
+import { durationSec } from './time.ts';
 
 /**
  * 專案樹。專案用 parentId 自指派，可以一直往下長。

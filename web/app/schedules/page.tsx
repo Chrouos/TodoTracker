@@ -48,7 +48,8 @@ export default function SchedulesPage() {
     e.preventDefault();
     if (!form.title.trim()) return;
     if (!form.weekdays.length) { alert('至少要選一天'); return; }
-    await act('upsertSchedule', {
+    if (form.remindMinutes !== '' && !form.dueTime) { alert('提醒會從截止時間往前算，請先填「當天截止時間」'); return; }
+    const ok = await act('upsertSchedule', {
       id: form.id || undefined,
       title: form.title,
       projectId: form.projectId || null,
@@ -59,7 +60,7 @@ export default function SchedulesPage() {
       remindMinutes: form.remindMinutes === '' ? null : Number(form.remindMinutes),
       enabled: form.enabled,
     });
-    setForm(blank());
+    if (ok) setForm(blank());
   };
 
   const edit = (s: Schedule) => setForm({
@@ -98,11 +99,11 @@ export default function SchedulesPage() {
           </label>
         </div>
 
-        <label className="field" style={{ marginTop: 12 }}>
+        <div className="field" role="group" aria-label="重複於" style={{ marginTop: 12 }}>
           <span>重複於</span>
           <div className="dow">
             {DOW.map((d) => (
-              <button type="button" key={d.n}
+              <button type="button" key={d.n} aria-pressed={days.has(d.n)}
                 className={days.has(d.n) ? 'on' : ''}
                 onClick={() => toggleDay(d.n)}>{d.label}</button>
             ))}
@@ -112,7 +113,7 @@ export default function SchedulesPage() {
             <button type="button" className="btn-sm"
               onClick={() => setForm({ ...form, weekdays: [0, 1, 2, 3, 4, 5, 6] })}>每天</button>
           </div>
-        </label>
+        </div>
 
         <div className="grid4" style={{ marginTop: 12 }}>
           <label className="field"><span>幾點開單</span>
@@ -152,7 +153,8 @@ export default function SchedulesPage() {
             dowLabel(s.weekdays),
             `${s.createTime} 開單`,
             s.dueTime ? `${s.dueTime} 截止` : null,
-            s.remindMinutes ? `提前 ${s.remindMinutes} 分提醒` : null,
+            !s.dueTime || s.remindMinutes === null || s.remindMinutes === undefined ? null
+              : s.remindMinutes ? `提前 ${s.remindMinutes} 分提醒` : '準時提醒',
           ].filter(Boolean).join(' · ');
           return (
             <div className="item" key={s.id} style={{ opacity: s.enabled ? 1 : 0.55 }}>
@@ -178,6 +180,7 @@ export default function SchedulesPage() {
                 <button className="btn-sm btn-danger" onClick={() => {
                   if (confirm('刪除這條排程？已經產生的 Todo 會保留。')) {
                     act('deleteSchedule', { id: s.id });
+                    if (form.id === s.id) setForm(blank());
                   }
                 }}>[x]</button>
               </div>

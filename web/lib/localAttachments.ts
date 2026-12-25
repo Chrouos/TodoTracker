@@ -1,4 +1,4 @@
-import type { NoteTarget } from './types';
+import type { NoteTarget } from './types.ts';
 
 export type LocalAttachment = {
   id: string;

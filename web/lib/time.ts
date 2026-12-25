@@ -1,4 +1,4 @@
-import type { Entry, Project } from './types';
+import type { Entry, Project } from './types.ts';
 
 export function fmtHMS(sec: number): string {
   sec = Math.max(0, Math.floor(sec));
@@ -9,9 +9,10 @@ export function fmtHMS(sec: number): string {
 }
 
 export function fmtHM(sec: number): string {
-  sec = Math.max(0, Math.floor(sec));
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
+  // 先進位成分鐘再拆，否則 59 分 40 秒會變成 60m、1h 60m
+  const total = Math.round(Math.max(0, sec) / 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   return h === 0 ? `${m}m` : `${h}h ${String(m).padStart(2, '0')}m`;
 }
 
@@ -47,7 +48,7 @@ export function startOfMonth(d: Date = new Date()): Date {
 
 export function toLocalInput(iso: string): string {
   const d = new Date(iso);
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  return `${String(d.getFullYear()).padStart(4, '0')}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 export function fromLocalInput(v: string): string {
   return new Date(v).toISOString();

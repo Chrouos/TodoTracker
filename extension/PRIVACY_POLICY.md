@@ -1,6 +1,6 @@
 # TodoTracker 隱私權政策
 
-最後更新日期：2026 年 8 月 10 日
+最後更新日期：2026 年 12 月 25 日
 
 TodoTracker 是一個用來記錄工作時間、管理 Todo 與設定提醒的 Chrome extension。
 
@@ -10,9 +10,10 @@ TodoTracker 可能會在你的 Chrome 本機儲存以下資料：
 
 - Todo 項目、優先級、截止日期與提醒時間
 - 工作計時器狀態與工作紀錄
-- 專案、標籤與你的 extension 設定
+- 專案、專案筆記、標籤、排程與你的 extension 設定
+- 計時期間離開與回到電腦的時間，以及 Chrome 最後開著的時間，用來詢問你要不要扣掉閒置
 
-這些資料是你主動輸入的內容，並儲存在你自己的 Chrome 本機儲存空間。
+計時的開始與停止、Todo 的開單與結案，以及離開與回來的時間由 TodoTracker 自動記下，其他都是你主動輸入的內容。所有資料都只儲存在你自己的 Chrome 本機儲存空間。
 
 ## 我們不會做什麼
 
@@ -28,12 +29,12 @@ TodoTracker：
 
 - `storage`：儲存 Todo、工作紀錄、計時器與設定
 - `alarms`：更新計時器並檢查提醒時間
-- `idle`：避免把電腦閒置時間計入工作時間
-- `notifications`：在提醒時間顯示 Chrome 通知
+- `idle`：偵測你是否離開電腦，回來後由你決定要不要扣掉那段時間
+- `notifications`：提醒時間到了，或排程自動開了 Todo 時，顯示 Chrome 通知
 
 ## 資料刪除
 
-你可以在 TodoTracker 中刪除 Todo、工作紀錄或匯出資料。若要完整移除本機資料，可以在 Chrome 的 extension 管理頁面移除 TodoTracker，或使用 extension 提供的資料清除功能。
+你可以在 TodoTracker 中刪除 Todo、工作紀錄或匯出資料。刪除的工作紀錄會從畫面與統計中消失，但內容會標記為已刪除並留在你的電腦上，也會包含在 JSON 備份裡，直到你清除所有資料。若要完整移除本機資料，可以在 Chrome 的 extension 管理頁面移除 TodoTracker，或使用 extension 提供的資料清除功能。
 
 ## 政策變更
 
@@ -41,13 +42,13 @@ TodoTracker：
 
 ## 聯絡方式
 
-隱私權問題或資料刪除請聯絡：請在此填入你的公開聯絡信箱。
+隱私權問題請到 [GitHub Issues](https://github.com/Chrouos/TodoTracker/issues) 提出。資料只存在你的電腦上，我們沒有副本，刪除請依上面的方式操作。
 
 ---
 
 # TodoTracker Privacy Policy
 
-Last updated: August 10, 2026
+Last updated: December 25, 2026
 
 TodoTracker is a Chrome extension for tracking work time, managing Todos, and setting reminders.
 
@@ -57,9 +58,10 @@ TodoTracker may store the following data in Chrome's local storage on your devic
 
 - Todo items, priorities, due dates, and reminder times
 - Timer state and work logs
-- Projects, tags, and extension settings
+- Projects, project notes, tags, schedules, and extension settings
+- The times you left and returned to the computer while a timer was running, and when Chrome was last open, used to ask whether to deduct idle time
 
-This data is entered by you and remains in your local Chrome storage.
+TodoTracker records automatically when a timer starts and stops, when a Todo is opened and closed, and when you leave and return. Everything else is entered by you. All of it stays in your local Chrome storage.
 
 ## What we do not do
 
@@ -75,12 +77,12 @@ TodoTracker:
 
 - `storage`: stores Todos, work logs, timer state, and settings
 - `alarms`: updates the timer and checks reminder times
-- `idle`: prevents inactive time from being counted as work time
-- `notifications`: shows Chrome notifications when reminders are due
+- `idle`: detects when you are away, so you can decide whether to deduct that time
+- `notifications`: shows a Chrome notification when a reminder is due or a schedule creates a Todo
 
 ## Data deletion
 
-You can delete Todos and work logs or export your data from TodoTracker. To remove all local data, uninstall TodoTracker from Chrome or use the extension's data-clearing feature.
+You can delete Todos and work logs or export your data from TodoTracker. A deleted work log disappears from every view and total, but it is only marked as deleted: its content stays on your computer, and in JSON backups, until you clear all data. To remove all local data, uninstall TodoTracker from Chrome or use the extension's data-clearing feature.
 
 ## Changes to this policy
 
@@ -88,4 +90,4 @@ If the extension's features or data practices change significantly, we will upda
 
 ## Contact
 
-For privacy questions or data deletion requests, contact: replace-with-your-public-contact-email@example.com
+For privacy questions, open an issue on [GitHub Issues](https://github.com/Chrouos/TodoTracker/issues). Your data exists only on your computer and we hold no copy, so please delete it with the steps above.

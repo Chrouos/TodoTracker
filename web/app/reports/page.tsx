@@ -26,18 +26,20 @@ export default function ReportsPage() {
   const { status, data, act } = useStore();
   const { entries, projects, tags, tasks, settings } = data;
   const [range, setRange] = useState<Range>('week');
+  const [limit, setLimit] = useState(200);
   const [editing, setEditing] = useState<EntryDraft | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null); // 甜甜圈鑽到哪一層
 
-  const rows = useMemo(() => {
-    const from = (
+  const from = useMemo(() => (
+
       range === 'today' ? startOfDay()
         : range === 'week' ? startOfWeek(new Date(), settings.weekStartsOn)
           : range === 'month' ? startOfMonth()
             : new Date(0)
-    ).toISOString();
-    return entries.filter((e) => e.endedAt && e.startedAt >= from);
-  }, [entries, range, settings.weekStartsOn]);
+  ).toISOString(), [entries, range, settings.weekStartsOn]);
+  const rows = useMemo(() => entries.filter((e) => e.endedAt && e.startedAt >= from), [entries, from]);
+  // 只結案、沒計時的日子也要列進總結
+  const closedAt = tasks.filter((t) => t.status === 'done' && t.completedAt && t.completedAt >= from).map((t) => t.completedAt!);
 
   if (status === 'disconnected') return <Disconnected />;
 
@@ -136,7 +138,7 @@ export default function ReportsPage() {
         <CopyButton
           label="複製區間總結"
           build={() => buildSummary({
-            dates: [...new Set(rows.map((e) => fmtDate(e.startedAt)))].sort(),
+            dates: [...new Set([...rows.map((e) => e.startedAt), ...closedAt].map((at) => fmtDate(at)))].sort(),
             entries, projects, tasks,
           })}
         />
@@ -212,7 +214,7 @@ export default function ReportsPage() {
       </Section>
 
       <Section id="rep-detail" title={`明細（${rows.length} 筆）`}>
-      {rows.slice(0, 200).map((e) => {
+      {rows.slice(0, limit).map((e) => {
         const p = projects.find((x) => x.id === e.projectId);
         return (
           <div className="item" key={e.id}>
@@ -234,11 +236,14 @@ export default function ReportsPage() {
                 projectId: e.projectId ?? '', taskId: e.taskId ?? '',
                 startedAt: e.startedAt, endedAt: e.endedAt!,
               })}>[編輯]</button>
-              <button className="btn-sm btn-danger" onClick={() => act('deleteEntry', { id: e.id })}>[x]</button>
+              <button className="btn-sm btn-danger" onClick={() => { if (confirm('刪除這筆紀錄？工時會從報表扣除。')) act('deleteEntry', { id: e.id }); }}>[x]</button>
             </div>
           </div>
         );
       })}
+      {rows.length > limit && (
+        <button onClick={() => setLimit(limit + 200)}>載入更多（還有 {rows.length - limit} 筆）</button>
+      )}
       </Section>
 
       {editing && <EntryDialog draft={editing} onClose={() => setEditing(null)} />}

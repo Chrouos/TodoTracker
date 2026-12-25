@@ -9,9 +9,10 @@ export function fmtHMS(sec) {
 }
 
 export function fmtHM(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
+  // 先進位成分鐘再拆，否則 59 分 40 秒會變成 60m、1h 60m
+  const total = Math.round(Math.max(0, sec) / 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   if (h === 0) return `${m}m`;
   return `${h}h ${String(m).padStart(2, '0')}m`;
 }
@@ -21,7 +22,8 @@ export function fmtBadge(sec) {
   const m = Math.floor(sec / 60);
   if (m < 60) return `${m}m`;
   const h = m / 60;
-  return h < 10 ? `${h.toFixed(1)}h` : `${Math.round(h)}h`;
+  // 無條件捨去：9.99 小時不能進位成 10.0h，badge 塞不下
+  return h < 10 ? `${(Math.floor(h * 10) / 10).toFixed(1)}h` : `${Math.floor(h)}h`;
 }
 
 export function fmtClock(iso) {
@@ -111,17 +113,30 @@ export function dailyReviewData(entries, dates) {
   }));
 }
 
+/** 把一筆紀錄依日期切成 [{ date, start, end }]，單位是當天的分鐘數 */
+export function daySegments(entry) {
+  const end = new Date(entry.endedAt);
+  const segments = [];
+  let cursor = new Date(entry.startedAt);
+  while (cursor < end && segments.length < 400) {
+    const midnight = new Date(cursor);
+    midnight.setHours(24, 0, 0, 0);
+    const start = cursor.getHours() * 60 + cursor.getMinutes();
+    const stop = end < midnight ? end.getHours() * 60 + end.getMinutes() : 1440;
+    segments.push({ date: fmtDate(cursor), start, end: Math.max(stop, start + 1) });
+    cursor = midnight;
+  }
+  return segments;
+}
+
 export function calendarReviewData(entries, dates, defaultFrom = 8 * 60, defaultTo = 18 * 60) {
   const byDate = new Map(dates.map((date) => [date, []]));
   for (const entry of entries) {
     if (!entry.endedAt || entry.deletedAt) continue;
-    const date = fmtDate(entry.startedAt);
-    if (!byDate.has(date)) continue;
-    const started = new Date(entry.startedAt);
-    const ended = new Date(entry.endedAt);
-    const start = started.getHours() * 60 + started.getMinutes();
-    const end = Math.max(start + 1, ended.getHours() * 60 + ended.getMinutes());
-    byDate.get(date).push({ entry, id: entry.id, start, end });
+    // 跨午夜的紀錄切成兩段，各自畫在當天
+    for (const segment of daySegments(entry)) {
+      byDate.get(segment.date)?.push({ entry, id: entry.id, start: segment.start, end: segment.end });
+    }
   }
 
   let axisFrom = defaultFrom;
@@ -174,60 +189,6 @@ export function daysBetween(a, b) {
 export function durationOfEntry(e) {
   if (!e.endedAt) return 0;
   return Math.max(0, Math.round((new Date(e.endedAt) - new Date(e.startedAt)) / 1000));
-}
-
-/**
- * 時間軸資料：把每筆紀錄切成「當天的分鐘區間」。
- * 跨午夜的紀錄會被切成兩段，分別掛到兩天。
- * 重疊的區間會分配到不同 lane，畫的時候並排不互相蓋住。
- *
- * @returns {{days: {date:string, blocks:{s:number,e:number,lane:number,lanes:number,entry:object}[]}[], minMin:number, maxMin:number}}
- */
-export function timelineData(entries, dates) {
-  const byDay = new Map(dates.map((d) => [d, []]));
-
-  for (const e of entries) {
-    if (!e.endedAt) continue;
-    const end = new Date(e.endedAt);
-    let cursor = new Date(e.startedAt);
-    let guard = 0;
-    while (cursor < end && guard++ < 400) {
-      const dayKey = fmtDate(cursor);
-      const midnight = new Date(cursor);
-      midnight.setHours(24, 0, 0, 0);
-      const segEnd = end < midnight ? end : midnight;
-      if (byDay.has(dayKey)) {
-        const s = cursor.getHours() * 60 + cursor.getMinutes();
-        const raw = segEnd.getTime() === midnight.getTime()
-          ? 1440
-          : segEnd.getHours() * 60 + segEnd.getMinutes();
-        byDay.get(dayKey).push({ s, e: Math.max(raw, s + 1), entry: e });
-      }
-      cursor = midnight;
-    }
-  }
-
-  let minMin = 1440;
-  let maxMin = 0;
-  const days = dates.map((date) => {
-    const blocks = (byDay.get(date) || []).sort((a, b) => a.s - b.s || a.e - b.e);
-    // lane 分配：跟前面還沒結束的區塊錯開
-    const laneEnd = [];
-    for (const b of blocks) {
-      let lane = laneEnd.findIndex((t) => t <= b.s);
-      if (lane === -1) { lane = laneEnd.length; laneEnd.push(0); }
-      laneEnd[lane] = b.e;
-      b.lane = lane;
-      if (b.s < minMin) minMin = b.s;
-      if (b.e > maxMin) maxMin = b.e;
-    }
-    const lanes = Math.max(1, laneEnd.length);
-    for (const b of blocks) b.lanes = lanes;
-    return { date, blocks };
-  });
-
-  if (maxMin === 0) { minMin = 9 * 60; maxMin = 18 * 60; } // 沒資料時給個預設視窗
-  return { days, minMin, maxMin };
 }
 
 export function addDays(d, n) {

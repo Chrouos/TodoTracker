@@ -14,8 +14,11 @@ import { taskMetrics, leadLabel } from './tasks.js';
  * @param {Array} o.projects
  * @param {Array} o.tasks
  * @param {boolean} [o.includeTodos] 是否附上當天完成的 todo
+ * @param {Array} [o.allEntries]    entries 有篩選過時，用完整紀錄算 todo 的累積工時
  */
-export function buildSummary({ dates, entries, projects, tasks = [], includeTodos = true }) {
+export function buildSummary({
+  dates, entries, projects, tasks = [], includeTodos = true, allEntries = entries,
+}) {
   const done = entries.filter((e) => e.endedAt && !e.deletedAt);
   const out = [];
 
@@ -25,7 +28,7 @@ export function buildSummary({ dates, entries, projects, tasks = [], includeTodo
       .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
 
     const finishedTodos = includeTodos
-      ? tasks.filter((t) => t.status === 'done' && t.updatedAt && fmtDate(t.updatedAt) === date)
+      ? tasks.filter((t) => t.status === 'done' && t.completedAt && fmtDate(t.completedAt) === date)
       : [];
 
     if (!rows.length && !finishedTodos.length) continue;
@@ -73,7 +76,7 @@ export function buildSummary({ dates, entries, projects, tasks = [], includeTodo
       out.push('');
       for (const t of finishedTodos) {
         const p = t.projectId ? pathOf(projects, t.projectId).join(' / ') : null;
-        const m = taskMetrics(t, entries);
+        const m = taskMetrics(t, allEntries);
         const bits = [];
         if (t.openedAt) bits.push(`開單 ${fmtDate(t.openedAt)}`);
         if (t.dueDate) bits.push(`截止 ${t.dueDate}`);

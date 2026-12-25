@@ -49,7 +49,7 @@ assert.deepEqual(detail.dailyTotals, [10800, 1800]);
 assert.equal(detail.tasksDone, 1);
 assert.equal(detail.tasksTotal, 2);
 
-const stacked = stackedAreaSVG(data);
+const stacked = stackedAreaSVG(data, '2026-08-11');
 const heatmap = heatmapSVG(data);
 assert.match(stacked, /role="img"/);
 assert.match(stacked, /data-trend-date="2026-08-10"/);
@@ -58,6 +58,8 @@ const polygons = [...stacked.matchAll(/<polygon[^>]+points="([^"]+)"/g)]
   .map((match) => match[1].split(' ').map((point) => point.split(',').map(Number)));
 assert.deepEqual(polygons[1].slice(-2), [[742, 226], [48, 71.5]],
   'stacked area polygons should reverse both x and y coordinates for the lower edge');
+const early = [...stackedAreaSVG(data, '2026-08-10').matchAll(/points="([^"]+)"/g)][0][1].split(' ').map((point) => Number(point.split(',')[0]));
+assert.deepEqual(early, [48, 76, 76, 48], 'days that have not happened yet should not be drawn, and a single day needs a visible width');
 assert.match(heatmap, /role="img"/);
 assert.match(heatmap, /data-trend-date="2026-08-11"/);
 assert.match(heatmap, /data-project-id="project-a"/);

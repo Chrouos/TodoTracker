@@ -29,13 +29,13 @@ export default function ProjectsPage() {
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
     if (!form.name.trim()) return;
-    await act('upsertProject', {
+    const ok = await act('upsertProject', {
       id: form.id || undefined,
       parentId: form.parentId || null,
       name: form.name,
       color: form.color,
     });
-    setForm({ ...BLANK });
+    if (ok) setForm({ ...BLANK });
   };
 
   const edit = (p: Project) => setForm({
@@ -108,9 +108,12 @@ export default function ProjectsPage() {
                 <button className="btn-sm btn-danger" onClick={() => {
                   if (confirm(
                     kids > 0
-                      ? `刪除「${p.name}」？它的 ${kids} 個子專案會往上接到它原本的位置，時間紀錄會變成未分類。`
+                      ? `刪除「${p.name}」？它的 ${kids} 個子專案會往上接到它原本的位置，時間紀錄會變成未分類，直接掛在它底下的 todo 會一併刪除。`
                       : `刪除「${p.name}」？時間紀錄會保留但變成未分類，該專案的 todo 會一併刪除。`,
-                  )) act('deleteProject', { id: p.id });
+                  )) {
+                    act('deleteProject', { id: p.id });
+                    if (form.id === p.id) setForm({ ...BLANK });
+                  }
                 }}>[x]</button>
               </div>
             </div>
@@ -137,8 +140,7 @@ function TagSection() {
         onSubmit={async (e) => {
           e.preventDefault();
           if (!name.trim()) return;
-          await act('upsertTag', { name, color });
-          setName('');
+          if (await act('upsertTag', { name, color })) setName('');
         }}
       >
         <div className="grid4">
@@ -155,7 +157,7 @@ function TagSection() {
           <span className="swatch" style={{ background: t.color }} />
           <div className="grow">{t.name}</div>
           <div className="act">
-            <button className="btn-sm btn-danger" onClick={() => act('deleteTag', { id: t.id })}>[x]</button>
+            <button className="btn-sm btn-danger" onClick={() => { if (confirm('刪除這個標籤？紀錄會保留，只是拿掉標籤。')) act('deleteTag', { id: t.id }); }}>[x]</button>
           </div>
         </div>
       )) : <div className="empty">還沒有標籤</div>}

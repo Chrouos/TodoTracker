@@ -140,7 +140,9 @@ export function LineChart({ data }: { data: Point[] }) {
   const ih = H - PT - PB;
 
   const peak = Math.max(...data.map((d) => d.seconds), 0);
-  const maxH = Math.max(1, Math.ceil(peak / 3600));
+  // 超過 4 小時就取 4 的倍數，格線才會落在整點，標籤不會是四捨五入後的假數字
+  const hours = Math.max(1, Math.ceil(peak / 3600));
+  const maxH = hours <= 4 ? hours : Math.ceil(hours / 4) * 4;
   const ticks = maxH <= 4 ? maxH : 4;
 
   const x = (i: number) => PL + (i * iw) / Math.max(1, data.length - 1);

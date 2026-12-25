@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import { FEATURES, featureDisabled } from '@/lib/features';
 import { supabaseFetch } from '@/lib/supabase-rest';
 
 export async function POST(request: Request) {
+  if (!FEATURES.workNoteImagesAndSharing) return featureDisabled();
   try {
     const body = await request.json() as { kind?: string; id?: string };
     if (!body.kind || !body.id || !['project', 'task', 'entry'].includes(body.kind)) return NextResponse.json({ error: 'invalid_target' }, { status: 400 });

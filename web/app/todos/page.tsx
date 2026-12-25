@@ -15,7 +15,7 @@ import { FEATURES } from '@/lib/features';
 import MarkdownPreview from '@/components/MarkdownPreview';
 
 const blank = () => ({
-  id: '', title: '', projectId: '', status: 'todo' as TaskStatus,
+  id: '', title: '', projectId: '', status: 'todo' as TaskStatus, openedStatus: 'todo' as TaskStatus,
   dueDate: '', notes: '',
 });
 
@@ -46,20 +46,22 @@ export default function TodosPage() {
     e.preventDefault();
     if (!form.title.trim()) return;
     const old = tasks.find((t) => t.id === form.id);
-    await act('upsertTask', {
+    const ok = await act('upsertTask', {
       ...(old ?? {}),
       id: form.id || undefined,
       title: form.title,
       projectId: form.projectId || null,
-      status: form.status,
+      // 表單開著時可能已在清單打勾；沒動過狀態欄就不要蓋回去
+      status: form.status === form.openedStatus ? old?.status ?? form.status : form.status,
       dueDate: form.dueDate || null,   // 開單／結案時間由 db.js 自己維護
+      dueTime: form.dueDate ? old?.dueTime ?? null : null, // 只剩時間的話 db.js 會補成今天
       notes: form.notes,
     });
-    setForm(blank());
+    if (ok) setForm(blank());
   };
 
   const edit = (t: Task) => setForm({
-    id: t.id, title: t.title, projectId: t.projectId ?? '', status: t.status,
+    id: t.id, title: t.title, projectId: t.projectId ?? '', status: t.status, openedStatus: t.status,
     dueDate: t.dueDate ?? '', notes: t.notes ?? '',
   });
 
@@ -187,6 +189,7 @@ export default function TodosPage() {
                 <button className="btn-sm btn-danger" onClick={() => {
                   if (confirm('刪除這個 todo？綁在它上面的時間紀錄會保留，只是解除關聯。')) {
                     act('deleteTask', { id: t.id });
+                    if (form.id === t.id) setForm(blank());
                   }
                 }}>[x]</button>
               </div>

@@ -1,20 +1,22 @@
-import { fmtHM, fmtClock, fmtDate, durationSec } from './time';
-import { pathOf } from './tree';
-import { taskMetrics, leadLabel } from './tasks';
-import type { Entry, Project, Task } from './types';
+import { fmtHM, fmtClock, fmtDate, durationSec } from './time.ts';
+import { pathOf } from './tree.ts';
+import { taskMetrics, leadLabel } from './tasks.ts';
+import type { Entry, Project, Task } from './types.ts';
 
 /**
  * 把時間紀錄與工作紀錄整理成 Markdown。
  * 跟 extension/src/lib/summary.js 是同一套邏輯與格式。
  */
 export function buildSummary({
-  dates, entries, projects, tasks = [], includeTodos = true,
+  dates, entries, projects, tasks = [], includeTodos = true, allEntries = entries,
 }: {
   dates: string[];
   entries: Entry[];
   projects: Project[];
   tasks?: Task[];
   includeTodos?: boolean;
+  /** Todo 的累積工時用全部紀錄算，不受 entries 的篩選影響 */
+  allEntries?: Entry[];
 }): string {
   const done = entries.filter((e) => e.endedAt && !e.deletedAt);
   const out: string[] = [];
@@ -25,7 +27,7 @@ export function buildSummary({
       .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
 
     const finishedTodos = includeTodos
-      ? tasks.filter((t) => t.status === 'done' && t.updatedAt && fmtDate(t.updatedAt) === date)
+      ? tasks.filter((t) => t.status === 'done' && t.completedAt && fmtDate(t.completedAt) === date)
       : [];
 
     if (!rows.length && !finishedTodos.length) continue;
@@ -66,7 +68,7 @@ export function buildSummary({
       out.push('### 完成的 Todo', '');
       for (const t of finishedTodos) {
         const p = t.projectId ? pathOf(projects, t.projectId).join(' / ') : null;
-        const m = taskMetrics(t, entries);
+        const m = taskMetrics(t, allEntries);
         const bits: string[] = [];
         if (t.openedAt) bits.push(`開單 ${fmtDate(t.openedAt)}`);
         if (t.dueDate) bits.push(`截止 ${t.dueDate}`);

@@ -135,8 +135,8 @@ export function buildProjectDetailData({
   const taskIds = new Set(scopedTasks.map((task) => task.id));
   const relevant = entries
     .filter((entry) => !entry.deletedAt && dateSet.has(fmtDate(entry.startedAt)))
-    .filter((entry) => (entry.projectId && projectIds.has(entry.projectId))
-      || (entry.taskId && taskIds.has(entry.taskId)))
+    // 紀錄自己的專案優先，沒填才看 Todo 掛在哪，跟專案清單的算法一致
+    .filter((entry) => (entry.projectId ? projectIds.has(entry.projectId) : taskIds.has(entry.taskId)))
     .map((entry) => ({ ...entry, seconds: Math.max(0, Number(durationSec(entry)) || 0) }))
     .filter((entry) => entry.seconds > 0)
     .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));

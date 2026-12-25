@@ -41,6 +41,11 @@ export function descendantIds(projects, id) {
   return set;
 }
 
+/** 篩選用：自己加上所有後代；沒選專案回 null（不篩選） */
+export function projectScope(projects, id) {
+  return id ? new Set([id, ...descendantIds(projects, id)]) : null;
+}
+
 /** 把 id 掛到 newParentId 底下會不會造成迴圈 */
 export function wouldCycle(projects, id, newParentId) {
   if (!newParentId) return false;

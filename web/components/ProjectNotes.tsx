@@ -20,13 +20,11 @@ export default function ProjectNotes({ project }: { project: Project }) {
 
   const append = async () => {
     if (!draft.trim()) return;
-    await act('addProjectNote', { projectId: project.id, text: draft });
-    setDraft('');
+    if (await act('addProjectNote', { projectId: project.id, text: draft })) setDraft('');
   };
 
   const save = async (noteId: string) => {
-    await act('updateProjectNote', { projectId: project.id, noteId, text: editText });
-    setEditingId(null);
+    if (await act('updateProjectNote', { projectId: project.id, noteId, text: editText })) setEditingId(null);
   };
 
   return (

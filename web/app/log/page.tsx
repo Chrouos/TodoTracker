@@ -33,7 +33,6 @@ export default function LogPage() {
       .map(([date, list]) => ({
         date,
         list: list.sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)),
-        seconds: list.reduce((s, e) => s + durationSec(e), 0),
       }));
   }, [entries]);
 
@@ -51,7 +50,7 @@ export default function LogPage() {
   return (
     <>
       <h1>工作日誌</h1>
-      <p className="cap">每天收工來這裡把紀錄補完。直接在框裡打字，移開游標就存。</p>
+      <p className="cap">每天收工來這裡把紀錄補完。按「補寫紀錄」打字，移開游標就存。</p>
 
       <div className="row" style={{ marginTop: 24 }}>
         {missingToday > 0 ? (
@@ -75,7 +74,7 @@ export default function LogPage() {
             <>
               <span className="grow" />
               <span className="num mute" style={{ fontWeight: 400, fontSize: 13 }}>
-                {fmtHM(d.seconds)} · {d.list.length} 筆
+                {fmtHM(d.list.reduce((s, e) => s + durationSec(e), 0))} · {d.list.length} 筆
               </span>
               <CopyButton className="btn-sm" build={summaryFor([d.date])} label="複製" />
             </>
@@ -96,12 +95,14 @@ function LogRow({ entry, projectName, color }: {
 }) {
   const { act } = useStore();
   const [text, setText] = useState(entry.notes ?? '');
+  // 沒在編輯時跟著擴充的最新內容走
+  const shown = entry.notes ?? '';
   const [saved, setSaved] = useState(false);
   const [editing, setEditing] = useState(false);
 
   const save = async () => {
-    if (text === (entry.notes ?? '')) return;
-    await act('upsertEntry', { ...entry, notes: text });
+    if (text === (entry.notes ?? '')) { setEditing(false); return; }
+    if (!(await act('upsertEntry', { ...entry, notes: text }))) return; // 沒存到就留在編輯狀態
     setEditing(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -130,9 +131,9 @@ function LogRow({ entry, projectName, color }: {
         onBlur={save}
         onKeyDown={(ev) => { if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') save(); }}
       />}
-      {!editing && <button className="btn-sm" onClick={() => setEditing(true)}>編輯 Markdown</button>}
-      {editing && <div className="actions"><button className="btn-sm btn-primary" onClick={save}>儲存</button><button className="btn-sm" onClick={() => { setText(entry.notes ?? ''); setEditing(false); }}>取消</button></div>}
-      {!editing && <MarkdownPreview value={text} className="log-note-preview" />}
+      {!editing && <button className="btn-sm" onClick={() => { setText(shown); setEditing(true); }}>{shown ? '編輯紀錄' : '補寫紀錄'}</button>}
+      {editing && <div className="actions"><button className="btn-sm btn-primary" onClick={save}>儲存</button><button className="btn-sm" onMouseDown={(ev) => ev.preventDefault()} onClick={() => { setText(entry.notes ?? ''); setEditing(false); }}>取消</button></div>}
+      {!editing && <MarkdownPreview value={shown} className="log-note-preview" />}
     </div>
   );
 }

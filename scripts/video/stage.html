@@ -1,0 +1,135 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TodoTracker video stage</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #f1eeee; color: #201d1d; font-family: "Berkeley Mono", "SF Mono", ui-monospace, Menlo, "PingFang TC", "Noto Sans TC", monospace; -webkit-font-smoothing: antialiased; }
+body > * { position: absolute; }
+#dark { inset: 0; background: #201d1d; }
+.card { inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; opacity: 0; }
+.big { font-size: 104px; line-height: 1.4; font-weight: 700; letter-spacing: -2px; white-space: pre; }
+.sub { margin-top: 32px; font-size: 38px; line-height: 1.6; color: #646262; }
+.logo { width: 168px; height: 168px; }
+.name { margin-top: 28px; font-size: 96px; font-weight: 700; letter-spacing: -3px; }
+#hook { color: #fdfcfc; }
+#clock { font-size: 150px; font-weight: 700; margin-bottom: 30px; font-variant-numeric: tabular-nums; letter-spacing: -2px; }
+#caption { font-weight: 700; letter-spacing: -1px; white-space: pre-line; }
+#caption.side { left: 170px; top: 0; bottom: 0; width: 860px; display: flex; flex-direction: column; justify-content: center; font-size: 84px; line-height: 1.35; }
+#caption.top { left: 0; right: 0; top: 44px; text-align: center; font-size: 54px; line-height: 90px; }
+#window { overflow: hidden; background: #fdfcfc; border: 1px solid #cfcaca; border-radius: 10px; }
+#window img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#cursor, #ring { position: absolute; left: 0; top: 0; }
+#ring { width: 60px; height: 60px; margin: -30px; border: 3px solid #201d1d; border-radius: 50%; }
+#paper { left: 410px; top: 164px; width: 1100px; height: 880px; padding: 40px 60px; background: #fdfcfc; border: 1px solid #cfcaca; border-radius: 10px; overflow: hidden; font-size: 22px; line-height: 1.6; white-space: pre-wrap; }
+#paper div { min-height: 1.6em; }
+#paper .h { font-weight: 700; }
+</style>
+<div id="dark"></div>
+<div id="hook" class="card"><div id="clock"></div><div class="big"></div></div>
+<div id="title" class="card"><img class="logo" src="/icon.png"><div class="name">TodoTracker</div><div class="sub"></div></div>
+<div id="caption"></div>
+<div id="window"><img id="under"><img id="over"><div id="ring"></div>
+  <svg id="cursor" width="39" height="51" viewBox="0 0 26 34"><path d="M3 2v23l5.6-5.2 3.7 8.8 4.3-1.8-3.7-8.6h7.6z" fill="#201d1d" stroke="#fdfcfc" stroke-width="2" stroke-linejoin="round"/></svg></div>
+<div id="paper"></div>
+<div id="privacy" class="card"><div class="big"></div><div class="sub"></div></div>
+<div id="end" class="card"><img class="logo" src="/icon.png"><div class="name">TodoTracker</div><div class="sub"></div></div>
+<script>
+// 每一格都只由時間 t 決定，所以可以分頭畫、任意順序畫。
+const COPY = {
+  zh: {
+    hook: '今天到底做了什麼？', tagline: '按一下，開始計時',
+    track: '按一下就開始，\n邊做邊記', idle: '離開太久？\n回來再決定\n要不要扣掉',
+    report: '這週的時間花在哪裡', calendar: '一週像行事曆一樣看', todos: '每件事花了多久，看得到', copy: '收工時，按一下複製', paper: '日報就寫好了',
+    privacy: '資料留在你的瀏覽器', privacySub: '不用註冊，沒有伺服器，也不追蹤你',
+    end: '到 Chrome 線上應用程式商店搜尋 TodoTracker',
+  },
+  en: {
+    hook: 'Where did today go?', tagline: 'One click starts the timer',
+    track: 'Click to start.\nJot notes\nas you work.', idle: 'Stepped away?\nDecide later\nwhat counts.',
+    report: 'See where the week went', calendar: 'Your week as a calendar', todos: 'Know how long each task takes', copy: 'Done for the day? Copy once.', paper: 'Your daily report is ready',
+    privacy: 'Your data stays\nin your browser', privacySub: 'No account, no server, no tracking',
+    end: 'Find TodoTracker in the Chrome Web Store',
+  },
+};
+const $ = (selector) => document.querySelector(selector);
+const lang = new URLSearchParams(location.search).get('lang'), copy = COPY[lang];
+document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const out = (x) => 1 - (1 - clamp(x)) ** 4;
+const inOut = (x) => { x = clamp(x); return x < .5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2; };
+const span = (t, from, ms) => (t - from) / ms;
+$('#hook .big').textContent = copy.hook; $('#title .sub').textContent = copy.tagline;
+$('#privacy .big').textContent = copy.privacy; $('#privacy .sub').textContent = copy.privacySub; $('#end .sub').textContent = copy.end;
+
+const TITLE = 3200, START = 6000, PAPER = 4200;
+let scenes = [], T = {}, total;
+const cursorAt = ({ cursor }, t) => {
+  let i = cursor.length - 1; while (i > 0 && cursor[i].t > t) i--;
+  const a = cursor[i], b = cursor[i + 1] || a, p = b.t > a.t ? inOut((t - a.t) / (b.t - a.t)) : 0;
+  return { x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p };
+};
+const frameAt = (clip, t) => { let { file } = clip.frames[0]; for (const frame of clip.frames) { if (frame.t > t) break; file = frame.file; } return file; };
+
+async function setup() {
+  const clips = await (await fetch('/frames/clips.json')).json();
+  let at = START;
+  for (const name of ['track', 'idle', 'report', 'calendar', 'todos', 'copy']) { const clip = clips[name]; scenes.push({ name, clip, from: at, to: at += clip.length }); }
+  T.paper = at; T.privacy = at + PAPER; T.end = T.privacy + 3600; total = T.end + 4200;
+  $('#paper').replaceChildren(...clips.summary.split('\n').map((line) => {
+    const row = document.createElement('div'); row.textContent = line; if (/^#/.test(line)) row.className = 'h'; return row;
+  }));
+  // 先把畫面全部解碼好，畫每一格時就不用等圖
+  await Promise.all([...new Set(scenes.flatMap((s) => s.clip.frames.map((f) => f.file)))].map((file) => { const img = new Image(); img.src = '/frames/' + file; return img.decode(); }));
+  await document.fonts.ready;
+  return { total, title: TITLE, end: T.end, sweeps: [TITLE, ...scenes.map((s) => s.from), T.paper, T.privacy, T.end],
+    clicks: scenes.flatMap((s) => s.clip.clicks.map((t) => s.from + t)), keys: scenes.flatMap((s) => s.clip.typed.map((t) => s.from + t)) };
+}
+
+const show = (element, file) => { if (element.dataset.file === file) return; element.dataset.file = file; element.src = '/frames/' + file; return element.decode(); };
+const card = (id, from, to, t) => {
+  const element = $(id), leave = inOut(span(t, to - 350, 350));
+  element.style.opacity = t < from ? 0 : 1 - leave;
+  [...element.children].forEach((child, i) => { const p = out(span(t, from + i * 180, 800)); child.style.opacity = p; child.style.transform = `translateY(${(1 - p) * 30}px)`; });
+};
+
+async function render(t) {
+  // 開場：時鐘飛快走完一天
+  const seconds = Math.round(inOut(span(t, 200, 2300)) * 9 * 3600);
+  $('#clock').textContent = [9 + Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, '0')).join(':');
+  card('#hook', 0, TITLE, t); $('#hook').firstElementChild.style.cssText = 'opacity:1';
+  $('#dark').style.opacity = 1 - inOut(span(t, TITLE - 350, 500));
+  card('#title', TITLE, START, t); card('#privacy', T.privacy, T.end, t); card('#end', T.end, Infinity, t);
+
+  const scene = scenes.find((s) => t >= s.from && t < s.to), paper = t >= T.paper && t < T.privacy;
+  const from = paper ? T.paper : scene?.from ?? 0, to = paper ? T.privacy : scene?.to ?? 0;
+  const caption = $('#caption'), box = $('#window'), sheet = $('#paper');
+  caption.style.opacity = box.style.opacity = sheet.style.opacity = 0;
+  if (!scene && !paper) return;
+  const tall = scene && scene.clip.width < 600;
+  caption.className = tall ? 'side' : 'top'; caption.textContent = copy[paper ? 'paper' : scene.name];
+  const enter = out(span(t, from, 600)), leave = clamp(span(t, to - 180, 180));
+  caption.style.opacity = enter * (1 - leave); caption.style.transform = `translateY(${(1 - enter) * 20}px)`;
+
+  if (paper) {
+    sheet.style.opacity = enter * (1 - inOut(span(t, to - 300, 300))); sheet.style.transform = `translateY(${(1 - enter) * 50}px)`;
+    [...sheet.children].forEach((row, i) => { row.style.opacity = out(span(t, from + 250 + i * 70, 300)); });
+    return;
+  }
+  const { clip } = scene, index = scenes.indexOf(scene), local = t - from;
+  const [left, top, width] = tall ? [1130, 78, 605] : [204, 150, 1512], scale = width / clip.width;
+  const same = (other) => other && other.clip.width === clip.width;
+  const before = same(scenes[index - 1]) ? scenes[index - 1] : null, after = same(scenes[index + 1]);
+  const rise = before ? 1 : out(span(t, from, 800)), drop = after ? 0 : inOut(span(t, to - 300, 300)), blend = before ? inOut(span(t, from, 300)) : 1;
+  box.style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${Math.round(clip.height * scale)}px;opacity:${rise * (1 - drop)};transform:translateY(${(1 - rise) * 90}px)`;
+  const waiting = [show($('#over'), frameAt(clip, local))];
+  $('#over').style.opacity = blend;
+  $('#under').style.opacity = blend < 1 ? 1 : 0;
+  if (blend < 1) waiting.push(show($('#under'), frameAt(before.clip, before.clip.length)));
+  const at = cursorAt(clip, local), press = clip.clicks.findLast((c) => local >= c), tap = press === undefined ? 1 : clamp((local - press) / 420);
+  const visible = clip.clicks.length ? blend : 0;
+  $('#cursor').style.cssText = `opacity:${visible};transform:translate(${at.x * scale - 4}px, ${at.y * scale - 3}px) scale(${1 - .14 * (1 - tap)})`;
+  $('#ring').style.cssText = `opacity:${.6 * (1 - tap) * visible};transform:translate(${at.x * scale}px, ${at.y * scale}px) scale(${.3 + out(tap)})`;
+  await Promise.all(waiting);
+}
+window.stage = { setup, render };
+</script>

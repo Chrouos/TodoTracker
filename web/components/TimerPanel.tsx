@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@/lib/store';
 import { fmtHMS, fmtClock } from '@/lib/time';
 import { flattenTree, indentLabel } from '@/lib/tree';
+import { projectIdForTask } from '@/lib/entryRelations';
+import { useLiveField } from '@/lib/useLiveField';
 import AutoTextarea from '@/components/AutoTextarea';
 
 type Draft = { projectId: string; taskId: string; description: string };
@@ -14,39 +16,21 @@ export default function TimerPanel() {
   const [draft, setDraft] = useState<Draft>({ projectId: '', taskId: '', description: '' });
   const [elapsed, setElapsed] = useState(0);
 
-  // 計時中的即時紀錄：本地先收，500ms 後才寫回擴充
-  const [notes, setNotes] = useState('');
-  const [savedFlag, setSavedFlag] = useState('');
+  // 計時中的描述與工作紀錄：本地先收，停 500ms 才寫回擴充
+  const description = useLiveField(timer?.description ?? '', timer?.entryId,
+    (v) => act('patchTimer', { description: v }, { quiet: true }));
+  const notes = useLiveField(timer?.notes ?? '', timer?.entryId,
+    (v) => act('patchTimer', { notes: v }, { quiet: true }));
   const notesRef = useRef<HTMLTextAreaElement | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dirty = useRef(false);
-
-  // 換一筆計時（或從別的介面改動）時才吃遠端的值，避免打字被蓋掉
-  useEffect(() => {
-    if (!dirty.current) setNotes(timer?.notes ?? '');
-  }, [timer?.entryId, timer?.notes]);
-
-  const writeNotes = (v: string) => {
-    setNotes(v);
-    dirty.current = true;
-    setSavedFlag('…');
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      await act('patchTimer', { notes: v });
-      dirty.current = false;
-      setSavedFlag('已存');
-      setTimeout(() => setSavedFlag(''), 1200);
-    }, 500);
-  };
 
   const stamp = () => {
     const ta = notesRef.current;
     if (!ta) return;
     const at = ta.selectionStart;
-    const before = notes.slice(0, at);
+    const before = notes.value.slice(0, at);
     const prefix = before === '' || before.endsWith('\n') ? '' : '\n';
     const ins = `${prefix}${fmtClock(new Date().toISOString())} `;
-    writeNotes(before + ins + notes.slice(at));
+    notes.set(before + ins + notes.value.slice(at));
     requestAnimationFrame(() => {
       const el = notesRef.current;
       if (!el) return;
@@ -65,30 +49,38 @@ export default function TimerPanel() {
   }, [timer]);
 
   const live = timer
-    ? { projectId: timer.projectId ?? '', taskId: timer.taskId ?? '', description: timer.description }
+    ? { projectId: timer.projectId ?? '', taskId: timer.taskId ?? '', description: description.value }
     : draft;
 
   const patch = (p: Partial<Draft>) => {
-    if (timer) act('patchTimer', { ...p, ...(p.projectId !== undefined ? { taskId: null } : {}) });
+    if (timer) act('patchTimer', { ...p, ...(p.projectId !== undefined ? { projectId: p.projectId || null, taskId: null } : {}) });
     else setDraft((d) => ({ ...d, ...p, ...(p.projectId !== undefined ? { taskId: '' } : {}) }));
+  };
+
+  // 選了 Todo 就跟著它的專案走
+  const patchTask = (taskId: string) => {
+    const projectId = projectIdForTask(taskId, tasks, live.projectId);
+    if (timer) act('patchTimer', { taskId: taskId || null, projectId: projectId || null });
+    else setDraft((d) => ({ ...d, taskId, projectId }));
   };
 
   const toggle = async () => {
     if (timer) {
-      // 還沒送出去的字先落地，再停止
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      if (dirty.current) await act('patchTimer', { notes });
-      dirty.current = false;
+      // 還沒送出去的字先落地，再停止；沒存到就先不停
+      if (!(await description.flush()) || !(await notes.flush())) {
+        alert('最後打的字還沒存到，先不停止。請確認擴充已啟用後再按一次。');
+        return;
+      }
       await act('stopTimer');
-      setNotes('');
     } else {
-      await act('startTimer', {
+      const ok = await act('startTimer', {
         projectId: draft.projectId || null,
         taskId: draft.taskId || null,
         description: draft.description,
         notes: '',
         tagIds: [],
       });
+      if (ok) setDraft({ projectId: '', taskId: '', description: '' });
     }
   };
 
@@ -97,6 +89,13 @@ export default function TimerPanel() {
       (!live.projectId || t.projectId === live.projectId),
   );
 
+  // 正掛著的 Todo 就算已完成也要列出來，否則會顯示成「不綁」
+  const linked = tasks.find((t) => t.id === live.taskId);
+  if (linked && !openTasks.includes(linked)) openTasks.unshift(linked);
+  const shownProjects = flattenTree(projects, { includeArchived: false });
+  const archived = projects.find((p) => p.id === live.projectId && !shownProjects.some((x) => x.id === p.id));
+
+  // 離開輸入框就先存：接著可能會按「續計時」換成另一筆
   return (
     <section className="timer-panel">
       <div className="clock">{fmtHMS(elapsed)}</div>
@@ -105,35 +104,38 @@ export default function TimerPanel() {
         <input
           value={live.description}
           placeholder="在做什麼？"
-          onChange={(e) => patch({ description: e.target.value })}
+          onChange={(e) => (timer ? description.set(e.target.value) : patch({ description: e.target.value }))}
+          onBlur={description.flush}
         />
+        {timer && description.flag.startsWith('還沒') && <span className="flag">{description.flag}</span>}
         <div className="grid2">
           <select value={live.projectId} onChange={(e) => patch({ projectId: e.target.value })}>
             <option value="">— 未分類 —</option>
-            {flattenTree(projects, { includeArchived: false }).map((p) => (
+            {archived && <option value={archived.id}>{archived.name}（已封存）</option>}
+            {shownProjects.map((p) => (
               <option key={p.id} value={p.id}>{indentLabel(p.name, p.depth)}</option>
             ))}
           </select>
-          <select value={live.taskId} onChange={(e) => patch({ taskId: e.target.value })}>
+          <select value={live.taskId} onChange={(e) => patchTask(e.target.value)}>
             <option value="">— 不綁 todo —</option>
             {openTasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
           </select>
         </div>
 
         {timer && (
-          <div className="livelog">
+          <div className="livelog" onBlur={notes.flush}>
             <div className="livelog-head">
               工作紀錄
               <button className="btn-sm" onClick={stamp} title="插入現在時間">[時間]</button>
-              <span className="flag">{savedFlag}</span>
+              <span className="flag">{notes.flag}</span>
             </div>
             <AutoTextarea
               innerRef={notesRef}
-              value={notes}
+              value={notes.value}
               min={96}
               max={360}
               placeholder="隨時寫，停止計時時一起存進這筆"
-              onChange={writeNotes}
+              onChange={notes.set}
             />
           </div>
         )}

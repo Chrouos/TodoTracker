@@ -2,6 +2,13 @@ function localDayStart(date) {
   return new Date(`${date}T00:00:00`);
 }
 
+/** 用日曆日前進，日光節約時間切換那天不是 24 小時 */
+function nextDay(date) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + 1);
+  return next;
+}
+
 function dateKey(date) {
   const pad = (value) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -11,7 +18,7 @@ function datesBetween(start, end) {
   const first = localDayStart(dateKey(start));
   const last = localDayStart(dateKey(end));
   const dates = [];
-  for (let cursor = first; cursor <= last; cursor = new Date(cursor.getTime() + 864e5)) {
+  for (let cursor = first; cursor <= last; cursor = nextDay(cursor)) {
     dates.push(dateKey(cursor));
   }
   return dates;
@@ -93,9 +100,10 @@ function deriveDates(tasks, entries, now, durationSec) {
       .map((entry) => new Date(entry.startedAt))
       .filter(isValidDate)
       .sort((left, right) => left - right)[0];
-    const openedAt = new Date(task.openedAt || firstEntryStart);
+    let openedAt = new Date(task.openedAt || firstEntryStart);
     const endedAt = task.completedAt ? new Date(task.completedAt) : new Date(now);
     if (!isValidDate(openedAt) || !isValidDate(endedAt)) continue;
+    if (firstEntryStart < openedAt) openedAt = firstEntryStart; // 補登在開單之前的工時也要看得到
     if (!first || openedAt < first) first = openedAt;
     if (!last || endedAt > last) last = endedAt;
   }
@@ -103,7 +111,7 @@ function deriveDates(tasks, entries, now, durationSec) {
 }
 
 function calendarDays(start, end) {
-  return Math.floor((localDayStart(dateKey(end)) - localDayStart(dateKey(start))) / 864e5) + 1;
+  return Math.round((localDayStart(dateKey(end)) - localDayStart(dateKey(start))) / 864e5) + 1;
 }
 
 function workedDateKeys(entries) {
@@ -112,7 +120,7 @@ function workedDateKeys(entries) {
     const start = new Date(entry.startedAt);
     const end = new Date(entry.endedAt);
     if (!isValidDate(start) || !isValidDate(end) || end <= start) continue;
-    for (let cursor = localDayStart(dateKey(start)); cursor < end; cursor = new Date(cursor.getTime() + 864e5)) {
+    for (let cursor = localDayStart(dateKey(start)); cursor < end; cursor = nextDay(cursor)) {
       dates.add(dateKey(cursor));
     }
   }
@@ -150,7 +158,7 @@ export function buildTodoTrackerData({
   }
 
   const windowStart = localDayStart(safeDates[0]);
-  const windowEnd = new Date(localDayStart(safeDates[safeDates.length - 1]).getTime() + 864e5);
+  const windowEnd = nextDay(localDayStart(safeDates[safeDates.length - 1]));
   const items = tasks
     .filter((task) => task.status !== 'archived')
     .map((task) => {

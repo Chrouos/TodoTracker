@@ -25,18 +25,25 @@
   </nav>
 
   <section id="p-timer" hidden>
-    <div id="managementTimer" class="card timer-panel" aria-live="polite">
+    <div id="managementTimer" class="card timer-panel">
       <div class="timer-panel-head">
         <div>
           <div class="cap">目前計時</div>
           <div id="mgTimerClock" class="timer-clock num">00:00:00</div>
-          <div id="mgTimerStatus" class="cap">尚未開始</div>
+          <div id="mgTimerStatus" class="cap" role="status">尚未開始</div>
         </div>
         <button id="mgTimerToggle" type="button" class="btn-primary">開始計時</button>
       </div>
 
+      <div id="mgIdleBar" class="timer-idle" hidden>
+        <span class="mark">[!]</span>
+        <span id="mgIdleText" class="grow" role="status"></span>
+        <button id="mgIdleKeep" type="button" class="btn-sm" title="這段也算工作時間">保留</button>
+        <button id="mgIdleDrop" type="button" class="btn-sm btn-danger" title="離開前的工作存成一筆，計時從回來時接著跑">扣掉</button>
+      </div>
+
       <div class="grid4 timer-fields">
-        <label class="field" style="grid-column: span 2"><span>工作描述</span>
+        <label class="field"><span>工作描述</span>
           <input id="mgTimerDescription" placeholder="正在做什麼？" autocomplete="off" /></label>
         <label class="field"><span>專案</span><select id="mgTimerProject"></select></label>
         <label class="field"><span>Todo</span><select id="mgTimerTask"></select></label>
@@ -135,7 +142,7 @@
       </div>
     </form>
 
-    <!-- 編輯某個專案時才出現：目標／筆記時間軸 -->
+    <!-- 打開專案工作區時才出現：目標／筆記時間軸 -->
     <div id="pjNotesBox" class="card" hidden>
       <div class="row" style="margin-bottom:8px">
         <span class="h" id="pjNotesTitle">目標與筆記</span>
@@ -189,7 +196,7 @@
         </label>
         <label class="field"><span>提醒時間</span>
           <input id="tdDueTime" type="time" />
-          <span class="hint">到時間會發 Chrome 通知</span>
+          <span class="hint">到時間會發 Chrome 通知。沒選日期就當作今天。</span>
         </label>
         <label class="field"><span>開單時間</span>
           <input id="tdOpened" disabled />
@@ -213,8 +220,8 @@
     </form>
 
     <div class="toolbar">
-      <select id="tdFilter" style="width:260px"></select>
-      <select id="tdPriorityFilter" style="width:150px"></select>
+      <select id="tdFilter" aria-label="依專案篩選" style="width:260px"></select>
+      <select id="tdPriorityFilter" aria-label="依優先級篩選" style="width:150px"></select>
       <button id="tdToggleDone">[ ] 顯示已完成</button>
       <div class="grow"></div>
       <span class="cap" id="tdCount"></span>
@@ -243,7 +250,7 @@
         </label>
       </div>
 
-      <label class="field" style="margin-top:12px"><span>重複於</span>
+      <div class="field" role="group" aria-label="重複於" style="margin-top:12px"><span>重複於</span>
         <div class="dow" id="scDow">
           <button type="button" data-dow="1">一</button>
           <button type="button" data-dow="2">二</button>
@@ -256,7 +263,7 @@
           <button type="button" id="scWeekdays" class="btn-sm">平日</button>
           <button type="button" id="scEveryday" class="btn-sm">每天</button>
         </div>
-      </label>
+      </div>
 
       <div class="grid4" style="margin-top:12px">
         <label class="field"><span>優先度</span>
@@ -309,8 +316,8 @@
   <!-- ── 紀錄 ── -->
   <section id="p-entries" hidden>
     <div class="toolbar">
-      <input id="enSearch" placeholder="搜尋描述與工作紀錄…" style="width:260px" />
-      <select id="enFilter" style="width:240px"></select>
+      <input id="enSearch" aria-label="搜尋紀錄" placeholder="搜尋描述與工作紀錄…" style="width:260px" />
+      <select id="enFilter" aria-label="依專案篩選" style="width:240px"></select>
       <div class="seg" id="enRange">
         <button class="seg-btn range-quick active" data-erange="all">全部</button>
         <button class="seg-btn range-quick" data-erange="month">本月</button>
@@ -369,8 +376,10 @@
         <button id="backup">↓ 匯出備份 JSON</button>
         <button id="restoreBtn">↑ 匯入備份</button>
         <input id="restoreFile" type="file" accept="application/json" hidden />
+        <button id="seedDemo" class="btn-danger">載入展示資料</button>
         <button id="wipe" class="btn-danger">[x] 清空所有資料</button>
       </div>
+      <p class="cap demo-hint">「載入展示資料」會先清除目前的資料，再建立 3 個專案、6 個 Todo 與連續 5 天的工作紀錄。</p>
     </div>
   </section>
 </div>
@@ -392,7 +401,7 @@
     <label class="field"><span>工作紀錄</span>
       <textarea id="enNotes" placeholder="這段時間做了什麼？"></textarea></label>
     <div class="actions">
-      <button value="cancel">取消</button>
+      <button type="button" id="enCancel">取消</button>
       <button value="save" class="btn-primary">儲存</button>
     </div>
   </form>

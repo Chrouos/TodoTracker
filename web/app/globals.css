@@ -147,8 +147,8 @@ input::placeholder, textarea::placeholder { color: var(--text-ash); }
 select { appearance: none; cursor: pointer; }
 input[type="color"] { padding: 2px; cursor: pointer; }
 
-label.field { display: block; }
-label.field > span { display: block; font-size: 12px; color: var(--text-mute); margin-bottom: var(--xs); }
+.field { display: block; }
+label.field > span, div.field > span { display: block; font-size: 12px; color: var(--text-mute); margin-bottom: var(--xs); }
 label.field > span.hint {
   margin: var(--xs) 0 0; font-size: 11px; line-height: 1.6; color: var(--text-ash);
 }

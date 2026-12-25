@@ -28,7 +28,7 @@ assert.match(options, /projectIdForTask/, 'Entry Todo selection should synchroni
 assert.match(options, /enTask.*addEventListener\('change'/, 'Entry Todo selection should update the project selector');
 assert.match(options, /from ['"]\.\.\/lib\/report-range\.js['"]/, 'Report should import trend date bounds');
 assert.match(options, /trendDateBounds\(range, new Date\(\), S\.settings\.weekStartsOn\)/, 'Report should derive quick-range trend bounds');
-assert.match(options, /const trendEndExclusive = new Date\(lineTo\.getTime\(\) \+ 864e5\)/, 'Report should cap trend entries at the inclusive axis end');
+assert.match(options, /const trendEndExclusive = addDays\(lineTo, 1\)/, 'Report should cap trend entries at the inclusive axis end');
 assert.match(options, /const trendEntries = S\.entries\.filter/, 'Report should use bounded entries for the trend chart');
 assert.match(css, /\.project-trend-tooltip\s*\{[^}]*box-sizing:\s*border-box/s, 'Trend tooltip should include padding in its fixed height');
 assert.match(css, /\.project-trend-tooltip\s*\{[^}]*height:\s*\d+px/s, 'Trend tooltip should reserve a fixed height');
@@ -60,8 +60,8 @@ assert.match(options, /const scrollY = window\.scrollY/, 'Management timer shoul
 assert.match(options, /window\.scrollTo\(0, scrollY\)/, 'Management timer should restore scroll position after reload');
 assert.match(options, /name === 'timer'[\s\S]*growTimerNotes\(\)/,
   'Management timer should recalculate notes height when its tab becomes visible');
-assert.match(options, /if \(\$\('mgTimerNotes'\) !== document\.activeElement\) \$\('mgTimerNotes'\)\.value = current\.notes \|\| '';/,
-  'Management timer should clear notes after stopping when the draft is empty');
+assert.match(options, /if \(!timerNotes\.pending && \$\('mgTimerNotes'\)\.value !== \(current\.notes \|\| ''\)\)/,
+  'Pending notes must not be overwritten, and stored notes must refresh when nothing is pending');
 assert.match(css, /\.timer-complete input\[type="checkbox"\]/,
   'Management timer checkbox should have compact custom styling');
 assert.match(css, /\.timer-fields\s*\{[^}]*grid-template-columns:\s*2fr\s+1\.5fr\s+1\.5fr/s,

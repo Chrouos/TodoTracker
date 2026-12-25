@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import { FEATURES, featureDisabled } from '@/lib/features';
 import { supabaseFetch } from '@/lib/supabase-rest';
 
 export async function DELETE(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!FEATURES.workNoteImagesAndSharing) return featureDisabled();
   try {
     const { id } = await params;
     const found = await supabaseFetch(`/rest/v1/note_attachments?id=eq.${encodeURIComponent(id)}&select=storage_path`);

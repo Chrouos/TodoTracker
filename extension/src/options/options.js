@@ -1,11 +1,15 @@
 import * as db from '../lib/db.js';
 import {
-  fmtHM, fmtDate, fmtClock, startOfDay, startOfWeek, startOfMonth, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
-  dailyReviewData, calendarEntryTooltip, calendarReviewData, timelineData, toLocalInput, fromLocalInput,
+  addDays, fmtHM, fmtDate, fmtClock, startOfDay, startOfWeek, startOfMonth, localDateRange, activeRange, rangeControlState, currentWeekDateRange, dailySeries,
+  dailyReviewData, calendarEntryTooltip, calendarReviewData, toLocalInput, fromLocalInput,
 } from '../lib/time.js';
-import { timelineSVG, stackedAreaSVG, heatmapSVG } from '../lib/charts.js';
+import { stackedAreaSVG, heatmapSVG } from '../lib/charts.js';
 import { initCollapse } from '../lib/collapse.js';
-import { childrenOf, flattenTree, rollup, pathOf, indentLabel } from '../lib/tree.js';
+import {
+  childrenOf, descendantIds, flattenTree, rollup, pathOf, indentLabel, projectScope,
+} from '../lib/tree.js';
+import { autosave, saveNotes, stashNotes } from '../lib/autosave.js';
+import { idlePeriods, idleSeconds } from '../lib/idle.js';
 import { buildSummary, copyToClipboard } from '../lib/summary.js';
 import { autoGrow } from '../lib/autogrow.js';
 import { taskMetrics, entriesForTask, todoHealth, dueLabel, leadLabel, stampLabel } from '../lib/tasks.js';
@@ -93,17 +97,19 @@ const customReturnRange = { report: 'week', entries: 'all' };
 let reviewMode = 'list';
 let reviewGroups = [];
 let timerTicker = null;
-let timerNotesSaveTimer = null;
 let timerCompleteChoice = false;
+let timerCompleteFor = '';   // 這個勾選是給哪一筆計時、哪個 Todo 的
 let timerDraft = { description: '', projectId: '', taskId: '', tagIds: [], notes: '' };
 let timerNotesPreviewOpen = false;
 
+let staleTimer = null;
 async function load() {
   const [projects, tags, tasks, entries, schedules, timer, settings] = await Promise.all([
     db.listProjects({ includeArchived: true }), db.listTags(),
     db.listTasks(), db.listEntries(), db.listSchedules(), db.getTimer(), db.getSettings(),
   ]);
   S = { projects, tags, tasks, entries, schedules, timer, settings };
+  clearTimeout(staleTimer);
   renderAll();
 }
 
@@ -193,6 +199,10 @@ function applyCustomRange(source) {
 function renderAll() {
   renderTimer(); renderReport(); renderProjects(); renderTodos(); renderSchedules();
   renderTags(); renderEntries(); renderSettings();
+  if (!workspaceProjectId) return;
+  if (!S.projects.some((p) => p.id === workspaceProjectId)) closeProjectWorkspace();
+  // 正在寫筆記時不重繪，字或游標會不見
+  else if (!noteEditingId && document.activeElement !== $('pjNoteDraft')) renderProjectWorkspace(workspaceProjectId);
 }
 
 function timerClock(totalSeconds) {
@@ -248,12 +258,16 @@ function renderTimer() {
   panel.classList.toggle('is-running', Boolean(timer));
   $('mgTimerStatus').textContent = timer ? '計時中' : '尚未開始';
   $('mgTimerToggle').textContent = timer ? '停止並儲存' : '開始計時';
-  $('mgTimerDescription').value = current.description || '';
-  if ($('mgTimerNotes') !== document.activeElement) $('mgTimerNotes').value = current.notes || '';
+  if ($('mgTimerDescription') !== document.activeElement) $('mgTimerDescription').value = current.description || '';
+  // 沒有待存的字才更新；就算游標在裡面也要更新，否則 popup 寫的內容會被這裡的舊字蓋掉
+  if (!timerNotes.pending && $('mgTimerNotes').value !== (current.notes || '')) $('mgTimerNotes').value = current.notes || '';
 
   project.innerHTML = '<option value="">— 未分類 —</option>' +
     flattenTree(S.projects, { includeArchived: false })
       .map((p) => `<option value="${p.id}">${esc(p.depth ? `${'› '.repeat(p.depth)}${p.name}` : p.name)}</option>`).join('');
+  // 正在用的專案就算封存了也要列出來，否則會存成未分類
+  const archived = projectId && S.projects.find((p) => p.id === projectId);
+  if (archived && ![...project.options].some((o) => o.value === projectId)) project.add(new Option(`${archived.name}（已封存）`, projectId));
   project.value = projectId;
 
   const tasks = S.tasks
@@ -271,6 +285,14 @@ function renderTimer() {
         data-mg-timer-tag="${tag.id}">${esc(tag.name)}</button>`).join('')
     : '<span class="cap">尚未建立標籤</span>';
 
+  const idle = idleSeconds(timer);
+  $('mgIdleBar').hidden = idle < 60;
+  if (idle >= 60) {
+    $('mgIdleText').textContent = `離開了 ${fmtHM(idle)}（${fmtClock(idlePeriods(timer).at(-1).since)} 起），這段要算進工時嗎？`;
+  }
+
+  const completeFor = `${timer?.entryId}:${timer?.taskId}`;
+  if (completeFor !== timerCompleteFor) { timerCompleteFor = completeFor; timerCompleteChoice = false; }
   $('mgTimerCompleteRow').hidden = !timer?.taskId;
   $('mgTimerComplete').checked = Boolean(timer && timerCompleteChoice);
   if (!timer) {
@@ -284,6 +306,7 @@ function renderTimer() {
 }
 
 async function patchManagementTimer(patch) {
+  await timerNotes.flush(); // 之後會重繪，還沒存的字先落地
   if (S.timer) {
     S.timer = await db.patchTimer(patch);
   } else {
@@ -291,17 +314,12 @@ async function patchManagementTimer(patch) {
   }
 }
 
-async function flushManagementTimerNotes() {
-  clearTimeout(timerNotesSaveTimer);
-  const notes = $('mgTimerNotes').value;
-  if (!S.timer) {
-    timerDraft.notes = notes;
-    return;
-  }
-  S.timer = await db.patchTimer({ notes });
+const timerNotes = autosave(() => $('mgTimerNotes').value, async (notes, id) => {
+  await saveNotes(id, notes);
+  if (S.timer?.entryId === id) S.timer = { ...S.timer, notes };
   $('mgTimerSaved').textContent = '已保存';
   setTimeout(() => { $('mgTimerSaved').textContent = ''; }, 1200);
-}
+}, stashNotes);
 
 async function reloadTimerViewPreservingScroll() {
   const scrollY = window.scrollY;
@@ -317,8 +335,22 @@ $('mgTimerProject').addEventListener('change', async (event) => {
   renderTimer();
 });
 $('mgTimerTask').addEventListener('change', async (event) => {
-  await patchManagementTimer({ taskId: event.target.value || null });
+  const current = S.timer || timerDraft;
+  await patchManagementTimer({
+    taskId: event.target.value || null,
+    projectId: projectIdForTask(event.target.value, S.tasks, current.projectId) || null,
+  });
   renderTimer();
+});
+$('mgIdleKeep').addEventListener('click', async () => {
+  await timerNotes.flush();
+  S.timer = await db.patchTimer({ idlePeriods: [], idleSince: null });
+  renderTimer();
+});
+$('mgIdleDrop').addEventListener('click', async () => {
+  await timerNotes.flush();
+  await db.discardIdle();
+  await reloadTimerViewPreservingScroll();
 });
 $('mgTimerTags').addEventListener('click', async (event) => {
   const id = event.target.closest('[data-mg-timer-tag]')?.dataset.mgTimerTag;
@@ -335,8 +367,7 @@ $('mgTimerNotes').addEventListener('input', () => {
     return;
   }
   $('mgTimerSaved').textContent = '儲存中…';
-  clearTimeout(timerNotesSaveTimer);
-  timerNotesSaveTimer = setTimeout(() => flushManagementTimerNotes(), 500);
+  timerNotes.touch(S.timer.entryId);
 });
 $('mgTimerNotesPreviewToggle').addEventListener('click', () => {
   setTimerNotesPreviewOpen(!timerNotesPreviewOpen);
@@ -346,7 +377,7 @@ $('mgTimerComplete').addEventListener('change', (event) => {
 });
 $('mgTimerToggle').addEventListener('click', async () => {
   if (S.timer) {
-    await flushManagementTimerNotes();
+    await timerNotes.flush();
     await db.stopTimer(null, 0, { completeTask: timerCompleteChoice });
     timerCompleteChoice = false;
     timerDraft = { description: '', projectId: '', taskId: '', tagIds: [], notes: '' };
@@ -358,7 +389,8 @@ $('mgTimerToggle').addEventListener('click', async () => {
       tagIds: [...(timerDraft.tagIds || [])],
       notes: $('mgTimerNotes').value,
     });
-    timerDraft = { ...timerDraft, ...started };
+    S.timer = started;
+    timerDraft = { description: '', projectId: '', taskId: '', tagIds: [], notes: '' };
   }
   await reloadTimerViewPreservingScroll();
 });
@@ -454,9 +486,9 @@ function renderReport() {
     : quickBounds?.from
       ?? (range === 'month' ? startOfMonth() : new Date(today.getTime() - 29 * 864e5));
   const lineTo = customBounds
-    ? new Date(customBounds.to.getTime() - 864e5)
+    ? addDays(customBounds.to, -1)
     : quickBounds?.to ?? new Date();
-  const trendEndExclusive = new Date(lineTo.getTime() + 864e5);
+  const trendEndExclusive = addDays(lineTo, 1);
   const trendEntries = S.entries.filter((e) => e.endedAt && !e.deletedAt
     && new Date(e.startedAt) >= lineFrom
     && new Date(e.startedAt) < trendEndExclusive);
@@ -468,29 +500,15 @@ function renderReport() {
   const trendDates = series.map((day) => day.date);
   renderProjectTrend(trendEntries, trendDates, trackerEntries);
 
-  // 時間軸：太多天會擠爆，最多顯示最近 14 天
-  const tlDates = series.map((d) => d.date).slice(customBounds ? 0 : -14);
+  // 每日回顧：太多天會很長，最多顯示最近 14 天
+  // 今日的趨勢圖會往前多畫幾天當對照，但這裡只有今天的紀錄，不能把前幾天列成「沒有紀錄」
+  const tlDates = range === 'today' && !customBounds ? [fmtDate(new Date())] : series.map((d) => d.date).slice(customBounds ? 0 : -14);
   const reviewDates = range === 'week' && !customBounds
     ? dailySeries([], lineFrom, new Date(lineFrom.getTime() + 6 * 864e5), () => 0).map((d) => d.date)
     : tlDates;
-  $('reviewLabel').textContent = tlDates.length
-    ? `· ${tlDates[0]} ～ ${tlDates[tlDates.length - 1]}`
-    : '';
   $('reviewLabel').textContent = reviewDates.length
     ? `· ${reviewDates[0]} ～ ${reviewDates[reviewDates.length - 1]}`
     : '';
-  if ($('timeline')) { const tl = timelineData(
-    customBounds ? rows : S.entries.filter((e) => e.endedAt && !e.deletedAt),
-    tlDates,
-  );
-  $('timeline').innerHTML = timelineSVG(tl, (e) => {
-    const p = S.projects.find((x) => x.id === e.projectId);
-    return {
-      color: p ? p.color : '#9a9898',
-      label: e.description || (p ? p.name : '未分類'),
-    };
-  });
-  }
   $('dailyReview').innerHTML = renderDailyReview(dailyReviewData(rows, reviewDates));
   initializeMarkdownPreviews($('dailyReview'));
 }
@@ -550,32 +568,6 @@ function renderReviewCalendar(groups) {
     <div class="review-calendar-corner"></div>${dayHeaders}
     <div class="review-calendar-axis">${labels.join('')}</div>${dayBodies}
   </div>`;
-}
-
-function renderReviewCalendarLegacy(groups) {
-  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-  const safeColor = (color) => /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9a9898';
-  return `<div class="review-calendar" style="--review-days:${groups.length}">${groups.map((group) => {
-    const day = new Date(`${group.date}T00:00:00`);
-    const total = group.entries.reduce((sum, entry) => sum + db.durationSec(entry), 0);
-    const items = group.entries.length
-      ? group.entries.map((entry) => {
-        const project = S.projects.find((item) => item.id === entry.projectId);
-        const task = S.tasks.find((item) => item.id === entry.taskId);
-        const title = entry.description || task?.title || '未命名工作';
-        return `<div class="review-calendar-entry" style="--project-color:${safeColor(project?.color)}">
-          <div class="review-calendar-time num">${fmtClock(entry.startedAt)}–${fmtClock(entry.endedAt)}</div>
-          <div class="review-calendar-title">${esc(project?.name || '一般工作')}</div>
-          <div class="review-calendar-duration num">${fmtHM(db.durationSec(entry))}</div>
-        </div>`;
-      }).join('')
-      : '<div class="review-calendar-empty">—</div>';
-    return `<article class="review-calendar-day">
-      <header><strong>${esc(group.date.slice(5))}</strong><span>週${weekdays[day.getDay()]}</span></header>
-      <div class="review-calendar-total num">${fmtHM(total)}</div>
-      <div class="review-calendar-list">${items}</div>
-    </article>`;
-  }).join('')}</div>`;
 }
 
 function renderReviewList(groups) {
@@ -922,6 +914,16 @@ function repositionTodoTrackerTooltip() {
   if (todoTrackerHoveredTarget?.isConnected) showTodoTrackerTooltip(todoTrackerHoveredTarget);
 }
 
+/** 重繪會換掉整塊 DOM，記下焦點在哪顆按鈕，鍵盤使用者才不會被丟回頁首 */
+function trackerFocusKey(mount) {
+  const el = document.activeElement;
+  if (!mount.contains(el)) return null;
+  if (el.tagName === 'SUMMARY') return `[data-todo-tracker-collapse="${CSS.escape(el.parentNode.dataset.todoTrackerCollapse)}"] > summary`;
+  const names = ['data-todo-tracker-shift', 'data-todo-tracker-today', 'data-todo-tracker-filter', 'data-todo-tracker-id', 'data-todo-tracker-date']
+    .filter((name) => el.hasAttribute(name));
+  return names.length ? names.map((name) => `[${name}="${CSS.escape(el.getAttribute(name))}"]`).join('') : null;
+}
+
 function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
   const mount = $('todoTracker');
   if (!mount) return;
@@ -1007,8 +1009,9 @@ function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
   }).join('');
   const rowMarkup = rows || '<div class="todo-tracker-filter-empty">這個篩選沒有符合的 Todo</div>';
 
+  const focusKey = trackerFocusKey(mount);
   mount.innerHTML = `<div class="todo-tracker" style="--todo-tracker-days:${visibleDates.length}">
-    <div class="todo-tracker-toolbar"><strong>Todo Tracker</strong><span class="todo-tracker-summary">今日結案 ${data.completedTodayCount} 個</span><span class="todo-tracker-range" data-todo-tracker-range>${esc(todoTrackerRangeLabel(visibleDates[0], visibleDates[visibleDates.length - 1]))}</span>${filterControl}<span class="todo-tracker-nav"><button type="button" class="btn-sm" data-todo-tracker-shift="-1" title="前一天" aria-label="前一天">←1天</button><button type="button" class="btn-sm" data-todo-tracker-shift="-7" title="前一週" aria-label="前一週">←1週</button><button type="button" class="btn-sm" data-todo-tracker-today>今天</button><button type="button" class="btn-sm" data-todo-tracker-shift="7" title="後一週" aria-label="後一週">1週→</button><button type="button" class="btn-sm" data-todo-tracker-shift="1" title="後一天" aria-label="後一天">1天→</button></span></div>
+    <div class="todo-tracker-toolbar"><strong>Todo Tracker</strong><span class="todo-tracker-summary">今日結案 ${data.completedTodayCount} 個</span><span class="todo-tracker-range" data-todo-tracker-range>${esc(todoTrackerRangeLabel(visibleDates[0], visibleDates[visibleDates.length - 1]))}</span>${filterControl}<span class="todo-tracker-nav"><button type="button" class="btn-sm" data-todo-tracker-shift="-7" title="前一週" aria-label="前一週">←1週</button><button type="button" class="btn-sm" data-todo-tracker-shift="-1" title="前一天" aria-label="前一天">←1天</button><button type="button" class="btn-sm" data-todo-tracker-today>今天</button><button type="button" class="btn-sm" data-todo-tracker-shift="1" title="後一天" aria-label="後一天">1天→</button><button type="button" class="btn-sm" data-todo-tracker-shift="7" title="後一週" aria-label="後一週">1週→</button></span></div>
     <div class="todo-tracker-axis"><span></span><div>${dateHeaders}</div></div>
     <div class="todo-tracker-rows">${rowMarkup}</div>
   </div><div id="todoTrackerHoverTooltip" class="todo-tracker-tooltip" role="tooltip" hidden></div>
@@ -1020,6 +1023,7 @@ function renderTodoTracker(entries, dates, { restartTimer = true } = {}) {
       else todoTrackerCollapsedIds.add(id);
     });
   });
+  if (focusKey) mount.querySelector(focusKey)?.focus({ preventScroll: true });
   renderTodoTrackerDetail();
   if (restartTimer) startTodoTrackerRefresh();
 }
@@ -1052,6 +1056,9 @@ function renderProjectTrend(entries, dates, trackerEntries = entries) {
     <div id="todoTrackerDetail" hidden></div>
   </div>`;
   wrapReportChartContent();
+  // 聚焦的專案已經刪掉或這段區間沒有它，就取消聚焦，否則整張圖都是淡的
+  if (highlightProjectId && ![...document.querySelectorAll('#byProject [data-project-id]')]
+    .some((element) => sameTrendProject(element.dataset.projectId, highlightProjectId))) highlightProjectId = null;
   applyTrendHighlight();
   setTrendHover(null);
   renderTrendDetails(highlightProjectId);
@@ -1171,7 +1178,7 @@ function renderProjects() {
   // 上層專案下拉：編輯中的專案與它的後代要排除，否則會形成迴圈
   const editing = $('pjId').value;
   const excluded = editing
-    ? new Set([editing, ...descendantSet(editing)])
+    ? new Set([editing, ...descendantIds(S.projects, editing)])
     : new Set();
   const keepParent = $('pjParent').value;
   $('pjParent').innerHTML = '<option value="">— 最上層 —</option>' +
@@ -1214,7 +1221,7 @@ let noteEditingId = null;   // 正在編輯的那則
 let workspaceProjectId = null;
 
 function renderProjectNotes() {
-  const pid = workspaceProjectId || $('pjId').value;
+  const pid = workspaceProjectId;
   const box = $('pjNotesBox');
   if (!pid) { box.hidden = true; return; }
 
@@ -1225,6 +1232,9 @@ function renderProjectNotes() {
   const notes = [...(p.notes || [])].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   $('pjNotesTitle').textContent = `「${p.name}」的目標與筆記${notes.length ? `（${notes.length}）` : ''}`;
 
+  // 新增或刪除別則筆記時，正在編輯的那則不能退回舊內容
+  const typing = $('pjNoteList').querySelector('[data-note-input]');
+  const draft = typing?.dataset.noteInput === noteEditingId ? typing.value : null;
   $('pjNoteList').innerHTML = notes.length
     ? notes.map((n) => {
         const editing = noteEditingId === n.id;
@@ -1242,7 +1252,7 @@ function renderProjectNotes() {
                  </span>`}
           </div>
           ${editing
-            ? `<textarea data-note-input="${n.id}">${esc(n.text)}</textarea>`
+            ? `<textarea data-note-input="${n.id}">${esc(draft ?? n.text)}</textarea>`
             : `<div class="note-body">${renderMarkdownPreview(n.text)}</div>`}
         </div>`;
       }).join('')
@@ -1255,7 +1265,7 @@ function renderProjectNotes() {
 }
 
 $('pjNoteAdd').addEventListener('click', async () => {
-  const pid = workspaceProjectId || $('pjId').value;
+  const pid = workspaceProjectId;
   const text = $('pjNoteDraft').value;
   if (!pid || !text.trim()) return;
   await db.addProjectNote(pid, text);
@@ -1270,7 +1280,7 @@ $('pjNoteDraft').addEventListener('keydown', (e) => {
 });
 
 $('pjNoteList').addEventListener('click', async (e) => {
-  const pid = workspaceProjectId || $('pjId').value;
+  const pid = workspaceProjectId;
   const ed = e.target.closest('[data-note-edit]')?.dataset.noteEdit;
   const save = e.target.closest('[data-note-save]')?.dataset.noteSave;
   const del = e.target.closest('[data-note-del]')?.dataset.noteDel;
@@ -1301,12 +1311,13 @@ function renderProjectWorkspace(id) {
   const project = S.projects.find((item) => item.id === id);
   if (!project) return;
   const notesBox = $('pjNotesBox');
+  if (workspaceProjectId !== id) noteEditingId = null;
   workspaceProjectId = id;
-  const ids = new Set([id, ...descendantSet(id)]);
+  const ids = projectScope(S.projects, id);
   const tasks = S.tasks.filter((task) => task.projectId && ids.has(task.projectId));
   const taskIds = new Set(tasks.map((task) => task.id));
   const entries = S.entries
-    .filter((entry) => !entry.deletedAt && ((entry.projectId && ids.has(entry.projectId)) || (entry.taskId && taskIds.has(entry.taskId))))
+    .filter((entry) => !entry.deletedAt && (entry.projectId ? ids.has(entry.projectId) : taskIds.has(entry.taskId)))
     .filter((entry) => entry.endedAt)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const seconds = entries.reduce((sum, entry) => sum + db.durationSec(entry), 0);
@@ -1353,8 +1364,10 @@ function renderProjectWorkspace(id) {
 document.getElementById('projList').addEventListener('click', (event) => {
   const row = event.target.closest('[data-workspace-p]');
   const open = event.target.closest('[data-open-workspace]')?.dataset.openWorkspace;
-  if (open) renderProjectWorkspace(open);
-  else if (row && !event.target.closest('button')) renderProjectWorkspace(row.dataset.workspaceP);
+  const id = open || (row && !event.target.closest('button') ? row.dataset.workspaceP : null);
+  if (!id) return;
+  renderProjectWorkspace(id);
+  $('projectWorkspace').scrollIntoView({ block: 'start' }); // 工作區在清單下面，不捲過去會以為沒反應
 });
 document.getElementById('projectWorkspace').addEventListener('click', (event) => {
   const toggle = event.target.closest('[data-workspace-toggle]');
@@ -1364,26 +1377,19 @@ document.getElementById('projectWorkspace').addEventListener('click', (event) =>
     toggle.textContent = section.classList.contains('is-collapsed') ? '[+]' : '[−]';
     return;
   }
-  if (event.target.closest('[data-close-workspace]')) {
-    document.getElementById('projectWorkspace').hidden = true;
-    $('pjNotesBox').hidden = true;
-    workspaceProjectId = null;
-  }
+  if (event.target.closest('[data-close-workspace]')) closeProjectWorkspace();
 });
 
-function descendantSet(id) {
-  const out = new Set();
-  const walk = (pid) => {
-    for (const c of S.projects) {
-      if ((c.parentId || null) === pid && !out.has(c.id)) { out.add(c.id); walk(c.id); }
-    }
-  };
-  walk(id);
-  return out;
+function closeProjectWorkspace() {
+  $('projectWorkspace').hidden = true;
+  $('pjNotesBox').hidden = true;
+  workspaceProjectId = null;
+  noteEditingId = null;
 }
 
 $('projForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!$('pjName').value.trim()) { alert('請輸入專案名稱'); return; }
   try {
     await db.upsertProject({
       id: $('pjId').value || undefined,
@@ -1402,10 +1408,7 @@ $('projForm').addEventListener('submit', async (e) => {
 function resetProjForm() {
   $('pjId').value = ''; $('pjName').value = ''; $('pjColor').value = '#201d1d';
   $('pjParent').value = ''; $('pjCancel').hidden = true;
-  noteEditingId = null;
-  workspaceProjectId = null;
   renderProjects();
-  renderProjectNotes();
 }
 $('pjCancel').addEventListener('click', resetProjForm);
 
@@ -1417,9 +1420,6 @@ $('projList').addEventListener('click', async (e) => {
     $('pjCancel').hidden = false;
     renderProjects();                      // 重建下拉，排除自己與後代
     $('pjParent').value = p.parentId || '';
-    noteEditingId = null;
-    workspaceProjectId = null;
-    $('pjNotesBox').hidden = true;
     $('pjName').focus();
   } else if (ar) {
     const p = S.projects.find((x) => x.id === ar);
@@ -1428,6 +1428,8 @@ $('projList').addEventListener('click', async (e) => {
   } else if (dl) {
     if (!confirm('刪除專案？既有紀錄會保留但變成「未分類」，該專案的 todo 會一併刪除。')) return;
     await db.deleteProject(dl);
+    if (workspaceProjectId === dl) closeProjectWorkspace();
+    if ($('pjId').value === dl) resetProjForm();
     await load();
   }
 });
@@ -1488,7 +1490,7 @@ function renderTodos() {
     .map((task) => `<option value="${task.id}">${esc(task.title)}</option>`).join('');
   $('tdParent').value = keepParent;
 
-  const keepF = $('tdFilter').value;
+  const keepF = S.projects.some((p) => p.id === $('tdFilter').value) ? $('tdFilter').value : '';
   $('tdFilter').innerHTML = opts('— 全部專案 —');
   $('tdFilter').value = keepF;
 
@@ -1503,7 +1505,7 @@ function renderTodos() {
   $('tdToggleDone').textContent = showDone ? '[x] 顯示已完成' : '[ ] 顯示已完成';
 
   // 選了父專案時，子專案的 todo 也一起列出來
-  const scope = keepF ? new Set([keepF, ...descendantSet(keepF)]) : null;
+  const scope = projectScope(S.projects, keepF);
 
   const list = filterTasks(S.tasks, {
     projectScope: scope,
@@ -1585,32 +1587,40 @@ function renderTodos() {
   initializeMarkdownPreviews($('todoList'));
 }
 
+let openedStatus = 'todo'; // 打開編輯時的狀態
 function resetTodoForm() {
   $('tdId').value = ''; $('tdTitle').value = ''; $('tdNotes').value = '';
   $('tdParent').value = '';
-  $('tdStatus').value = 'todo'; $('tdPriority').value = 'normal'; $('tdDue').value = ''; $('tdDueTime').value = '';
+  $('tdStatus').value = openedStatus = 'todo'; $('tdPriority').value = 'normal'; $('tdDue').value = ''; $('tdDueTime').value = '';
   $('tdOpened').value = '建立後自動記錄';
   $('tdDone').value = '—';
   $('tdWorked').value = '—';
   $('tdCancel').hidden = true;
+  renderTodos(); // 父任務的選項跟著編輯對象變
 }
 
 $('todoForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!$('tdTitle').value.trim()) return;
   const old = S.tasks.find((t) => t.id === $('tdId').value);
-  await db.upsertTask({
-    ...(old || {}),
-    id: $('tdId').value || undefined,
-    title: $('tdTitle').value,
-    projectId: $('tdProject').value || null,
-    parentId: $('tdParent').value || null,
-    status: $('tdStatus').value,
-    priority: $('tdPriority').value,
-    dueDate: $('tdDue').value || null,   // 開單／結案時間由 db.js 自己維護
-    dueTime: $('tdDueTime').value || null,
-    notes: $('tdNotes').value,
-  });
+  try {
+    await db.upsertTask({
+      ...(old || {}),
+      id: $('tdId').value || undefined,
+      title: $('tdTitle').value,
+      projectId: $('tdProject').value || null,
+      parentId: $('tdParent').value || null,
+      // 沒動過狀態就用最新的：編輯期間可能已經在清單或 popup 結案了
+      status: $('tdStatus').value === openedStatus ? old?.status ?? openedStatus : $('tdStatus').value,
+      priority: $('tdPriority').value,
+      dueDate: $('tdDue').value || null,   // 開單／結案時間由 db.js 自己維護
+      dueTime: $('tdDueTime').value || null,
+      notes: $('tdNotes').value,
+    });
+  } catch (err) {
+    alert(err.message);
+    return;
+  }
   resetTodoForm();
   await load();
 });
@@ -1633,6 +1643,7 @@ $('todoList').addEventListener('click', async (e) => {
     await db.upsertTask({ ...t, status: t.status === 'done' ? 'todo' : 'done' });
   } else if (run) {
     const t = S.tasks.find((x) => x.id === run);
+    await timerNotes.flush();
     await db.startTimer({ projectId: t.projectId, taskId: t.id, description: t.title });
   } else if (addSubtask) {
     const parent = S.tasks.find((x) => x.id === addSubtask);
@@ -1647,8 +1658,10 @@ $('todoList').addEventListener('click', async (e) => {
   } else if (ed) {
     const t = S.tasks.find((x) => x.id === ed);
     $('tdId').value = t.id; $('tdTitle').value = t.title;
+    renderTodos(); // 先把自己和子任務從父任務選項拿掉
     $('tdProject').value = t.projectId || '';
     $('tdParent').value = t.parentId || '';
+    openedStatus = t.status;
     $('tdStatus').value = t.status; $('tdNotes').value = t.notes || '';
     $('tdPriority').value = normalizePriority(t.priority);
     $('tdDue').value = t.dueDate || '';
@@ -1663,6 +1676,7 @@ $('todoList').addEventListener('click', async (e) => {
   } else if (del) {
     if (!confirm('刪除這個 todo？綁在它上面的時間紀錄會保留，只是解除關聯。')) return;
     await db.deleteTask(del);
+    if ($('tdId').value === del) resetTodoForm();
   } else return;
 
   await load();
@@ -1675,7 +1689,9 @@ let scDays = new Set([1, 2, 3, 4, 5]);   // 預設平日
 
 function paintDow() {
   $('scDow').querySelectorAll('[data-dow]').forEach((b) => {
-    b.classList.toggle('on', scDays.has(Number(b.dataset.dow)));
+    const on = scDays.has(Number(b.dataset.dow));
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
   });
 }
 
@@ -1685,6 +1701,12 @@ function dowLabel(days) {
   if (s.join() === '1,2,3,4,5') return '每個平日';
   if (s.join() === '0,6') return '每個週末';
   return s.map((d) => DOW_NAME[d]).join('、');
+}
+
+/** 提醒是從截止時間往前算的，沒有截止時間就不會提醒 */
+function remindLabel({ dueTime, remindMinutes }) {
+  if (!dueTime || remindMinutes === null || remindMinutes === undefined) return null;
+  return remindMinutes ? `提前 ${remindMinutes} 分提醒` : '準時提醒';
 }
 
 function renderSchedules() {
@@ -1703,7 +1725,7 @@ function renderSchedules() {
           dowLabel(s.weekdays),
           `${s.createTime} 開單`,
           s.dueTime ? `${s.dueTime} 截止` : null,
-          s.remindMinutes ? `提前 ${s.remindMinutes} 分提醒` : null,
+          remindLabel(s),
         ].filter(Boolean).join(' · ');
         return `<div class="row-item${s.enabled ? '' : ' done'}">
           <button class="btn-sm btn-ghost" data-sc-toggle="${s.id}" style="width:34px"
@@ -1729,6 +1751,7 @@ function renderSchedules() {
 
 function resetSchForm() {
   $('scId').value = ''; $('scTitle').value = ''; $('scNotes').value = '';
+  $('scProject').value = '';
   $('scPriority').value = 'normal';
   $('scCreate').value = '09:00'; $('scDue').value = ''; $('scRemind').value = '';
   $('scEnabled').value = '1'; $('scCancel').hidden = true;
@@ -1752,6 +1775,7 @@ $('schForm').addEventListener('submit', async (e) => {
   if (!$('scTitle').value.trim()) return;
   if (!scDays.size) { alert('至少要選一天'); return; }
   const remind = $('scRemind').value;
+  if (remind !== '' && !$('scDue').value) { alert('提醒會從截止時間往前算，請先填「當天截止時間」'); return; }
   await db.upsertSchedule({
     id: $('scId').value || undefined,
     title: $('scTitle').value,
@@ -1771,8 +1795,8 @@ $('schForm').addEventListener('submit', async (e) => {
 $('scCancel').addEventListener('click', resetSchForm);
 
 $('scRunNow').addEventListener('click', async (e) => {
+  const btn = e.currentTarget; // await 之後 currentTarget 會變成 null
   const created = await db.runDueSchedules();
-  const btn = e.currentTarget;
   btn.textContent = created.length ? `已新增 ${created.length} 張` : '目前沒有到點的';
   setTimeout(() => { btn.textContent = '立刻檢查一次'; }, 1800);
   await load();
@@ -1821,32 +1845,38 @@ function renderTags() {
 }
 $('tagForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!$('tgName').value.trim()) { alert('請輸入標籤名稱'); return; }
   await db.upsertTag({ name: $('tgName').value, color: $('tgColor').value });
   $('tgName').value = '';
   await load();
 });
 $('tagList').addEventListener('click', async (e) => {
   const id = e.target.dataset.delT;
-  if (id) { await db.deleteTag(id); await load(); }
+  if (!id || !confirm('刪除這個標籤？紀錄會保留，只是拿掉標籤。')) return;
+  await db.deleteTag(id);
+  await load();
 });
 
 /* ---------------- 紀錄 ---------------- */
 /* 紀錄分頁的篩選狀態 */
-const enUI = { q: '', projectId: '', range: 'all', limit: 50, expanded: new Set(), allOpen: false };
+const enUI = { q: '', projectId: '', range: 'all', limit: 50, allOpen: false };
 
-/** 套用搜尋 / 專案 / 區間之後的紀錄，新的在前 */
-function filteredEntries() {
+/** 紀錄分頁目前的區間；null 代表不限 */
+function entriesBounds() {
   const customBounds = enUI.range === 'custom' ? localDateRange(customRange.from, customRange.to) : null;
   const from = customBounds?.from || (enUI.range === 'today' ? startOfDay()
     : enUI.range === 'week' ? startOfWeek(new Date(), S.settings.weekStartsOn)
       : enUI.range === 'month' ? startOfMonth()
         : null);
-  const to = customBounds?.to || null;
+  return { from, to: customBounds?.to || null };
+}
+
+/** 套用搜尋 / 專案 / 區間之後的紀錄，新的在前 */
+function filteredEntries() {
+  const { from, to } = entriesBounds();
 
   // 選了父專案時，子專案的紀錄也一起算進來
-  const scope = enUI.projectId
-    ? new Set([enUI.projectId, ...descendantSet(enUI.projectId)])
-    : null;
+  const scope = projectScope(S.projects, enUI.projectId);
 
   const kw = enUI.q.trim().toLowerCase();
 
@@ -1860,12 +1890,12 @@ function filteredEntries() {
 }
 
 function renderEntries() {
-  // 專案下拉
-  const keep = $('enFilter').value;
+  // 篩選的專案已經刪掉時回到全部，否則會像紀錄全部不見了
+  if (!S.projects.some((p) => p.id === enUI.projectId)) enUI.projectId = '';
   $('enFilter').innerHTML = '<option value="">— 全部專案 —</option>' +
     flattenTree(S.projects).map((p) =>
       `<option value="${p.id}">${esc(indentLabel(p.name, p.depth))}</option>`).join('');
-  $('enFilter').value = keep;
+  $('enFilter').value = enUI.projectId;
 
   const rows = filteredEntries();
   const shown = rows.slice(0, enUI.limit);
@@ -1895,8 +1925,6 @@ function renderEntries() {
             const task = S.tasks.find((x) => x.id === e.taskId);
             const tags = (e.tagIds || []).map((id) => S.tags.find((t) => t.id === id)?.name).filter(Boolean);
             const notes = e.notes || '';
-            // 太長的工作紀錄預設收起來，不然一筆就吃掉整個畫面
-            
             return `<div class="row-item activity-row entry-row">
               <span class="activity-time num mute">
                 ${fmtClock(e.startedAt)}–${fmtClock(e.endedAt)}</span>
@@ -1920,6 +1948,7 @@ function renderEntries() {
     : `<div class="empty">${S.entries.length ? '這個條件下沒有紀錄' : '還沒有紀錄'}</div>`;
 
   initializeMarkdownPreviews($('entryList'));
+  if (enUI.allOpen) expandEntryPreviews(true);
   $('entryMore').innerHTML = rows.length > enUI.limit
     ? `<button id="enMore">載入更多（還有 ${rows.length - enUI.limit} 筆）</button>`
     : '';
@@ -1943,9 +1972,12 @@ $('enRange').addEventListener('click', (e) => {
   renderEntries();
 });
 $('entriesApplyRange').addEventListener('click', () => applyCustomRange('entries'));
+function expandEntryPreviews(expanded) {
+  $('entryList').querySelectorAll('[data-markdown-preview].is-collapsible')
+    .forEach((preview) => setMarkdownPreviewExpanded(preview, expanded));
+}
 $('enExpandAll').addEventListener('click', () => {
   enUI.allOpen = !enUI.allOpen;
-  enUI.expanded.clear();
   renderEntries();
 });
 $('entryMore').addEventListener('click', (e) => {
@@ -1953,34 +1985,40 @@ $('entryMore').addEventListener('click', (e) => {
 });
 
 $('entryList').addEventListener('click', async (e) => {
-  const toggle = e.target.closest('[data-toggle-notes]')?.dataset.toggleNotes;
-  if (toggle) {
-    if (enUI.expanded.has(toggle)) enUI.expanded.delete(toggle);
-    else enUI.expanded.add(toggle);
-    renderEntries();
-    return;
-  }
   const ed = e.target.dataset.editE, dl = e.target.dataset.delE;
   if (ed) openEntryDialog(S.entries.find((x) => x.id === ed));
-  else if (dl) { await db.deleteEntry(dl); await load(); }
+  else if (dl) {
+    if (!confirm('刪除這筆紀錄？工時會從報表扣除。')) return;
+    await db.deleteEntry(dl);
+    await load();
+  }
 });
 
 /* 一鍵複製 Markdown 總結 */
-async function copySummary(btn, dates) {
-  const md = buildSummary({ dates, entries: S.entries, projects: S.projects, tasks: S.tasks });
-  const label = btn.textContent;
+async function copySummary(btn, options) {
+  const md = buildSummary({
+    entries: S.entries, projects: S.projects, tasks: S.tasks, allEntries: S.entries, ...options,
+  });
+  const label = btn.dataset.label ||= btn.textContent; // 連按時不要把「已複製」記成原本的字
   if (!md) btn.textContent = '沒有紀錄';
   else btn.textContent = (await copyToClipboard(md)) ? '已複製 ✓' : '複製失敗';
   setTimeout(() => { btn.textContent = label; }, 1500);
 }
 
 $('copyToday').addEventListener('click', (e) =>
-  copySummary(e.currentTarget, [fmtDate(new Date().toISOString())]));
+  copySummary(e.currentTarget, { dates: [fmtDate(new Date())] }));
 
 $('copyRange').addEventListener('click', (e) => {
-  // 依報表分頁選的區間，由舊到新
-  const dates = [...new Set(inRange().map((x) => fmtDate(x.startedAt)))].sort();
-  copySummary(e.currentTarget, dates);
+  // 跟畫面上的清單一致：套用同一組搜尋、專案與區間，由舊到新
+  const entries = filteredEntries();
+  const narrowed = Boolean(enUI.projectId || enUI.q.trim());
+  // 只結案、沒計時的日子也要列進去，跟「複製今日總結」一致
+  const { from, to } = entriesBounds();
+  const closed = narrowed ? [] : S.tasks.filter((t) => t.status === 'done' && t.completedAt
+    && (!from || new Date(t.completedAt) >= from) && (!to || new Date(t.completedAt) < to));
+  const dates = [...new Set([...entries.map((x) => x.startedAt), ...closed.map((t) => t.completedAt)]
+    .map((at) => fmtDate(at)))].sort();
+  copySummary(e.currentTarget, { dates, entries, includeTodos: !narrowed });
 });
 
 $('addEntry').addEventListener('click', () => {
@@ -2010,13 +2048,21 @@ function openEntryDialog(e) {
   growNotes();   // dialog 開啟後才量得到高度
 }
 
+// 取消不能是 submit 鈕：在欄位按 Enter 會觸發表單的第一顆 submit，等於誤按取消
+$('enCancel').addEventListener('click', () => $('entryDlg').close());
 $('entryForm').addEventListener('submit', async (ev) => {
-  if (ev.submitter?.value !== 'save') return;
-  const start = fromLocalInput($('enStart').value);
-  const end = fromLocalInput($('enEnd').value);
-  if (new Date(end) <= new Date(start)) { alert('結束時間必須晚於開始時間'); return; }
+  // method="dialog" 送出就會關閉，驗證沒過要先擋下來，否則填的內容全沒了
   const id = $('enId').value;
   const old = S.entries.find((x) => x.id === id);
+  // 輸入框只到分鐘。沒改過就沿用原值，否則每存一次都會少掉秒數
+  const timeOf = (input, before) => (before && $(input).value === toLocalInput(before)
+    ? before : fromLocalInput($(input).value));
+  const filled = $('enStart').value && $('enEnd').value;
+  const start = filled && timeOf('enStart', old?.startedAt);
+  const end = filled && timeOf('enEnd', old?.endedAt);
+  const problem = !filled ? '請填開始與結束時間'
+    : new Date(end) <= new Date(start) ? '結束時間必須晚於開始時間' : '';
+  if (problem) { ev.preventDefault(); alert(problem); return; }
   await db.upsertEntry({
     ...(old || {}),
     id: id || undefined,
@@ -2032,6 +2078,10 @@ $('entryForm').addEventListener('submit', async (ev) => {
 
 /* ---------------- 設定 ---------------- */
 function renderSettings() {
+  // 背景更新也會重繪，值真的變了才寫，免得蓋掉還沒按儲存的修改
+  const key = JSON.stringify(S.settings);
+  if (renderSettings.shown === key) return;
+  renderSettings.shown = key;
   $('stIdle').value = S.settings.idleThresholdMin;
   $('stRound').value = String(S.settings.roundToMin);
 }
@@ -2087,6 +2137,7 @@ $('backup').addEventListener('click', async () => {
 $('restoreBtn').addEventListener('click', () => $('restoreFile').click());
 $('restoreFile').addEventListener('change', async (e) => {
   const f = e.target.files[0];
+  e.target.value = ''; // 先清掉，取消後再選同一個檔才會觸發
   if (!f) return;
   if (!confirm('匯入會覆蓋目前所有資料，確定？')) return;
   try {
@@ -2096,25 +2147,47 @@ $('restoreFile').addEventListener('change', async (e) => {
   } catch (err) {
     alert('匯入失敗：' + err.message);
   }
-  e.target.value = '';
+});
+
+$('seedDemo').addEventListener('click', async () => {
+  if (!confirm('這會清除目前所有 local 資料並建立五日展示資料，確定？')) return;
+  await db.seedDemoData();
+  range = 'week';
+  enUI.range = 'all';
+  customRangeOpen = false;
+  closeProjectWorkspace();
+  syncRangeControls();
+  await load();
+  document.querySelector('[data-tab="report"]').click();
+  alert('展示資料已建立：3 個專案、6 個 Todo、5 天工作紀錄。');
 });
 
 $('wipe').addEventListener('click', async () => {
-  if (!confirm('清空所有專案、標籤、todo 與時間紀錄？此動作無法復原。')) return;
-  await chrome.storage.local.clear();
+  if (!confirm('清空所有資料？專案、標籤、Todo、時間紀錄、排程、設定與進行中的計時都會刪除，無法復原。')) return;
+  await db.clearAll();
+  closeProjectWorkspace();
   await load();
 });
 
 /* ---------------- 分頁 / 區間 ---------------- */
 $('tabs').addEventListener('click', (e) => {
-  const name = e.target.dataset.tab;
-  if (!name) return;
+  if (e.target.dataset.tab) switchTab(e.target.dataset.tab);
+});
+function switchTab(name) {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   ['report', 'timer', 'projects', 'todos', 'entries', 'schedules', 'tags', 'settings']
     .forEach((n) => { $('p-' + n).hidden = n !== name; });
   initializeMarkdownPreviews($('p-' + name));
   if (name === 'timer') requestAnimationFrame(() => growTimerNotes());
-});
+}
+
+// 從通知點進來時，直接打開 Todo 分頁（background.js 會留下 openTab）
+async function openRequestedTab() {
+  const { openTab } = await chrome.storage.local.get('openTab');
+  if (!openTab) return;
+  await chrome.storage.local.remove('openTab');
+  switchTab(openTab);
+}
 
 $('range').addEventListener('click', (e) => {
   const r = e.target.dataset.range;
@@ -2130,7 +2203,6 @@ $('reportApplyRange').addEventListener('click', () => applyCustomRange('report')
 
 // 進頁預設本週
 range = 'week';
-document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.range === 'week'));
 document.getElementById('reviewMode').addEventListener('click', (event) => {
   event.stopPropagation();
   const mode = event.target.dataset.reviewMode;
@@ -2146,3 +2218,22 @@ syncRangeControls();
 resetTodoForm();
 resetSchForm();
 load();
+
+/*
+ * 資料也會被 popup、背景程式或網頁改到。
+ * 計時的變動（例如離開後回來）馬上反映；其他資料等一下再重載，
+ * 自己的操作通常會先 load() 一次並取消這個排程，不會畫兩遍。
+ */
+const DATA_KEYS = ['projects', 'tags', 'tasks', 'entries', 'schedules', 'settings'];
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.openTab?.newValue) openRequestedTab();
+  if (changes.timer) { S.timer = changes.timer.newValue || null; renderTimer(); }
+  if (!DATA_KEYS.some((key) => key in changes)) return;
+  clearTimeout(staleTimer);
+  staleTimer = setTimeout(load, document.hasFocus() ? 1000 : 150);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) timerNotes.flush();
+});
+openRequestedTab();

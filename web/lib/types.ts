@@ -13,7 +13,6 @@ export type Project = {
   /** 上層專案；null = 最上層。可以一直往下掛 */
   parentId: string | null;
   name: string;
-  notes?: string;
   color: string;
   /** 目標／筆記時間軸，舊的在前 */
   notes: ProjectNote[];
@@ -37,6 +36,7 @@ export type NoteShare = { id: string; token: string; target: NoteTarget; revoked
 export type Tag = { id: string; name: string; color: string };
 
 export type TaskStatus = 'todo' | 'doing' | 'done' | 'archived';
+export type TaskPriority = 'urgent' | 'high' | 'normal' | 'low';
 
 export type Task = {
   id: string;
@@ -47,6 +47,7 @@ export type Task = {
   title: string;
   notes: string;
   status: TaskStatus;
+  priority?: TaskPriority;
   /** 開單時間戳，建立當下決定，不可改 */
   openedAt: string | null;
   /** 截止日 YYYY-MM-DD，唯一可以手改的日期 */
@@ -94,7 +95,8 @@ export type Timer = {
   /** 計時中隨手寫的內容，停止時會落地到 entry.notes */
   notes: string;
   tagIds: string[];
-  idleSince: string | null;
+  /** 離開電腦的區間；until 是 null 代表還沒回來 */
+  idlePeriods?: { since: string; until: string | null }[];
 } | null;
 
 export type Settings = {
@@ -108,6 +110,7 @@ export type Schedule = {
   id: string;
   title: string;
   projectId: string | null;
+  priority?: TaskPriority;
   notes: string;
   weekdays: number[];
   /** 幾點自動開單 HH:MM */

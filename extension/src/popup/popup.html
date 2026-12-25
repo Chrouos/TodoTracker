@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8" />
+  <title>TodoTracker</title>
   <link rel="stylesheet" href="../styles/tokens.css" />
   <link rel="stylesheet" href="popup.css" />
 </head>
@@ -23,7 +24,7 @@
   <!-- 停止計時後補寫工作紀錄 -->
   <div id="logBox" hidden>
     <div class="logtitle">工作紀錄 · <span id="logMeta"></span></div>
-    <textarea id="logText" placeholder="這段時間做了什麼？留給之後的自己看"></textarea>
+    <textarea id="logText" aria-label="工作紀錄" placeholder="這段時間做了什麼？留給之後的自己看"></textarea>
     <div class="logacts">
       <button id="logSkip" class="btn-sm">略過</button>
       <button id="logSave" class="btn-sm btn-primary">儲存紀錄</button>
@@ -33,8 +34,8 @@
   <div id="idleBar" hidden>
     <span class="mark">[!]</span>
     <span class="grow" id="idleText"></span>
-    <button id="idleKeep" class="btn-sm">保留</button>
-    <button id="idleDrop" class="btn-sm btn-danger">扣掉</button>
+    <button id="idleKeep" class="btn-sm" title="這段也算工作時間">保留</button>
+    <button id="idleDrop" class="btn-sm btn-danger" title="離開前的工作存成一筆，計時從回來時接著跑">扣掉</button>
   </div>
 
   <nav class="tabs" id="tabs">
@@ -45,10 +46,10 @@
   <!-- ── 計時分頁 ── -->
   <main id="tab-track">
     <div class="fields">
-      <input id="desc" placeholder="在做什麼？" autocomplete="off" />
+      <input id="desc" aria-label="工作描述" placeholder="在做什麼？" autocomplete="off" />
       <div class="two">
-        <select id="project"></select>
-        <select id="task"></select>
+        <select id="project" aria-label="專案"></select>
+        <select id="task" aria-label="Todo"></select>
       </div>
       <div id="tagRow" class="tagrow"></div>
 
@@ -59,7 +60,7 @@
           <button id="stampBtn" class="btn-sm" title="插入現在時間">[時間]</button>
           <span id="liveSaved" class="cap"></span>
         </div>
-        <textarea id="liveText" data-collapse-body="pop-live"
+        <textarea id="liveText" aria-label="工作紀錄" data-collapse-body="pop-live"
           placeholder="隨時寫，停止計時時一起存進這筆"></textarea>
       </div>
     </div>
@@ -81,7 +82,7 @@
   <!-- ── Todo 分頁 ── -->
   <main id="tab-todo" hidden>
     <div class="quick-todo">
-      <input id="newTodo" placeholder="新增 todo，Enter 送出" autocomplete="off" />
+      <input id="newTodo" aria-label="新增 todo" placeholder="新增 todo，Enter 送出" autocomplete="off" />
       <button id="todoMore" type="button" class="btn-ghost btn-sm" aria-expanded="false">[+] 詳細設定</button>
     </div>
     <div id="todoAdvanced" class="todo-advanced" hidden>

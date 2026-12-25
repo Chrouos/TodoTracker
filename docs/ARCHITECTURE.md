@@ -1,5 +1,8 @@
 # TodoTracker — 架構規劃
 
+> [!NOTE]
+> 這份是**未來接上雲端與多人 team 的規劃**，尚未實作。目前的版本沒有登入、沒有伺服器，資料只存在擴充的 `chrome.storage.local`。現況請看 [`README.md`](../README.md)。
+
 Chrome 擴充（計時）+ Next.js 網頁（登入 / team / 報表），資料層 Supabase。
 
 ---

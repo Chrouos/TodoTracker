@@ -1,6 +1,6 @@
-import { descendantIds } from './tree';
-import { durationSec, fmtDate } from './time';
-import type { Entry, Project, Task } from './types';
+import { descendantIds } from './tree.ts';
+import { durationSec, fmtDate } from './time.ts';
+import type { Entry, Project, Task } from './types.ts';
 
 export type ProjectWorkspaceData = {
   project: Project;
@@ -20,8 +20,8 @@ export function buildProjectWorkspace(projectId: string, projects: Project[], ta
   const scopedTasks = tasks.filter((task) => task.projectId !== null && projectIds.has(task.projectId));
   const taskIds = new Set(scopedTasks.map((task) => task.id));
   const scopedEntries = entries.filter((entry) => !entry.deletedAt && (
-    (entry.projectId !== null && projectIds.has(entry.projectId)) ||
-    (entry.taskId !== null && taskIds.has(entry.taskId))
+    // 紀錄自己的專案優先，沒填才看 Todo 掛在哪
+    entry.projectId !== null ? projectIds.has(entry.projectId) : entry.taskId !== null && taskIds.has(entry.taskId)
   ));
   const ended = scopedEntries.filter((entry) => entry.endedAt);
   const byTask = new Map<string, number>();
@@ -32,10 +32,10 @@ export function buildProjectWorkspace(projectId: string, projects: Project[], ta
     const date = fmtDate(entry.startedAt);
     daily.set(date, (daily.get(date) ?? 0) + seconds);
   }
-  const today = new Date().toISOString().slice(0, 10);
-  const overdueCount = scopedTasks.filter((task) => task.status !== 'done' && task.dueDate !== null && task.dueDate < today).length;
+  const today = fmtDate(new Date());
+  const overdueCount = scopedTasks.filter((task) => task.status !== 'done' && task.status !== 'archived' && task.dueDate !== null && task.dueDate < today).length;
   const timestamps = [
-    ...scopedTasks.flatMap((task) => [task.openedAt, task.completedAt, task.dueDate ? `${task.dueDate}T23:59:59.999Z` : null]),
+    ...scopedTasks.flatMap((task) => [task.openedAt, task.completedAt]),
     ...scopedEntries.flatMap((entry) => [entry.startedAt, entry.endedAt]),
   ].filter((value): value is string => Boolean(value)).sort();
   return {

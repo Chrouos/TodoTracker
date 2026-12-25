@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from '@/lib/store';
 import Disconnected from '@/components/Disconnected';
 import Section from '@/components/Section';
-import { EXTENSION_ID } from '@/lib/bridge';
+import { EXTENSION_ID, call } from '@/lib/bridge';
 import { fmtDate } from '@/lib/time';
 import type { Settings } from '@/lib/types';
 
@@ -12,13 +12,16 @@ export default function SettingsPage() {
   const { status, data, act, refresh } = useStore();
   const [form, setForm] = useState<Settings>(data.settings);
 
-  useEffect(() => { setForm(data.settings); }, [data.settings]);
+  // 每 5 秒輪詢都會換一個新物件；只在內容真的變了才覆蓋，否則打到一半的數字會被洗掉
+  const saved = JSON.stringify(data.settings);
+  useEffect(() => { setForm(JSON.parse(saved)); }, [saved]);
 
   if (status === 'disconnected') return <Disconnected />;
 
   const backup = async () => {
-    const dump = await act<Record<string, unknown>>('exportAll');
-    if (!dump) return;
+    let dump: Record<string, unknown>;
+    try { dump = await call('exportAll'); }
+    catch (e) { alert(`沒有匯出成功：${e instanceof Error ? e.message : e}`); return; }
     const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -30,7 +33,7 @@ export default function SettingsPage() {
   const restore = async (file: File) => {
     if (!confirm('匯入會覆蓋擴充裡目前所有資料，確定？')) return;
     try {
-      await act('importAll', JSON.parse(await file.text()));
+      await call('importAll', JSON.parse(await file.text()));
       await refresh();
       alert('已匯入');
     } catch (e) {
@@ -49,7 +52,7 @@ export default function SettingsPage() {
             <input type="number" min={1} value={form.idleThresholdMin}
               onChange={(e) => setForm({ ...form, idleThresholdMin: Number(e.target.value) })} />
             <span className="hint">
-              計時中如果這麼久沒碰鍵盤滑鼠（或鎖螢幕），回來時會問你這段要不要扣掉。
+              計時中如果這麼久沒碰鍵盤滑鼠（或鎖螢幕），回來時擴充的 popup 與管理頁會問你這段要不要扣掉（這個網頁不會問）。
               防止忘記按停止導致時數灌水。
             </span>
           </label>
@@ -67,7 +70,7 @@ export default function SettingsPage() {
           </label>
         </div>
         <div className="actions">
-          <button className="btn-primary" onClick={async () => { await act('saveSettings', form); alert('已儲存'); }}>
+          <button className="btn-primary" onClick={async () => { if (await act('saveSettings', { ...form, idleThresholdMin: Math.max(1, form.idleThresholdMin || 15) })) alert('已儲存'); }}>
             儲存設定
           </button>
         </div>

@@ -33,7 +33,7 @@ export default function EntryDialog({ draft, onClose }: { draft: EntryDraft; onC
       return;
     }
     const old = data.entries.find((e) => e.id === form.id);
-    await act('upsertEntry', {
+    const ok = await act('upsertEntry', {
       ...(old ?? {}),
       id: form.id || undefined,
       description: form.description,
@@ -44,7 +44,7 @@ export default function EntryDialog({ draft, onClose }: { draft: EntryDraft; onC
       endedAt: form.endedAt,
       source: form.id ? old?.source ?? 'manual' : 'manual',
     });
-    onClose();
+    if (ok) onClose();
   };
 
   return (
@@ -89,11 +89,11 @@ export default function EntryDialog({ draft, onClose }: { draft: EntryDraft; onC
       <div className="grid2">
         <label className="field"><span>開始</span>
           <input type="datetime-local" value={toLocalInput(form.startedAt)}
-            onChange={(e) => setForm({ ...form, startedAt: fromLocalInput(e.target.value) })} />
+            onChange={(e) => e.target.value && setForm({ ...form, startedAt: fromLocalInput(e.target.value) })} />
         </label>
         <label className="field"><span>結束</span>
           <input type="datetime-local" value={toLocalInput(form.endedAt)}
-            onChange={(e) => setForm({ ...form, endedAt: fromLocalInput(e.target.value) })} />
+            onChange={(e) => e.target.value && setForm({ ...form, endedAt: fromLocalInput(e.target.value) })} />
         </label>
       </div>
 

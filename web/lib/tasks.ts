@@ -1,5 +1,5 @@
-import { daysBetween, durationSec, fmtDate, fmtClock } from './time';
-import type { Entry, Task } from './types';
+import { daysBetween, durationSec, fmtDate, fmtClock } from './time.ts';
+import type { Entry, Task } from './types.ts';
 
 /**
  * Todo 的衍生指標。跟 extension/src/lib/tasks.js 是同一套邏輯。

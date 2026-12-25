@@ -67,19 +67,22 @@ export default function ProjectDetail() {
   /** 依日期分組 */
   const byDay = useMemo(() => {
     const map = new Map<string, typeof filtered>();
-    for (const e of filtered.slice(0, limit)) {
+    for (const e of filtered) {
       const d = fmtDate(e.startedAt);
       if (!map.has(d)) map.set(d, []);
       map.get(d)!.push(e);
     }
-    return [...map.entries()].map(([date, list]) => ({
-      date,
-      list,
-      seconds: list.reduce((s, e) => s + durationSec(e), 0),
-    }));
+    // 合計用整天算，只限制畫出來的列數；否則剛好被切開的那天時數會太少
+    let room = limit;
+    return [...map.entries()].map(([date, all]) => {
+      const list = all.slice(0, Math.max(0, room));
+      room -= all.length;
+      return { date, list, count: all.length, seconds: all.reduce((s, e) => s + durationSec(e), 0) };
+    }).filter((day) => day.list.length);
   }, [filtered, limit]);
 
   if (status === 'disconnected') return <Disconnected />;
+  if (!project && status === 'loading') return <div className="empty">讀取中…</div>;
   if (!project) {
     return (
       <>
@@ -179,12 +182,13 @@ export default function ProjectDetail() {
           {state.label}
         </span>
         <div className="grow" />
+        <Link href={`/projects/${project.id}/workspace`} className="btn">工作區</Link>
         {scoped.length > 0 && (
           <CopyButton
             label="複製此專案總結"
             build={() => buildSummary({
               dates: [...new Set(scoped.map((e) => fmtDate(e.startedAt)))].sort(),
-              entries: scoped, projects, tasks: scopedTasks,
+              entries: scoped, projects, tasks: scopedTasks, allEntries: entries,
             })}
           />
         )}
@@ -323,7 +327,7 @@ export default function ProjectDetail() {
                 }}>
                   <span className="num" style={{ fontWeight: 700 }}>{d.date}</span>
                   <div className="grow" />
-                  <span className="num mute">{fmtHM(d.seconds)} · {d.list.length} 筆</span>
+                  <span className="num mute">{fmtHM(d.seconds)} · {d.count} 筆</span>
                 </div>
 
                 {d.list.map((e) => {
@@ -353,7 +357,7 @@ export default function ProjectDetail() {
                           startedAt: e.startedAt, endedAt: e.endedAt!,
                         })}>[編輯]</button>
                         <button className="btn-sm btn-danger"
-                          onClick={() => act('deleteEntry', { id: e.id })}>[x]</button>
+                          onClick={() => { if (confirm('刪除這筆紀錄？工時會從報表扣除。')) act('deleteEntry', { id: e.id }); }}>[x]</button>
                       </div>
                     </div>
                   );

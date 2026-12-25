@@ -17,14 +17,15 @@ npm install
 npm run dev
 ```
 
-開 <http://localhost:3000>。右上角要顯示「已連線擴充」才代表橋接成功。
+開 <http://localhost:3000>。左上角要顯示「已連線擴充」才代表橋接成功。
 
 ## 前置條件
 
 1. `extension/` 已在 `chrome://extensions` 載入且**啟用**
-2. 擴充 ID 是 `lpjffffopipgkkodjjljkhnfdpppbgml`
+2. 必須是從 `extension/` 載入的版本；上架用的 zip 沒有開放網頁連線，網頁連不上
+3. 擴充 ID 是 `lpjffffopipgkkodjjljkhnfdpppbgml`
    （由 manifest 的固定 `key` 決定，重新載入不會變）
-3. 網址必須是 `localhost` 或 `127.0.0.1` —— 擴充的 `externally_connectable` 只信任這兩個來源
+4. 網址必須是 `localhost` 或 `127.0.0.1` —— 擴充的 `externally_connectable` 只信任這兩個來源
 
 要換 ID 的話建 `.env.local`：
 
@@ -37,10 +38,13 @@ NEXT_PUBLIC_EXTENSION_ID=你的擴充ID
 | 路徑 | 內容 |
 |---|---|
 | `/` | 計時面板、今日/本週統計、本週依專案、最近紀錄（可一鍵續計時） |
-| `/log` | **工作日誌** —— 按日期分組，每筆直接就地補寫紀錄，移開游標就存 |
+| `/log` | **工作日誌** —— 按日期分組，每筆按「補寫紀錄」就地寫，移開游標就存 |
 | `/projects` | 專案 CRUD（名稱、顏色、封存）+ 標籤管理 |
+| `/projects/[id]` | 單一專案：筆記、統計圖表、紀錄 |
+| `/projects/[id]/workspace` | 專案工作區：Todo、日誌與工時放在同一頁 |
 | `/todos` | Todo CRUD、可直接對某個 todo 計時、累積時數 |
-| `/reports` | 區間報表、依專案與每日長條、明細編輯、手動補登、CSV |
+| `/schedules` | 固定週期的工作，到點自動開 Todo |
+| `/reports` | 區間報表、專案甜甜圈、時間軸、每日折線圖、明細編輯、手動補登、CSV |
 | `/settings` | 閒置門檻 / 每筆進位、備份匯出匯入 |
 
 ## 結構
@@ -59,4 +63,4 @@ app/globals.css DESIGN.md 的 CSS 變數
 ## 之後要接雲端
 
 只需要換掉 `lib/bridge.ts`（改打 Supabase）跟擴充的 `src/lib/db.js`。
-頁面與元件完全不用動 —— 兩邊的欄位命名早就跟 `supabase/schema.sql` 對齊了。
+欄位命名大致跟 `supabase/schema.sql` 一致，但那份草稿還沒有排程、優先級、截止時間與提醒，專案筆記也只是一個文字欄位，接之前要先補。

@@ -1,6 +1,6 @@
 # Chrome Web Store 權限說明
 
-以下文字可直接貼到 Chrome Web Store 的權限理由欄位。
+以下文字可直接貼到 Chrome Web Store 的權限理由欄位。其他上架資料在 [`docs/store-listing.md`](../docs/store-listing.md)。
 
 ## 中文
 
@@ -10,15 +10,15 @@
 
 ### alarms
 
-用來每分鐘更新工作計時器狀態，並檢查 Todo 的排程與提醒時間。提醒需要在 Chrome 背景執行時準時觸發。
+用來每分鐘更新圖示上的計時時間，並檢查 Todo 的排程與提醒時間。
 
 ### idle
 
-用來偵測使用者是否暫時離開電腦或鎖定螢幕，避免把閒置時間錯誤計入工作時間。
+用來偵測使用者是否暫時離開電腦或鎖定螢幕，讓使用者回來後決定是否把閒置時間從工作時間扣掉。
 
 ### notifications
 
-用來在 Todo 到達設定的提醒時間時顯示 Chrome 桌面通知，讓使用者知道該處理哪一項工作。
+用來在 Todo 到達設定的提醒時間，或排程自動開出 Todo 時顯示 Chrome 桌面通知，讓使用者知道該處理哪一項工作。
 
 ### Remote code
 
@@ -40,11 +40,11 @@ Used to update the work timer in the background and check scheduled Todo reminde
 
 ### idle
 
-Used to detect when the user is away from the computer or the screen is locked, so idle time is not incorrectly counted as work time.
+Used to detect when the user is away from the computer or the screen is locked, so the user can decide whether to deduct the idle time from their work time.
 
 ### notifications
 
-Used to show a Chrome desktop notification when a Todo reaches its reminder time, so the user knows which task needs attention.
+Used to show a Chrome desktop notification when a Todo reaches its reminder time or a schedule creates a Todo, so the user knows which task needs attention.
 
 ### Remote code
 

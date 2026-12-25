@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { attachmentPath, validateImage } from '@/lib/attachments';
+import { FEATURES, featureDisabled } from '@/lib/features';
 import { supabaseFetch } from '@/lib/supabase-rest';
 
 export async function POST(request: Request) {
+  if (!FEATURES.workNoteImagesAndSharing) return featureDisabled();
   try {
     const form = await request.formData();
     const file = form.get('file'); const kind = String(form.get('kind') || ''); const targetId = String(form.get('targetId') || '');

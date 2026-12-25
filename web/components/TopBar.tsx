@@ -24,8 +24,8 @@ export default function TopBar() {
         <div className="topbar-inner">
           <span className="brand">TodoTracker</span>
           <span className="conn">
-            <span className={`dot ${status === 'ok' ? 'on' : status === 'disconnected' ? 'off' : ''}`} />
-            {status === 'ok' ? '已連線擴充' : status === 'loading' ? '連線中…' : '未連線'}
+            <span className={`dot ${status === 'ok' ? 'on' : status === 'loading' ? '' : 'off'}`} />
+            {status === 'ok' ? '已連線擴充' : status === 'loading' ? '連線中…' : status === 'stale' ? '連線中斷，重試中' : '未連線'}
           </span>
           <nav className="nav">
             {LINKS.map((l) => (

@@ -20,6 +20,8 @@
 | 補寫舊的紀錄 | 「最近」列表每列的 `[ ]`（已寫過會變 `[x]`） |
 | 對某個 todo 計時 | Todo 分頁 → 該列的 `[>]` |
 | 重複前一段工作 | 「最近」列表的 `[>]` |
+| 離開太久回來 | 上方會問這段要「保留」還是「扣掉」。扣掉的話，離開前的工作存成一筆，計時從回來時接著跑 |
+| 固定要做的事 | `[管理]` → 排程，到點自動開 Todo 並提醒 |
 | 報表 / CSV / 設定 | popup 右上角 `[管理]` |
 
 計時中圖示會顯示分鐘數（每分鐘更新一次，那是 MV3 alarm 的最小週期）。
@@ -28,21 +30,33 @@
 
 ```
 manifest.json
+_locales/               商店簡介的中英文（介面目前只有繁體中文）
 src/
-├── background.js       MV3 service worker：badge、alarm、閒置偵測
+├── background.js       MV3 service worker：badge、排程、提醒、閒置偵測、網頁橋接
 ├── lib/
-│   ├── db.js           唯一的資料存取層（chrome.storage.local）
-│   └── time.js         時間格式化與區間計算
+│   ├── db.js           唯一的資料存取層（chrome.storage.local），寫入會排隊
+│   ├── idle.js         離開區間的記錄與切割
+│   ├── time.js         時間格式化與區間計算
+│   └── …               專案樹、圖表、Todo、Markdown、總結
 ├── styles/tokens.css   DESIGN.md 的 CSS 變數
 ├── popup/              計時器 + Todo
-└── options/            報表 / 專案 / 標籤 / 紀錄 / 設定
+└── options/            報表 / 計時 / 專案 / Todo / 紀錄 / 排程 / 標籤 / 設定
+test/                   單元與版面測試
+```
+
+## 測試與打包
+
+```bash
+cd extension && node --test      # 單元測試
+node ../scripts/e2e.mjs          # 用真的 Chrome 走一遍主要流程
+node ../scripts/pack.mjs         # 產生上架用的 dist/TodoTracker-<版本>.zip
 ```
 
 ## 兩個關鍵設計
 
 **MV3 service worker 閒置約 30 秒就被殺掉。** 所以計時器不在記憶體累加秒數，只把 `startedAt` 時間戳存進 `chrome.storage.local`，經過時間一律現算。SW 被殺再醒來也不會掉秒。
 
-**`db.js` 是唯一的 I/O 邊界。** 之後要接 Supabase 只需要換掉這個檔的實作，popup 和 options 一行都不用改。欄位命名已經跟 `supabase/schema.sql` 對齊（`clientEntryId` 就是給離線佇列做冪等 upsert 用的）。
+**`db.js` 是唯一的 I/O 邊界。** 之後要接 Supabase 只需要換掉這個檔的實作，popup 和 options 一行都不用改。欄位命名大致跟 `supabase/schema.sql` 一致，但草稿還缺排程、優先級、截止時間與提醒（`clientEntryId` 就是給離線佇列做冪等 upsert 用的）。
 
 ## 資料
 

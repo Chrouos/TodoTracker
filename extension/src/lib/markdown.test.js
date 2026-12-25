@@ -71,3 +71,8 @@ test('only shows the toggle when the note is textually and visually long', () =>
   assert.equal(shouldShowMarkdownToggle('x'.repeat(121), 240, 180), true);
   assert.equal(shouldShowMarkdownToggle('x'.repeat(121), 200, 180), false);
 });
+
+// 網址與程式碼裡的底線、星號不能被當成粗體
+assert.ok(markdownToHTML('[a](https://x.com/foo__bar__baz)').includes('href="https://x.com/foo__bar__baz"'));
+assert.ok(markdownToHTML('`__init__` 與 **粗 `a*b*` 體**').includes('<code>__init__</code> 與 <strong>粗 <code>a*b*</code> 體</strong>'));
+assert.ok(markdownToHTML('[**粗**](https://x.com/)').includes('><strong>粗</strong></a>'));

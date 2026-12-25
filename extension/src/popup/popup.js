@@ -1,6 +1,9 @@
 import * as db from '../lib/db.js';
 import { initCollapse } from '../lib/collapse.js';
-import { flattenTree, indentLabel } from '../lib/tree.js';
+import { flattenTree, indentLabel, projectScope } from '../lib/tree.js';
+import { autosave, saveNotes, stashNotes } from '../lib/autosave.js';
+import { idlePeriods, idleSeconds } from '../lib/idle.js';
+import { projectIdForTask } from '../lib/entry-relations.js';
 import { autoGrow } from '../lib/autogrow.js';
 
 // popup 空間有限，上限拉到 260px，超過才捲
@@ -20,19 +23,26 @@ let ticker = null;
 /** 剛停止、還沒補工作紀錄的那筆 entry id */
 let pendingLogId = null;
 let todoAdvancedOpen = false;
+const blankDraft = () => ({ projectId: null, taskId: null, description: '', tagIds: [] });
+
+/** 目前選著的專案就算封存了也要列出來，否則會顯示成「未分類」 */
+function keepOption(select, id, projects) {
+  const p = id && projects.find((x) => x.id === id);
+  if (p && ![...select.options].some((o) => o.value === id)) select.add(new Option(`${p.name}（已封存）`, id));
+}
 
 /* ---------------- draft（計時前暫存的選擇，關掉 popup 也留著） ---------------- */
 const getDraft = async () =>
-  (await chrome.storage.local.get('draft')).draft || { projectId: null, taskId: null, description: '', tagIds: [] };
+  (await chrome.storage.local.get('draft')).draft || blankDraft();
 const setDraft = (d) => chrome.storage.local.set({ draft: d });
 
 /* ---------------- 載入 ---------------- */
 async function load() {
   const [projects, tags, tasks, timer, settings, entries, draft] = await Promise.all([
-    db.listProjects(), db.listTags(), db.listTasks({ includeDone: true }),
+    db.listProjects({ includeArchived: true }), // 舊紀錄要認得出已封存的專案；下拉會自己濾掉
+    db.listTags(), db.listTasks({ includeDone: true }),
     db.getTimer(), db.getSettings(),
-    // 用週日當起點多抓一天，避免 weekStartsOn=0 時本週資料被切掉
-    db.listEntries({ from: startOfWeek(new Date(), 0).toISOString() }),
+    db.listEntries(),
     getDraft(),
   ]);
   state = { projects, tags, tasks, timer, settings, entries, draft };
@@ -43,6 +53,7 @@ async function load() {
 const current = () => (state.timer ? state.timer : state.draft);
 
 async function patchCurrent(patch) {
+  await live.flush(); // 接下來會重繪，還沒存的字先落地
   if (state.timer) {
     state.timer = await db.patchTimer(patch);
   } else {
@@ -102,20 +113,18 @@ function renderLog() {
   const p = state.projects.find((x) => x.id === e.projectId);
   $('logMeta').textContent =
     `${p ? p.name : '未分類'} · ${fmtClock(e.startedAt)}–${fmtClock(e.endedAt)} · ${fmtHM(db.durationSec(e))}`;
-  if ($('logText') !== document.activeElement) {
-    $('logText').value = e.notes || '';
-    growLog();
-  }
+  if (!log.pending && $('logText').value !== (e.notes || '')) $('logText').value = e.notes || '';
+  growLog();
 }
 
 function renderIdle() {
   const bar = $('idleBar');
   const t = state.timer;
-  if (!t || !t.idleSince) { bar.hidden = true; return; }
-  const sec = (Date.now() - new Date(t.idleSince).getTime()) / 1000;
+  const sec = idleSeconds(t);
   if (sec < 60) { bar.hidden = true; return; }
   bar.hidden = false;
-  $('idleText').textContent = `偵測到閒置 ${fmtHM(sec)}`;
+  const last = idlePeriods(t).at(-1);
+  $('idleText').textContent = `離開了 ${fmtHM(sec)}（${fmtClock(last.since)} 起）`;
 }
 
 function renderFields() {
@@ -124,8 +133,8 @@ function renderFields() {
 
   // 即時工作紀錄只在計時中出現
   $('liveLog').hidden = !state.timer;
-  if (state.timer && $('liveText') !== document.activeElement) {
-    $('liveText').value = state.timer.notes || '';
+  if (state.timer) {
+    if (!live.pending && $('liveText').value !== (state.timer.notes || '')) $('liveText').value = state.timer.notes || '';
     growLive();
   }
 
@@ -134,13 +143,17 @@ function renderFields() {
   ps.innerHTML = '<option value="">— 未分類 —</option>' +
     flattenTree(state.projects, { includeArchived: false })
       .map((p) => `<option value="${p.id}">${esc(indentLabel(p.name, p.depth))}</option>`).join('');
+  keepOption(ps, c.projectId, state.projects);
   ps.value = c.projectId || '';
 
   // Todo 下拉：只列出該專案未完成的
   const ts = $('task');
   const avail = state.tasks.filter(
-    (t) => t.status !== 'done' && (!c.projectId || t.projectId === c.projectId)
+    (t) => t.status !== 'done' && t.status !== 'archived' && (!c.projectId || t.projectId === c.projectId)
   );
+  // 正掛著的 Todo 就算已完成也要列出來，否則會顯示成「不綁」
+  const linked = state.tasks.find((t) => t.id === c.taskId);
+  if (linked && !avail.includes(linked)) avail.unshift(linked);
   ts.innerHTML = '<option value="">— 不綁 todo —</option>' +
     avail.map((t) => `<option value="${t.id}">${esc(t.title)}</option>`).join('');
   ts.value = c.taskId || '';
@@ -183,7 +196,7 @@ function renderRecent() {
           <button class="btn-ghost btn-sm act" data-resume="${e.id}" title="用同樣設定再開始">[&gt;]</button>
         </div>`;
       }).join('')
-    : '<div class="empty">本週還沒有紀錄</div>';
+    : '<div class="empty">還沒有紀錄，按上面的開始計時</div>';
 }
 
 function renderTodo() {
@@ -200,6 +213,7 @@ function renderTodo() {
   filterSelect.innerHTML = '<option value="">— 全部專案 —</option>' +
     projectOptions.map((p) => `<option value="${p.id}">${esc(indentLabel(p.name, p.depth))}</option>`).join('');
   filterSelect.value = keepFilter;
+  if (filterSelect.value !== keepFilter) filterSelect.value = ''; // 篩選的專案已經不在
   priorityFilter.value = keepPriorityFilter;
 
   createProject.innerHTML = '<option value="">— 未指定專案 —</option>' +
@@ -224,7 +238,7 @@ function renderTodo() {
   const filter = filterSelect.value;
   const priority = priorityFilter.value;
   const list = filterTasks(state.tasks, {
-    projectScope: filter ? new Set([filter]) : null,
+    projectScope: projectScope(state.projects, filter),
     priority,
     showDone: true,
   })
@@ -235,14 +249,14 @@ function renderTodo() {
         const p = state.projects.find((x) => x.id === t.projectId);
         const done = t.status === 'done';
         return `<div class="item ${done ? 'done' : ''}">
-          <button class="check" data-check="${t.id}">${done ? '[x]' : '[ ]'}</button>
+          <button class="check" data-check="${t.id}" title="${done ? '重新打開' : '標記完成'}" aria-label="${done ? '重新打開' : '標記完成'}：${esc(t.title)}">${done ? '[x]' : '[ ]'}</button>
           <div class="main">
-            <div class="t1">${esc(t.title)} <span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority)}</span></div>
-            <div class="t2">${p ? esc(p.name) : '未分類'}${t.dueDate ? ' · ' + t.dueDate : ''}</div>
+            <div class="t1">${esc(t.title)}</div>
+            <div class="t2">${normalizePriority(t.priority) === 'normal' ? '' : `<span class="badge priority-${normalizePriority(t.priority)}">${priorityLabel(t.priority)}</span> `}${p ? esc(p.name) : '未分類'}${t.dueDate ? ' · ' + t.dueDate : ''}</div>
           </div>
-          <button class="btn-ghost btn-sm act" data-add-subtask="${t.id}" title="新增子任務">[＋子]</button>
-          ${done ? '' : `<button class="btn-ghost btn-sm act" data-start-task="${t.id}" title="對這個 todo 計時">[&gt;]</button>`}
-          <button class="btn-ghost btn-sm act" data-del-task="${t.id}" title="刪除">[-]</button>
+          ${done ? '' : `<button class="btn-ghost btn-sm act" data-add-subtask="${t.id}" title="新增子任務">[＋子]</button>
+          <button class="btn-ghost btn-sm act" data-start-task="${t.id}" title="對這個 todo 計時">[&gt;]</button>`}
+          <button class="btn-ghost btn-sm act" data-del-task="${t.id}" title="刪除">[刪除]</button>
         </div>`;
       }).join('')
     : '<div class="empty">沒有 todo</div>';
@@ -255,6 +269,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
 
 $('toggle').addEventListener('click', async () => {
   if (state.timer) {
+    await live.flush();
+    await log.flush(); // 上一筆的補寫框可能還開著
     // 停止後把這筆掛起來等使用者補工作紀錄
     const entry = await db.stopTimer();
     pendingLogId = entry ? entry.id : null;
@@ -267,6 +283,7 @@ $('toggle').addEventListener('click', async () => {
       projectId: d.projectId || null, taskId: d.taskId || null,
       description: d.description || '', tagIds: d.tagIds || [],
     });
+    await setDraft(blankDraft()); // 內容已經進到計時裡，下一筆從空白開始
   }
   await load();
 });
@@ -274,7 +291,11 @@ $('toggle').addEventListener('click', async () => {
 $('desc').addEventListener('input', (e) => patchCurrentQuiet({ description: e.target.value }));
 $('project').addEventListener('change', (e) =>
   patchCurrent({ projectId: e.target.value || null, taskId: null }));
-$('task').addEventListener('change', (e) => patchCurrent({ taskId: e.target.value || null }));
+// 選了 Todo 就跟著它的專案走，報表才不會算到未分類
+$('task').addEventListener('change', (e) => patchCurrent({
+  taskId: e.target.value || null,
+  projectId: projectIdForTask(e.target.value, state.tasks, current().projectId) || null,
+}));
 
 // 打字時不重繪，避免游標跳掉
 async function patchCurrentQuiet(patch) {
@@ -290,19 +311,20 @@ $('tagRow').addEventListener('click', (e) => {
 });
 
 $('idleKeep').addEventListener('click', async () => {
-  await db.patchTimer({ idleSince: null });
+  await live.flush();
+  await db.patchTimer({ idlePeriods: [], idleSince: null });
   await load();
 });
 $('idleDrop').addEventListener('click', async () => {
-  const t = state.timer;
-  const sec = (Date.now() - new Date(t.idleSince).getTime()) / 1000;
-  await db.stopTimer(null, sec);
+  await live.flush();
+  await db.discardIdle();
   await load();
 });
 
 $('recent').addEventListener('click', async (e) => {
   const logId = e.target.closest('[data-log]')?.dataset.log;
   if (logId) {
+    await log.flush();
     pendingLogId = logId;
     render();
     $('logText').focus();
@@ -311,6 +333,7 @@ $('recent').addEventListener('click', async (e) => {
   const id = e.target.closest('[data-resume]')?.dataset.resume;
   if (!id) return;
   const src = state.entries.find((x) => x.id === id);
+  await live.flush();
   await db.startTimer({
     projectId: src.projectId, taskId: src.taskId,
     description: src.description, tagIds: src.tagIds || [],
@@ -319,18 +342,29 @@ $('recent').addEventListener('click', async (e) => {
 });
 
 /* 計時中的即時紀錄：打字後 500ms 自動存進 timer，停止時一起落地 */
-let liveSaveTimer = null;
-$('liveText').addEventListener('input', (e) => {
-  if (!state.timer) return;
-  const value = e.target.value;
-  $('liveSaved').textContent = '…';
-  clearTimeout(liveSaveTimer);
-  liveSaveTimer = setTimeout(async () => {
-    state.timer = await db.patchTimer({ notes: value });
-    $('liveSaved').textContent = '已存';
-    setTimeout(() => { $('liveSaved').textContent = ''; }, 1200);
-  }, 500);
+const showSaved = (id) => {
+  $(id).textContent = '已存';
+  setTimeout(() => { $(id).textContent = ''; }, 1200);
+};
+const live = autosave(() => $('liveText').value, async (notes, id) => {
+  await saveNotes(id, notes);
+  if (state.timer?.entryId === id) state.timer = { ...state.timer, notes };
+  showSaved('liveSaved');
+}, stashNotes);
+/* 停止後補寫的紀錄也一樣：點到 popup 外面就會關掉，不能等按儲存才寫入 */
+const log = autosave(() => $('logText').value, async (notes, id) => {
+  await saveNotes(id, notes);
+  state.entries = state.entries.map((x) => (x.id === id ? { ...x, notes } : x));
+}, stashNotes);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { live.flush(); log.flush(); }
 });
+$('liveText').addEventListener('input', () => {
+  if (!state.timer) return;
+  $('liveSaved').textContent = '…';
+  live.touch(state.timer.entryId);
+});
+$('logText').addEventListener('input', () => log.touch(pendingLogId));
 
 // 插入 HH:MM 時間戳，方便一條一條記事情發生的時間
 $('stampBtn').addEventListener('click', () => {
@@ -347,12 +381,15 @@ $('stampBtn').addEventListener('click', () => {
 
 /* 停止後補寫的工作紀錄 */
 $('logSave').addEventListener('click', async () => {
-  const e = state.entries.find((x) => x.id === pendingLogId);
-  if (e) await db.upsertEntry({ ...e, notes: $('logText').value });
+  await log.flush();
   pendingLogId = null;
   await load();
 });
-$('logSkip').addEventListener('click', () => { pendingLogId = null; render(); });
+$('logSkip').addEventListener('click', async () => {
+  await log.flush();
+  pendingLogId = null;
+  await load();
+});
 // Ctrl/Cmd + Enter 直接存
 $('logText').addEventListener('keydown', (ev) => {
   if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') $('logSave').click();
@@ -360,6 +397,8 @@ $('logText').addEventListener('keydown', (ev) => {
 
 /* Todo 分頁 */
 $('newTodo').addEventListener('keydown', async (e) => {
+  // 注音、拼音選字時按的 Enter 是在確認選字，不是送出
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key !== 'Enter' || !e.target.value.trim()) return;
   await db.upsertTask({
     title: e.target.value,
@@ -370,6 +409,7 @@ $('newTodo').addEventListener('keydown', async (e) => {
     dueTime: $('todoDueTime').value || null,
   });
   e.target.value = '';
+  $('todoParent').value = ''; // 設定收起來時看不到父任務，留著會讓下一筆也變成子任務
   await load();
 });
 $('todoMore').addEventListener('click', () => {
@@ -400,9 +440,24 @@ $('todoList').addEventListener('click', async (e) => {
     return;
   } else if (startId) {
     const t = state.tasks.find((x) => x.id === startId);
+    await live.flush();
     await db.startTimer({ projectId: t.projectId, taskId: t.id, description: t.title });
     switchTab('track');
   } else if (delId) {
+    // popup 裡的 confirm() 會蓋住整個面板，改成同一顆按鈕按兩次
+    const btn = e.target.closest('[data-del-task]');
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.classList.add('btn-danger');
+      btn.textContent = '確定刪除？';
+      setTimeout(() => {
+        if (!btn.isConnected) return;
+        delete btn.dataset.armed;
+        btn.classList.remove('btn-danger');
+        btn.textContent = '[刪除]';
+      }, 3000);
+      return;
+    }
     await db.deleteTask(delId);
   } else return;
 
@@ -425,20 +480,19 @@ $('openOptions').addEventListener('click', () => chrome.runtime.openOptionsPage(
 $('copyToday').addEventListener('click', async (ev) => {
   const btn = ev.currentTarget;
   const today = fmtDate(new Date().toISOString());
-  // state.entries 只有本週，總結需要完整資料
-  const all = await db.listEntries();
   const md = buildSummary({
-    dates: [today], entries: all, projects: state.projects, tasks: state.tasks,
+    dates: [today], entries: state.entries,
+    projects: await db.listProjects({ includeArchived: true }), tasks: state.tasks,
   });
   if (!md) { btn.textContent = '[今天沒紀錄]'; }
   else { btn.textContent = (await copyToClipboard(md)) ? '[已複製]' : '[複製失敗]'; }
   setTimeout(() => { btn.textContent = '[複製今日]'; }, 1500);
 });
 
-/* 空白鍵快捷（不在輸入框、也不在收合標題上時）→ 開始/停止 */
+/* 空白鍵快捷 → 開始／停止。焦點在輸入框、按鈕或收合標題上時，空白鍵維持原本的作用 */
 document.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space') return;
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.code !== 'Space' || e.repeat) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(e.target.tagName)) return;
   if (e.target.closest?.('[data-collapse]')) return; // 交給 collapse.js 處理
   e.preventDefault();
   $('toggle').click();

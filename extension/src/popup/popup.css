@@ -89,7 +89,7 @@ main[hidden] { display: none; }
 .quick-field select,
 .quick-field input { flex: 1; min-width: 0; height: 30px; }
 
-.tagrow { display: flex; flex-wrap: wrap; gap: var(--xs); }
+.tagrow { margin-bottom: var(--sm); display: flex; flex-wrap: wrap; gap: var(--xs); }
 .tagchip {
   height: 24px; font-size: 11px; padding: 0 var(--sm);
   border: 1px solid var(--hairline); border-radius: var(--r);
@@ -121,8 +121,11 @@ main[hidden] { display: none; }
 .item .t1 { color: var(--text-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .t2 { color: var(--text-ash); font-size: 11px; }
 .item .dur { font-variant-numeric: tabular-nums; color: var(--text-body); }
-.item .act { opacity: 0; }
-.item:hover .act { opacity: 1; }
+/* 平常不佔位，標題才不會被看不見的按鈕擠短 */
+.item .act { opacity: 0; flex: none; }
+.item:not(:hover):not(:focus-within) .act { width: 0; padding: 0; border-width: 0; margin-left: calc(var(--sm) * -1); overflow: hidden; }
+.item:hover .act,
+.item:focus-within .act { opacity: 1; }
 
 .check {
   border: 0; background: transparent; padding: 0; height: auto;
