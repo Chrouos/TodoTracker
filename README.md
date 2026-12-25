@@ -1,14 +1,16 @@
 # TodoTracker
 
+[English](README.en.md)
+
 TodoTracker 是一個 Chrome 擴充，用來記錄工作時間、管理 Todo，並在 Todo 到期前提醒你。資料存在你自己的瀏覽器，不需要註冊帳號。
 
-目前版本是 0.3.7 beta，介面有繁體中文、English 與日本語。
+目前版本是 0.3.8 beta，介面有繁體中文、English 與日本語。
 
 <img src="extension/store-assets/screenshots/1-popup-zh-tw.png" width="640" alt="popup：計時中的 Todo、預估進度、到期提醒與今日目標">
 
 <img src="extension/store-assets/screenshots/4-todos-zh-tw.png" width="640" alt="管理頁的 Todo 分頁：逾期與今天到期的 Todo 排在最前面">
 
-截圖使用示範資料。[其他截圖](extension/store-assets/screenshots/)包含報表與日曆。
+截圖使用示範資料。[其他截圖](extension/store-assets/screenshots/)包含報表與日曆，也可以看[介紹影片](extension/store-assets/video/)。
 
 ## 安裝
 
@@ -31,7 +33,7 @@ TodoTracker 是一個 Chrome 擴充，用來記錄工作時間、管理 Todo，�
 - 日曆：安排計畫時段，和實際計時並排比較。
 - 專案：可以有多層子專案，時數會累加到上層。每個專案有自己的筆記與工作紀錄。
 - 報表：依日期區間、專案與標籤查看工時，可以複製成 Markdown 或匯出 CSV。
-- 閒置偵測：離開電腦後回來，會問你要不要扣掉那段時間。
+- 閒置偵測：離開電腦、電腦睡眠或關閉 Chrome 後回來，會問你要不要扣掉那段時間。
 
 各分頁的用法見[使用說明](extension/README.md)。
 

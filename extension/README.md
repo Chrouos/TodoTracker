@@ -18,7 +18,7 @@
 
 - 按「開始計時」就開始，描述、專案、Todo 與標籤可以先填，也可以之後再補。焦點不在輸入框或按鈕上時，空白鍵也能開始與停止。
 - 計時中按「編輯細節」，可以改描述、專案、Todo、標籤與開始時間，不必重開計時。
-- 計時中可以直接寫工作紀錄，停止輸入 0.5 秒後自動儲存。「插入現在時間」會加上目前的時刻。
+- 計時中可以直接寫工作紀錄，停止輸入後會自動儲存，打完字立刻關掉 popup 也不會遺失。「插入現在時間」會加上目前的時刻。
 - 停止後可以補寫工作紀錄，並勾選是否一起完成 Todo。
 - 有逾期、今天到期或一小時內到期的 Todo 時，分頁最上面會顯示提醒。
 - 下方顯示今天與本週的時數、今日目標與最近 6 筆紀錄。最近紀錄可以用同樣的設定再開始。
@@ -113,7 +113,7 @@
 | 資料與備份 | JSON 匯出與匯入、Google Drive 備份、已用空間、清空資料 |
 
 - 語言選「依瀏覽器語言」時，繁體中文與日文使用對應的語言，其他語言使用 English。
-- 閒置提醒不會停止計時。你回來後，可以選擇保留或扣除離開的時間。
+- 閒置提醒不會停止計時。你回來後，可以選擇保留或扣除離開的時間。電腦睡眠或 Chrome 關閉的時間也算離開。離開好幾次時會一起詢問，扣除時只扣掉離開的時間，回來後做的部分會保留。
 - 每日摘要列出逾期與今天到期的 Todo。Chrome 晚開時會補發。
 - 沒看到通知時，請按「發送測試通知」，並檢查系統是否允許 Chrome 顯示通知。
 
@@ -168,7 +168,7 @@ src/
 ├── lib/                資料存取、時間、報表、Markdown、備份與翻譯
 └── styles/             共用樣式與 KaTeX
 test/                   單元測試與瀏覽器測試
-scripts/                商店截圖
+scripts/                商店圖片、介紹影片與上架包
 ```
 
 資料儲存與計時器的設計見 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)，介面規則見 [DESIGN.md](../DESIGN.md)。
@@ -225,11 +225,12 @@ node --test extension/test/markdown-preview-web.browser.mjs
 
 ## 商店素材
 
-商店截圖用示範資料產生，存到 `extension/store-assets/screenshots/`，需要 Playwright 與 Google Chrome：
+圖片與影片都用示範資料操作真正的擴充產生，需要 Google Chrome。影片另外需要 `ffmpeg`。
 
 ```bash
-node extension/scripts/store-screenshots.mjs zh-TW
-node extension/scripts/store-screenshots.mjs en
+node extension/scripts/store-screenshots.mjs   # 中英文截圖與兩張宣傳圖塊
+node extension/scripts/video.mjs zh            # 介紹影片，英文版用 en
+node extension/scripts/pack.mjs                # 上架包，存到 dist/
 ```
 
-上架包不含 `manifest.json` 的 `key`、測試與文件。商店說明見 [STORE_LISTING.md](STORE_LISTING.md)，權限理由見 [STORE_PERMISSIONS.md](STORE_PERMISSIONS.md)。
+圖片與影片存到 `extension/store-assets/`。上架包不含 `manifest.json` 的 `key`、測試、文件與這些腳本。商店說明見 [STORE_LISTING.md](STORE_LISTING.md)，權限理由見 [STORE_PERMISSIONS.md](STORE_PERMISSIONS.md)。

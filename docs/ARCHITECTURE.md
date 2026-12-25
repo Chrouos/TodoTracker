@@ -67,7 +67,11 @@ popup、管理頁與 `background.js` 可能同時寫入。`db.js` 的每次修�
 | `tt-sched` | 每分鐘 | 建立排程的 Todo、檢查到期提醒與每日摘要 |
 | `tt-drive-backup` | 每小時 | 檢查 Drive 備份 |
 
-`chrome.idle` 偵測到閒置或鎖定時，計時會繼續。使用者回來後，介面會詢問要保留還是扣除那段時間。
+`chrome.idle` 偵測到閒置或鎖定時，計時會繼續。`timer.idleSince` 是這次離開的起點，回來後清成 `null`，並把這段離開加進 `timer.idlePeriods`（`{ since, until }` 的陣列）。電腦睡眠或 Chrome 關閉時不會有閒置事件，所以 `background.js` 另外記下最後一次執行的時間，發現中斷就補上一段。
+
+介面會詢問要保留還是扣除這些時間。扣除時把 `startedAt` 往後移離開的總長度，回來後做的時間不受影響。這些計算在 `lib/idle.js`。
+
+popup 可能在打完字後立刻關閉，所以輸入中的描述與筆記會先送到 `background.js`，由它延後寫入（`lib/stash.js`）。介面只會寫回使用者在這個畫面改過的文字，不會用舊內容蓋掉其他頁面剛寫的內容。
 
 ## 網頁橋接
 

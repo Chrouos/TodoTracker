@@ -2,7 +2,42 @@
 
 商店頁：https://chromewebstore.google.com/detail/todotracker-time-tracker/ifgemlmkljpnmeiniemnpmchpibicgon
 
-權限理由見 `STORE_PERMISSIONS.md`。截圖在 `store-assets/screenshots/`，依檔名順序上傳（商店最多 5 張，每個語言各一套）。
+權限理由見 `STORE_PERMISSIONS.md`。
+
+## 上傳欄位
+
+| 商店後台欄位 | 檔案 |
+|---|---|
+| 套件 | `dist/TodoTracker-<版本>.zip`，用 `node extension/scripts/pack.mjs` 產生 |
+| 商店圖示（128×128） | `icons/icon128.png` |
+| 螢幕截圖（1280×800） | `store-assets/screenshots/`，依檔名順序上傳，每個語言各一套 5 張 |
+| 小型宣傳圖塊（440×280） | `store-assets/promo/small-440x280.png` |
+| 大型宣傳圖塊（1400×560） | `store-assets/promo/marquee-1400x560.png` |
+| 宣傳影片（YouTube 網址） | 先把 `store-assets/video/` 的影片上傳到 YouTube，再貼上網址 |
+
+### YouTube 標題與說明
+
+中文影片 `todotracker-zh.mp4`：
+
+```text
+TodoTracker：Chrome 工具列上的計時器
+
+按一下開始計時，邊做邊記，收工時複製成日報。待辦、日曆與報表都在同一個擴充裡。
+資料存在你的瀏覽器，不需要註冊。
+
+https://chromewebstore.google.com/detail/todotracker-time-tracker/ifgemlmkljpnmeiniemnpmchpibicgon
+```
+
+英文影片 `todotracker-en.mp4`：
+
+```text
+TodoTracker: a timer in your Chrome toolbar
+
+Click to start, take notes as you work, and copy the day as a report. Todos, a calendar and reports live in the same extension.
+Your data stays in your browser. No account needed.
+
+https://chromewebstore.google.com/detail/todotracker-time-tracker/ifgemlmkljpnmeiniemnpmchpibicgon
+```
 
 ## 截圖
 
@@ -54,6 +89,17 @@ Todo 與專案
 資料與備份
 ・資料存在這台瀏覽器的 Chrome 本機儲存空間，不需要帳號
 ・可匯出 JSON 備份，也可以自動備份到自己的 Google Drive
+
+### 0.3.8 更新內容
+
+・打完字立刻關掉 popup，筆記也會存下來
+・同時開著 popup 與管理頁時，舊畫面不會再蓋掉新的筆記
+・扣除閒置時間時，只扣掉離開的時間，回來後做的部分會保留
+・電腦睡眠或關閉 Chrome 後回來，也會詢問是否扣除那段時間
+・計時時選了 Todo，會自動帶入它的專案
+・用輸入法選字按 Enter 時，不會再誤建 Todo
+・編輯紀錄或 Todo 時，沒改到的時間與狀態會維持原樣
+・專案的每日工時改成長條圖
 
 ### 0.3.7 更新內容
 
@@ -110,6 +156,17 @@ Reports
 Data and backups
 • Data stays in this browser's local Chrome storage; no account needed
 • Export a JSON backup, or back up automatically to your own Google Drive
+
+### What's new in 0.3.8
+
+• Notes are kept even if you close the popup right after typing
+• With the popup and the management page both open, an old view no longer overwrites newer notes
+• Deducting idle time removes only the time you were away, not the work you did after coming back
+• Time away while the computer slept or Chrome was closed is now detected too
+• Choosing a Todo for the timer now fills in its project
+• Pressing Enter to confirm an input method candidate no longer creates a Todo
+• Editing an entry or a Todo leaves the times and status you did not change alone
+• Daily hours in a project are now shown as bars
 
 ### What's new in 0.3.7
 
